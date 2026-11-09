@@ -521,17 +521,18 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
             </div>
 
             <div className="overflow-x-auto">
-                <table className="min-w-full table-fixed text-sm">
+                <table className="min-w-full table-fixed text-sm">                    
                     <colgroup>
                         <col className="w-[8%]" />
-                        <col className="w-[21%]" />
-                        <col className="w-[14%]" />
+                        <col className="w-[19%]" />
+                        <col className="w-[13%]" />
                         <col className="w-[10%]" />
+                        <col className="w-[9%]" />
                         <col className="w-[8%]" />
                         <col className="w-[6%]" />
                         <col className="w-[9%]" />
-                        <col className="w-[15%]" />
-                        <col className="w-[9%]" />
+                        <col className="w-[12%]" />
+                        <col className="w-[6%]" />
                     </colgroup>
                     <thead>
                         <tr className="text-left" style={{ backgroundColor: NAVY }}>
@@ -543,6 +544,11 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Vehículo</div>
+                            </th>                            
+                            <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
+                                <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">
+                                    Fecha de venta
+                                </div>
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Segmento</div>
@@ -642,6 +648,9 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                                         {item.marca} {item.modelo_nombre}
                                     </div>
                                     <div className="truncate text-xs text-slate-400">{item.vin || "—"}</div>
+                                </td>                                
+                                <td className="border-b border-r border-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                                    {formatDate(item.fecha_venta)}
                                 </td>
                                 <td className="border-b border-r border-slate-100 px-3 py-2.5">
                                     <span className="inline-block whitespace-nowrap rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 ring-1 ring-blue-100">
@@ -684,7 +693,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
 
                         {datosTabla.length === 0 ? (
                             <tr>
-                                <td colSpan={9} className="px-4 py-14 text-center text-slate-400">
+                                <td colSpan={10} className="px-4 py-14 text-center text-slate-400">
                                     Sin resultados para los filtros seleccionados.
                                 </td>
                             </tr>
