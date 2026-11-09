@@ -346,6 +346,7 @@ export const SUBMODULOS_POR_INTERFAZ = {
         { key: "enc_servicio", label: "Experiencia de Servicio", to: "/calidad/enc_servicio" },
         { key: "jdpower", label: "Encuestas JD Power", to: "/calidad/jdpower" },
         { key: "jdpower-servicio", label: "JD Power Servicio", to: "/calidad/jdpower-servicio" },
+        { key: "jdpower-invitaciones", label: "JD Power Invitaciones", to: "/calidad/jdpower-invitaciones" },
         { key: "no-conformidad", label: "No Conformidad", to: "/calidad/no-conformidad" },
     ],
     comercial: [

@@ -103,6 +103,7 @@ import CampanasMeta from "./pages/CampanasMeta/CampanasMeta";
 import Retencion from "./pages/Retencion/Retencion";
 import RetencionNoVentas from "./pages/Retencion/RetencionNoVentas";
 import JDPower from "./pages/JDPower/JDPower";
+import JDPowerInvitaciones from "./pages/JDPower/JDPowerInvitaciones";
 import JDPowerServicio from "./pages/encuestaJDpowerservicio/JDPowerServicio";
 
 import WhatsLayout from "./pages/EnvioWhats/EnvioLayout";
@@ -512,6 +513,14 @@ export const router = createBrowserRouter(
                                     element: (
                                         <RequirePermission anyOf={["CRM_DIGITALES", "USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_POSTVENTA"]}>
                                             <JDPowerServicio />
+                                        </RequirePermission>
+                                    ),
+                                },
+                                {
+                                    path: "jdpower-invitaciones",
+                                    element: (
+                                        <RequirePermission anyOf={["CRM_DIGITALES", "USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_POSTVENTA"]}>
+                                            <JDPowerInvitaciones />
                                         </RequirePermission>
                                     ),
                                 },

@@ -4,7 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import vwDark from "../../assets/vw_dark.png";
 import { useAuth } from "../../auth/AuthContext";
 import { interfazActivada, submoduloVisible } from "../../config/interfaces";
-import { BadgeCheck, Check, ShieldCheck, Cog, ThumbsUp, UndoDot, ClipboardPenLine, Wrench, Store, ClipboardX } from "lucide-react";
+import { BadgeCheck, Check, ShieldCheck, Cog, ThumbsUp, UndoDot, ClipboardPenLine, Wrench, Store, ClipboardX, Send } from "lucide-react";
 
 const BRAND_BLUE = "#131E5C";
 
@@ -53,6 +53,12 @@ export default function CalidadTopNav() {
                 show: submoduloVisible(user, "calidad", "jdpower-servicio", calidadActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_POSTVENTA", "CRM_CALIDAD"])),
             },
             {
+                label: "JD Power Invitaciones",
+                href: "/calidad/jdpower-invitaciones",
+                icon: Send,
+                show: submoduloVisible(user, "calidad", "jdpower-invitaciones", calidadActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_POSTVENTA", "CRM_CALIDAD", "CRM_DIGITALES"])),
+            },
+            {
                 label: "No Conformidad",
                 href: "/calidad/no-conformidad",
                 icon: ClipboardX,
@@ -62,7 +68,9 @@ export default function CalidadTopNav() {
         return items.filter((x) => x.show);
     }, [hasAnyPermission, calidadActivo, user]);
 
-    const isActive = (href) => location.pathname.startsWith(href);
+    const isActive = (href) =>
+        location.pathname === href ||
+        location.pathname.startsWith(`${href}/`);
 
     return (
         <header
