@@ -1370,10 +1370,11 @@ export default function RegistroCitas() {
         "Open Day",
         "Información Post-venta",
         "Noche Mexicana",
+        "Buen Fin 2026",
     ];
 
     const [ctxMenu, setCtxMenu] = useState({ open: false, x: 0, y: 0, row: null });
-    const [sort, setSort] = useState({ key: "fecha_hora_cita", dir: "desc" });        
+    const [sort, setSort] = useState({ key: "fecha_hora_cita", dir: "desc" });
     const [filters, setFilters] = useState(() => {
         const hoy = new Date();
         const anio = hoy.getFullYear();
@@ -1396,7 +1397,7 @@ export default function RegistroCitas() {
     const [mesSeleccionado, setMesSeleccionado] = useState(
         () => new Date().getMonth() + 1
     );
-    
+
     const [periodoRapido, setPeriodoRapido] = useState(null);
 
     const seleccionarPeriodo = (anio, mes) => {
@@ -1525,7 +1526,7 @@ export default function RegistroCitas() {
         if (filters.rangoDesde) params.fecha_desde = filters.rangoDesde;
         if (filters.rangoHasta) params.fecha_hasta = filters.rangoHasta;
         return params;
-        }, [filters.agencia, filters.tipoCita, filters.asesorDigital, filters.asesorPiso, filters.rangoDesde, filters.rangoHasta, debouncedQ]);
+    }, [filters.agencia, filters.tipoCita, filters.asesorDigital, filters.asesorPiso, filters.rangoDesde, filters.rangoHasta, debouncedQ]);
 
     const refreshList = useCallback(async (pageNum = 1) => {
         const seq = ++requestSeq.current;
@@ -1615,9 +1616,9 @@ export default function RegistroCitas() {
         });
     }, [citasGraficos, isAdmin, userAgencias, userTieneAgencia]);
 
-    
+
     // Asesores disponibles según las citas cargadas para gráficas.
-    
+
     // Catálogo de asesores disponible en todas las vistas.
     const asesoresDisponibles = useMemo(() => {
         const digitales = [
@@ -2203,11 +2204,10 @@ export default function RegistroCitas() {
                                         agencia: value,
                                     }));
                                 }}
-                                className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
-                                    activo
+                                className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${activo
                                         ? "bg-white text-[#071D49] shadow-sm"
                                         : "bg-white/10 text-white hover:bg-white/20"
-                                }`}
+                                    }`}
                             >
                                 {label}
                             </button>
@@ -2215,79 +2215,79 @@ export default function RegistroCitas() {
                     })}
                 </div>
                 {/* ASESORES DINÁMICOS SEGÚN TIPO DE CITA */}
-                        <div className="flex shrink-0 items-center gap-2 border-x border-white/20 px-2">
-                            {/* ASESOR DIGITAL */}
-                            {(
-                                filters.tipoCita === "Digital" ||
-                                (
-                                    filters.tipoCita !== "Tradicional" &&
-                                    asesoresDisponibles.digitales.length > 0
-                                )
-                            ) && (
-                                <div className="flex w-[145px] flex-col gap-1">
-                                    <label className="text-[10px] font-bold uppercase text-blue-200">
-                                        Asesor digital
-                                    </label>
+                <div className="flex shrink-0 items-center gap-2 border-x border-white/20 px-2">
+                    {/* ASESOR DIGITAL */}
+                    {(
+                        filters.tipoCita === "Digital" ||
+                        (
+                            filters.tipoCita !== "Tradicional" &&
+                            asesoresDisponibles.digitales.length > 0
+                        )
+                    ) && (
+                            <div className="flex w-[145px] flex-col gap-1">
+                                <label className="text-[10px] font-bold uppercase text-blue-200">
+                                    Asesor digital
+                                </label>
 
-                                    <select
-                                        value={filters.asesorDigital}
-                                        onChange={(e) => {
-                                            setPage(1);
-                                            setFilters((prev) => ({
-                                                ...prev,
-                                                asesorDigital: e.target.value,
-                                            }));
-                                        }}
-                                        className="w-full rounded-lg border border-white/20 bg-white px-3 py-2 text-xs font-semibold text-[#071D49] outline-none"
-                                    >
-                                        <option value="Todos">Todos los asesores</option>
+                                <select
+                                    value={filters.asesorDigital}
+                                    onChange={(e) => {
+                                        setPage(1);
+                                        setFilters((prev) => ({
+                                            ...prev,
+                                            asesorDigital: e.target.value,
+                                        }));
+                                    }}
+                                    className="w-full rounded-lg border border-white/20 bg-white px-3 py-2 text-xs font-semibold text-[#071D49] outline-none"
+                                >
+                                    <option value="Todos">Todos los asesores</option>
 
-                                        {asesoresDisponibles.digitales.map((asesor) => (
-                                            <option key={asesor} value={asesor}>
-                                                {asesor}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            )}
+                                    {asesoresDisponibles.digitales.map((asesor) => (
+                                        <option key={asesor} value={asesor}>
+                                            {asesor}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
 
-                            {/* ASESOR DE PISO */}
-                            {(
-                                filters.tipoCita === "Tradicional" ||
-                                (
-                                    filters.tipoCita !== "Digital" &&
-                                    asesoresDisponibles.piso.length > 0
-                                )
-                            ) && (
-                                <div className="flex w-[150px] shrink-0 flex-col gap-1">
-                                    <label className="text-[10px] font-bold uppercase text-blue-200">
-                                        Asesor de piso
-                                    </label>
+                    {/* ASESOR DE PISO */}
+                    {(
+                        filters.tipoCita === "Tradicional" ||
+                        (
+                            filters.tipoCita !== "Digital" &&
+                            asesoresDisponibles.piso.length > 0
+                        )
+                    ) && (
+                            <div className="flex w-[150px] shrink-0 flex-col gap-1">
+                                <label className="text-[10px] font-bold uppercase text-blue-200">
+                                    Asesor de piso
+                                </label>
 
-                                    <select
-                                        value={filters.asesorPiso}
-                                        onChange={(e) => {
-                                            setPage(1);
-                                            setFilters((prev) => ({
-                                                ...prev,
-                                                asesorPiso: e.target.value,
-                                            }));
-                                        }}
-                                        className="w-full rounded-lg border border-white/20 bg-white px-3 py-2 text-xs font-semibold text-[#071D49] outline-none"
-                                    >
-                                        <option value="Todos">Todos los asesores</option>
+                                <select
+                                    value={filters.asesorPiso}
+                                    onChange={(e) => {
+                                        setPage(1);
+                                        setFilters((prev) => ({
+                                            ...prev,
+                                            asesorPiso: e.target.value,
+                                        }));
+                                    }}
+                                    className="w-full rounded-lg border border-white/20 bg-white px-3 py-2 text-xs font-semibold text-[#071D49] outline-none"
+                                >
+                                    <option value="Todos">Todos los asesores</option>
 
-                                        {asesoresDisponibles.piso.map((asesor) => (
-                                            <option key={asesor} value={asesor}>
-                                                {asesor}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </div>
-                            )}
+                                    {asesoresDisponibles.piso.map((asesor) => (
+                                        <option key={asesor} value={asesor}>
+                                            {asesor}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
 
-                        </div>
-                        
+                </div>
+
                 {/* TIPO DE CITA */}
                 <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                     <div className="flex shrink-0 items-center gap-2"></div>
@@ -2323,11 +2323,10 @@ export default function RegistroCitas() {
                                                 asesorPiso: "Todos",
                                             }));
                                         }}
-                                        className={`shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-xs font-bold transition-all ${
-                                            activo
+                                        className={`shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-xs font-bold transition-all ${activo
                                                 ? "bg-white text-[#071D49] shadow-sm"
                                                 : "bg-white/10 text-white hover:bg-white/20"
-                                        }`}
+                                            }`}
                                     >
                                         {opcion.label}
                                     </button>
@@ -2337,107 +2336,107 @@ export default function RegistroCitas() {
                     </div>
                 </div>
             </div>
-                {/* FILTROS RÁPIDOS Y RANGO DE FECHAS */}
-                <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#D9E2F2] bg-white px-4 py-3 shadow-sm xl:flex-row xl:items-center xl:justify-between">
+            {/* FILTROS RÁPIDOS Y RANGO DE FECHAS */}
+            <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-[#D9E2F2] bg-white px-4 py-3 shadow-sm xl:flex-row xl:items-center xl:justify-between">
 
-                    {/* Periodos rápidos */}
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="mr-1 text-xs font-bold text-[#131E5C]">
-                            FECHAS:
-                        </span>
+                {/* Periodos rápidos */}
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="mr-1 text-xs font-bold text-[#131E5C]">
+                        FECHAS:
+                    </span>
 
-                        {[
-                            { id: "hoy", label: "Hoy", action: setHoy },
-                            { id: "ayer", label: "Ayer", action: setAyer },
-                            { id: "semana", label: "Semana", action: setSemana },
-                            { id: "7dias", label: "7 días", action: setUltimos7Dias },
-                            { id: "30dias", label: "30 días", action: setUltimos30Dias },
-                            { id: "mes", label: "Este mes", action: setEsteMes },
-                        ].map(({ id, label, action }) => {
-                            const activo = periodoRapido === id;
+                    {[
+                        { id: "hoy", label: "Hoy", action: setHoy },
+                        { id: "ayer", label: "Ayer", action: setAyer },
+                        { id: "semana", label: "Semana", action: setSemana },
+                        { id: "7dias", label: "7 días", action: setUltimos7Dias },
+                        { id: "30dias", label: "30 días", action: setUltimos30Dias },
+                        { id: "mes", label: "Este mes", action: setEsteMes },
+                    ].map(({ id, label, action }) => {
+                        const activo = periodoRapido === id;
 
-                            return (
-                                <button
-                                    key={id}
-                                    type="button"
-                                    onClick={action}
-                                    className={[
-                                        "rounded-full border px-4 py-2 text-xs font-bold transition-all duration-200",
-                                        activo
-                                            ? "border-[#131E5C] bg-[#131E5C] text-white shadow-md"
-                                            : "border-[#D9E2F2] bg-[#F1F5FA] text-[#131E5C] hover:border-[#131E5C] hover:bg-[#E5ECF7]",
-                                    ].join(" ")}
-                                >
-                                    {label}
-                                </button>
-                            );
-                        })}
-                    </div>
-
-                    {/* Rango personalizado */}
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-xs font-bold text-[#131E5C]">
-                            RANGO:
-                        </span>
-
-                        <input
-                            type="date"
-                            aria-label="Fecha desde"
-                            value={filters.rangoDesde}
-                            max={filters.rangoHasta || undefined}
-                            onChange={(e) => {
-                                setPeriodoRapido(null);
-                                setMesSeleccionado(null);
-                                setPage(1);
-                                setFilters((prev) => ({
-                                    ...prev,
-                                    rangoDesde: e.target.value,
-                                }));
-                            }}
-                            className="rounded-xl border border-[#D9E2F2] bg-[#F8FAFF] px-3 py-2 text-xs font-semibold text-[#131E5C] outline-none focus:border-[#131E5C]"
-                        />
-
-                        <span className="text-sm font-bold text-slate-400">
-                            →
-                        </span>
-
-                        <input
-                            type="date"
-                            aria-label="Fecha hasta"
-                            value={filters.rangoHasta}
-                            min={filters.rangoDesde || undefined}
-                            onChange={(e) => {
-                                setPeriodoRapido(null);
-                                setMesSeleccionado(null);
-                                setPage(1);
-                                setFilters((prev) => ({
-                                    ...prev,
-                                    rangoHasta: e.target.value,
-                                }));
-                            }}
-                            className="rounded-xl border border-[#D9E2F2] bg-[#F8FAFF] px-3 py-2 text-xs font-semibold text-[#131E5C] outline-none focus:border-[#131E5C]"
-                        />
-
-                        <button
-                            type="button"
-                            title="Limpiar filtro de fechas"
-                            aria-label="Limpiar filtro de fechas"
-                            onClick={() => {
-                                setPeriodoRapido(null);
-                                setMesSeleccionado(null);
-                                setPage(1);
-                                setFilters((prev) => ({
-                                    ...prev,
-                                    rangoDesde: "",
-                                    rangoHasta: "",
-                                }));
-                            }}
-                            className="rounded-xl border border-[#D9E2F2] bg-white p-2 text-[#131E5C] transition hover:bg-[#F1F5FA]"
-                        >
-                            <X className="h-4 w-4" />
-                        </button>
-                    </div>
+                        return (
+                            <button
+                                key={id}
+                                type="button"
+                                onClick={action}
+                                className={[
+                                    "rounded-full border px-4 py-2 text-xs font-bold transition-all duration-200",
+                                    activo
+                                        ? "border-[#131E5C] bg-[#131E5C] text-white shadow-md"
+                                        : "border-[#D9E2F2] bg-[#F1F5FA] text-[#131E5C] hover:border-[#131E5C] hover:bg-[#E5ECF7]",
+                                ].join(" ")}
+                            >
+                                {label}
+                            </button>
+                        );
+                    })}
                 </div>
+
+                {/* Rango personalizado */}
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-bold text-[#131E5C]">
+                        RANGO:
+                    </span>
+
+                    <input
+                        type="date"
+                        aria-label="Fecha desde"
+                        value={filters.rangoDesde}
+                        max={filters.rangoHasta || undefined}
+                        onChange={(e) => {
+                            setPeriodoRapido(null);
+                            setMesSeleccionado(null);
+                            setPage(1);
+                            setFilters((prev) => ({
+                                ...prev,
+                                rangoDesde: e.target.value,
+                            }));
+                        }}
+                        className="rounded-xl border border-[#D9E2F2] bg-[#F8FAFF] px-3 py-2 text-xs font-semibold text-[#131E5C] outline-none focus:border-[#131E5C]"
+                    />
+
+                    <span className="text-sm font-bold text-slate-400">
+                        →
+                    </span>
+
+                    <input
+                        type="date"
+                        aria-label="Fecha hasta"
+                        value={filters.rangoHasta}
+                        min={filters.rangoDesde || undefined}
+                        onChange={(e) => {
+                            setPeriodoRapido(null);
+                            setMesSeleccionado(null);
+                            setPage(1);
+                            setFilters((prev) => ({
+                                ...prev,
+                                rangoHasta: e.target.value,
+                            }));
+                        }}
+                        className="rounded-xl border border-[#D9E2F2] bg-[#F8FAFF] px-3 py-2 text-xs font-semibold text-[#131E5C] outline-none focus:border-[#131E5C]"
+                    />
+
+                    <button
+                        type="button"
+                        title="Limpiar filtro de fechas"
+                        aria-label="Limpiar filtro de fechas"
+                        onClick={() => {
+                            setPeriodoRapido(null);
+                            setMesSeleccionado(null);
+                            setPage(1);
+                            setFilters((prev) => ({
+                                ...prev,
+                                rangoDesde: "",
+                                rangoHasta: "",
+                            }));
+                        }}
+                        className="rounded-xl border border-[#D9E2F2] bg-white p-2 text-[#131E5C] transition hover:bg-[#F1F5FA]"
+                    >
+                        <X className="h-4 w-4" />
+                    </button>
+                </div>
+            </div>
             {/* FILTROS DE BÚSQUEDA, AÑO Y MES */}
             <div className="mb-4 flex w-full items-center gap-3 rounded-2xl border border-[#D9E2F2] bg-white px-4 py-4 shadow-sm">
 
@@ -2478,82 +2477,81 @@ export default function RegistroCitas() {
                     )}
                 </div>
                 {/* AÑO */}
-                    <select
-                        value={anioSeleccionado}
-                        onChange={(e) => {
-                            const anio = Number(e.target.value);
-                            const mes = mesSeleccionado ?? 0;
+                <select
+                    value={anioSeleccionado}
+                    onChange={(e) => {
+                        const anio = Number(e.target.value);
+                        const mes = mesSeleccionado ?? 0;
 
-                            setAnioSeleccionado(anio);
-                            setMesSeleccionado(mes);
-                            setPage(1);
-                            setPeriodoRapido(null);
+                        setAnioSeleccionado(anio);
+                        setMesSeleccionado(mes);
+                        setPage(1);
+                        setPeriodoRapido(null);
 
-                            setFilters((prev) => ({
-                                ...prev,
-                                rangoDesde:
-                                    mes === 0
-                                        ? `${anio}-01-01`
-                                        : `${anio}-${String(mes).padStart(2, "0")}-01`,
-                                rangoHasta:
-                                    mes === 0
-                                        ? `${anio}-12-31`
-                                        : toYMDLocal(new Date(anio, mes, 0)),
-                            }));
-                        }}
-                        className="shrink-0 rounded-xl border border-[#D9E2F2] bg-[#F8FAFD] px-4 py-2 text-sm font-bold text-[#071D49] outline-none"
-                    >
-                        {Array.from(
-                            { length: Math.max(new Date().getFullYear(), 2026) - 2020 + 1 },
-                            (_, i) => Math.max(new Date().getFullYear(), 2026) - i
-                        ).map((anio) => (
-                            <option key={anio} value={anio}>
-                                {anio}
-                            </option>
-                        ))}
-                    </select>
+                        setFilters((prev) => ({
+                            ...prev,
+                            rangoDesde:
+                                mes === 0
+                                    ? `${anio}-01-01`
+                                    : `${anio}-${String(mes).padStart(2, "0")}-01`,
+                            rangoHasta:
+                                mes === 0
+                                    ? `${anio}-12-31`
+                                    : toYMDLocal(new Date(anio, mes, 0)),
+                        }));
+                    }}
+                    className="shrink-0 rounded-xl border border-[#D9E2F2] bg-[#F8FAFD] px-4 py-2 text-sm font-bold text-[#071D49] outline-none"
+                >
+                    {Array.from(
+                        { length: Math.max(new Date().getFullYear(), 2026) - 2020 + 1 },
+                        (_, i) => Math.max(new Date().getFullYear(), 2026) - i
+                    ).map((anio) => (
+                        <option key={anio} value={anio}>
+                            {anio}
+                        </option>
+                    ))}
+                </select>
 
-                    <div className="h-8 w-px shrink-0 bg-slate-200" />                                                                    
-                        {/* MESES COMPACTOS SEGÚN EL TAMAÑO DEL TEXTO */}
-                            <div className="min-w-0 shrink-0 overflow-x-auto">
-                                <div className="flex w-max items-center gap-0">
-                            {[
-                                "Todo el año",
-                                "ENERO",
-                                "FEBRERO",
-                                "MARZO",
-                                "ABRIL",
-                                "MAYO",
-                                "JUNIO",
-                                "JULIO",
-                                "AGOSTO",
-                                "SEPTIEMBRE",
-                                "OCTUBRE",
-                                "NOVIEMBRE",
-                                "DICIEMBRE",
-                            ].map((nombre, indice) => {
-                                const activo =
-                                    periodoRapido === null && mesSeleccionado === indice;
-                                return (
-                                    <button
-                                        key={nombre}
-                                        type="button"
-                                        onClick={() =>
-                                            seleccionarPeriodo(anioSeleccionado, indice)
-                                        }
-                                        className={`shrink-0 whitespace-nowrap rounded-lg px-[9px] py-2.5 text-center text-xs font-bold transition-all ${
-                                            activo
-                                                ? "bg-[#071D49] text-white shadow-sm"
-                                                : "text-[#071D49] hover:bg-slate-100"
+                <div className="h-8 w-px shrink-0 bg-slate-200" />
+                {/* MESES COMPACTOS SEGÚN EL TAMAÑO DEL TEXTO */}
+                <div className="min-w-0 shrink-0 overflow-x-auto">
+                    <div className="flex w-max items-center gap-0">
+                        {[
+                            "Todo el año",
+                            "ENERO",
+                            "FEBRERO",
+                            "MARZO",
+                            "ABRIL",
+                            "MAYO",
+                            "JUNIO",
+                            "JULIO",
+                            "AGOSTO",
+                            "SEPTIEMBRE",
+                            "OCTUBRE",
+                            "NOVIEMBRE",
+                            "DICIEMBRE",
+                        ].map((nombre, indice) => {
+                            const activo =
+                                periodoRapido === null && mesSeleccionado === indice;
+                            return (
+                                <button
+                                    key={nombre}
+                                    type="button"
+                                    onClick={() =>
+                                        seleccionarPeriodo(anioSeleccionado, indice)
+                                    }
+                                    className={`shrink-0 whitespace-nowrap rounded-lg px-[9px] py-2.5 text-center text-xs font-bold transition-all ${activo
+                                            ? "bg-[#071D49] text-white shadow-sm"
+                                            : "text-[#071D49] hover:bg-slate-100"
                                         }`}
-                                    >
-                                        {nombre}
-                                    </button>
-                                );
-                            })}
-                        </div>
+                                >
+                                    {nombre}
+                                </button>
+                            );
+                        })}
                     </div>
                 </div>
+            </div>
             {vista === "calendario" && (
                 <CalendarioView
                     rows={sorted}
