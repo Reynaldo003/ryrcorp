@@ -254,7 +254,7 @@ function VistaGraficas({ resumen }) {
 }
 
 function VistaTabla({ filas, loading }) {
-  const headers = ["ID venta", "ID muestra", "Periodo", "Estatus", "Seguimiento", "Canal", "Concesionaria", "Modelo", "Chasis", "Fecha envío", "Primer recordatorio", "Segundo recordatorio", "Razón rebote"];
+  const headers = ["ID venta", "ID muestra", "Periodo", "Estatus", "Seguimiento", "Canal", "Concesionaria", "Cliente", "Asesor", "Modelo", "Chasis", "Fecha envío", "Primer recordatorio", "Segundo recordatorio", "Razón rebote"];
   return <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
     <div className="overflow-x-auto"><table className="min-w-full text-sm">
       <thead><tr style={{ backgroundColor: NAVY }} className="text-left text-white">
@@ -271,6 +271,13 @@ function VistaTabla({ filas, loading }) {
           <span className="text-gray-400">—</span>}</td>
         <td className="whitespace-nowrap px-4 py-3 text-gray-600">{texto(i.canal_envio)}</td>
         <td className="whitespace-nowrap px-4 py-3 text-gray-600" title={i.concesionaria || ""}>{texto(i.codigo_concesionaria)}</td>
+        <td className="max-w-[240px] px-4 py-3 text-gray-700">
+          <span className="block font-semibold" title={i.cliente_nombre || ""}>{texto(i.cliente_nombre || i.cliente_candidato)}</span>
+        </td>
+        <td className="max-w-[240px] px-4 py-3 text-gray-700">
+          <span className="block font-semibold" title={i.asesor_nombre || i.asesor_candidato || ""}>{texto(i.asesor_nombre || i.asesor_candidato)}</span>
+          {i.id_asesor && <span className="block text-[10px] text-gray-400">ID JD Power: {i.id_asesor}</span>}
+        </td>
         <td className="max-w-[170px] truncate px-4 py-3 text-gray-600">{texto(i.modelo)}</td>
         <td className="whitespace-nowrap px-4 py-3 text-gray-600">{texto(i.chasis)}</td>
         <td className="whitespace-nowrap px-4 py-3 text-gray-600">{fecha(i.fecha_envio_encuesta)}</td>
