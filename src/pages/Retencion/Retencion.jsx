@@ -1182,6 +1182,10 @@ function VistaGraficas({ datos, segmento, onAbrirDetalle }) {
     const [periodoElegido, setPeriodoElegido] = useState("");
     const periodoDiario = periodosDisponibles.includes(periodoElegido)
         ? periodoElegido : (periodosDisponibles[0] || "");
+    // Meses ordenados de más reciente a más antiguo; las flechas recorren las opciones del desplegable.
+    const indicePeriodo = periodosDisponibles.indexOf(periodoDiario);
+    const puedeIrMesAnterior = indicePeriodo >= 0 && indicePeriodo < periodosDisponibles.length - 1;
+    const puedeIrMesSiguiente = indicePeriodo > 0;
     const actividadDiaria = useMemo(() => {
         if (!periodoDiario) return [];
         const [anio, mes] = periodoDiario.split("-").map(Number);
@@ -1523,20 +1527,42 @@ function VistaGraficas({ datos, segmento, onAbrirDetalle }) {
                             {numero(totalPeriodo)} vehículos en el período
                         </span>
                         <label className="text-xs font-semibold text-slate-500" htmlFor="periodo-grafica-retencion">Período</label>
-                        <select
-                            id="periodo-grafica-retencion"
-                            value={periodoDiario}
-                            onChange={(e) => setPeriodoElegido(e.target.value)}
-                            disabled={!periodosDisponibles.length}
-                            className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-[#071D49] outline-none focus:ring-2 focus:ring-blue-100"
-                        >
-                            {!periodosDisponibles.length ? <option value="">Sin datos</option> : null}
-                            {periodosDisponibles.map((periodo) => (
-                                <option key={periodo} value={periodo}>
-                                    {MESES[Number(periodo.slice(5, 7)) - 1]} {periodo.slice(0, 4)}
-                                </option>
-                            ))}
-                        </select>
+                        <div className="flex items-center gap-1.5">
+                            <button
+                                type="button"
+                                onClick={() => setPeriodoElegido(periodosDisponibles[indicePeriodo + 1])}
+                                disabled={!puedeIrMesAnterior}
+                                title="Mes anterior disponible"
+                                aria-label="Ir al mes anterior disponible"
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#071D49] transition hover:border-blue-300 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                <ChevronLeft className="h-4 w-4" />
+                            </button>
+                            <select
+                                id="periodo-grafica-retencion"
+                                value={periodoDiario}
+                                onChange={(e) => setPeriodoElegido(e.target.value)}
+                                disabled={!periodosDisponibles.length}
+                                className="h-8 min-w-[130px] rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-[#071D49] outline-none focus:ring-2 focus:ring-blue-100"
+                            >
+                                {!periodosDisponibles.length ? <option value="">Sin datos</option> : null}
+                                {periodosDisponibles.map((periodo) => (
+                                    <option key={periodo} value={periodo}>
+                                        {MESES[Number(periodo.slice(5, 7)) - 1]} {periodo.slice(0, 4)}
+                                    </option>
+                                ))}
+                            </select>
+                            <button
+                                type="button"
+                                onClick={() => setPeriodoElegido(periodosDisponibles[indicePeriodo - 1])}
+                                disabled={!puedeIrMesSiguiente}
+                                title="Mes siguiente disponible"
+                                aria-label="Ir al mes siguiente disponible"
+                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#071D49] transition hover:border-blue-300 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                <ChevronRight className="h-4 w-4" />
+                            </button>
+                        </div>
                     </div>
                 </div>
                 <div className="mt-3 rounded-xl border border-slate-100 bg-white p-2">
