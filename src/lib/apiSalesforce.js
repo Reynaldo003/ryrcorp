@@ -1,9 +1,19 @@
-// src/lib/apiSalesforce.js
+//src/lib/apiSalesforce.js
 import { buildQuery, http } from "./apiClient";
 
 const BASE_URL = "/salesforce/api";
 const authOptions = { retryWithoutAuth: false };
 
+// INTELIGENCIA DE NEGOCIO
+export const apiSalesforceBI = {
+  resumen: (filtros = {}) =>
+    http(`${BASE_URL}/analitica/resumen/${buildQuery(filtros)}`, authOptions),
+
+  registros: (filtros = {}) =>
+    http(`${BASE_URL}/analitica/registros/${buildQuery(filtros)}`, authOptions),
+};
+
+// IMPORTACIÓN DE ARCHIVOS
 function crearFormularioArchivo(tabla, archivo, huella = "") {
   if (!tabla) {
     throw new Error("Selecciona la tabla que deseas actualizar.");
@@ -14,7 +24,6 @@ function crearFormularioArchivo(tabla, archivo, huella = "") {
   }
 
   const formData = new FormData();
-
   formData.set("tabla", String(tabla));
   formData.set("archivo", archivo);
 
@@ -25,6 +34,7 @@ function crearFormularioArchivo(tabla, archivo, huella = "") {
   return formData;
 }
 
+// ADMINISTRACIÓN DE SALESFORCE
 export const apiSalesforce = {
   tablas: () => http(`${BASE_URL}/tablas/`, authOptions),
 

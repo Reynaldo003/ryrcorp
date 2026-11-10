@@ -576,9 +576,12 @@ async function parseErrorResponse(response) {
   }
 
   if (typeof json?.codigo === "string") {
-    if (response.status === 403) return "No tienes permiso para realizar esta operación.";
-    if (response.status === 404) return "La información solicitada no está disponible.";
-    if (response.status === 409) return "La información cambió. Actualiza el expediente e inténtalo nuevamente.";
+    if (response.status === 403)
+      return "No tienes permiso para realizar esta operación.";
+    if (response.status === 404)
+      return "La información solicitada no está disponible.";
+    if (response.status === 409)
+      return "La información cambió. Actualiza el expediente e inténtalo nuevamente.";
     return "No se pudo completar la operación. Inténtalo nuevamente.";
   }
 

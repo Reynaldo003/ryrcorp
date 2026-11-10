@@ -156,7 +156,9 @@ export async function descargarArchivoCRM(path, nombreArchivo) {
   });
 
   if (!respuesta.ok) {
-    throw new Error(`No se pudo descargar el archivo (HTTP ${respuesta.status}).`);
+    throw new Error(
+      `No se pudo descargar el archivo (HTTP ${respuesta.status}).`,
+    );
   }
 
   const archivo = await respuesta.blob();
