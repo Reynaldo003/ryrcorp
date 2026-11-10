@@ -25,6 +25,14 @@ const NOMBRES_AGENCIA = Object.freeze({
   "2924": "Orizaba",
   "2929": "Tuxpan",
 });
+// Se muestra en el orden comercial habitual. Comparte estado con el select.
+const BOTONES_AGENCIA = [
+  ["Todas", "Todas"],
+  ["2923", "Córdoba"],
+  ["2924", "Orizaba"],
+  ["2929", "Tuxpan"],
+  ["1905", "Tuxtepec"],
+];
 const etiquetaAgencia = (codigo) => {
   const clave = String(codigo ?? "").trim();
   return NOMBRES_AGENCIA[clave] ? `${clave} — ${NOMBRES_AGENCIA[clave]}` : clave || "Sin código";
@@ -371,6 +379,14 @@ export default function JDPowerInvitaciones() {
         <button onClick={() => cambio("anio", "Todos")}
           className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${filtros.anio === "Todos" ? "border-transparent text-white" : "border-gray-300 bg-white text-gray-600"}`}
           style={filtros.anio === "Todos" ? { backgroundColor: NAVY } : {}}>Todos</button>
+        <span aria-hidden="true" className="mx-2 hidden h-7 w-px bg-gray-300 sm:block"/>
+        <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Agencias</span>
+        {BOTONES_AGENCIA.map(([codigo, nombre]) => (
+          <button key={codigo} type="button" aria-pressed={filtros.codigo_concesionaria === codigo}
+            onClick={() => cambio("codigo_concesionaria", codigo !== "Todas" && filtros.codigo_concesionaria === codigo ? "Todas" : codigo)}
+            className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${filtros.codigo_concesionaria === codigo ? "border-transparent text-white" : "border-gray-300 bg-white text-gray-600 hover:border-blue-300"}`}
+            style={filtros.codigo_concesionaria === codigo ? { backgroundColor: NAVY } : {}}>{nombre}</button>
+        ))}
       </div>
       <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 px-4 py-3">
         {MESES_CORTOS.map((m, idx) => {
@@ -401,7 +417,7 @@ export default function JDPowerInvitaciones() {
         </SelectField>
         <div className="min-w-[260px] flex-1"><label className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-gray-400">Buscar</label>
           <div className="relative"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"/>
-            <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="ID, muestra, chasis, modelo, rebote..."
+            <input value={busqueda} onChange={(e) => setBusqueda(e.target.value)} placeholder="Cliente, asesor, ID, muestra, chasis, modelo, rebote..."
               className="h-[38px] w-full rounded-lg border border-gray-200 bg-white py-2 pl-9 pr-3 text-sm text-gray-700 outline-none focus:ring-2 focus:ring-blue-200"/>
           </div></div>
         <button onClick={limpiar} className="h-[38px] rounded-lg border border-gray-300 bg-white px-4 text-sm font-semibold text-gray-600 hover:bg-gray-50">Limpiar</button>
