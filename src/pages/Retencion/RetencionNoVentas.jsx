@@ -1,7 +1,8 @@
 // src/pages/Retencion/RetencionNoVentas.jsx
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../auth/AuthContext";
 import { ChatDrawer } from "../Digitales/DigitalesBandeja";
+import { obtenerNumerosWhatsAppUsuario } from "../../config/lineasWhatsApp";
 import { createPortal } from "react-dom";
 import ReactECharts from "echarts-for-react";
 import * as echarts from "echarts";
@@ -9,7 +10,9 @@ import {
     Activity,
     BarChart3,
     Car,
+    CarFront,
     Cake,
+    CircleX,
     CheckCircle2,
     ChevronDown,
     ChevronLeft,
@@ -26,11 +29,15 @@ import {
     Search,
     Table2,
     Trash2,
+    TrendingUp,
     Wallet,
     Wrench,
     X,
+    FileSpreadsheet,
+    WalletCards,
     XCircle,
 } from "lucide-react";
+import * as XLSX from "xlsx";
 
 
 import {
@@ -42,7 +49,20 @@ import {
 const NAVY = "#131E5C";
 const ACCENT = "#378ADD";
 
-const DEALERS_RETENCION = ["VW Cordoba", "VW Orizaba"];
+// Alcance confirmado por Rey: ÚNICAMENTE las agencias de servicio Córdoba y Orizaba.
+const DEALERS_RETENCION = ["Vw Cordoba", "Vw Orizaba"];
+const AGENCIAS_SERVICIO_NO_VENTAS = DEALERS_RETENCION.join("|");
+
+const WHATSAPP_NUMERO_SERVICIO_CBA = "522711076834";
+const WHATSAPP_NUMERO_SERVICIO_OBA = "522721831635";
+const STORAGE_LINEA_RETENCION = "retencion_numero_servicio_activo";
+
+const LINEAS_WHATSAPP_SERVICIO = [
+    { numero: WHATSAPP_NUMERO_SERVICIO_CBA, etiqueta: "Servicio Córdoba" },
+    { numero: WHATSAPP_NUMERO_SERVICIO_OBA, etiqueta: "Servicio Orizaba" },
+];
+
+const NUMEROS_WHATSAPP_SERVICIO = LINEAS_WHATSAPP_SERVICIO.map((linea) => linea.numero);
 
 const SEGMENTO_COLORS = ["#378ADD", "#1D9E75", "#D85A30", "#7F77DD", "#D4537E", "#F0A500"];
 const ESTADO_COLORS = { activo: "#1D9E75", inactivo: "#D85A30" };
@@ -119,6 +139,70 @@ function normalizarTexto(valor) {
         .replace(/[\u0300-\u036f]/g, "")
         .toLowerCase()
         .trim();
+}
+
+function normalizaTelefonoMx(telefono) {
+    const digits = String(telefono || "").replace(/\D/g, "");
+    if (!digits) return "";
+    if (digits.startsWith("521") && digits.length === 13) return `52${digits.slice(3)}`;
+    if (digits.length === 10) return `52${digits}`;
+    if (digits.length === 12 && digits.startsWith("52")) return digits;
+    return digits;
+}
+
+function formateaTelUi(telefono) {
+    const digits = normalizaTelefonoMx(telefono);
+    if (!digits) return "";
+    if (digits.length === 12 && digits.startsWith("52")) {
+        const nacional = digits.slice(2);
+        return `+52 ${nacional.slice(0, 3)} ${nacional.slice(3, 6)} ${nacional.slice(6)}`;
+    }
+    return `+${digits}`;
+}
+
+function obtenerRolUsuario(user) {
+    const rol =
+        user?.rol ??
+        user?.role ??
+        user?.rol_usuario ??
+        user?.tipo_usuario ??
+        "";
+
+    if (typeof rol === "string") {
+        return normalizarTexto(rol);
+    }
+
+    return normalizarTexto(
+        rol?.nombre ||
+        rol?.name ||
+        rol?.descripcion ||
+        ""
+    );
+}
+
+function obtenerPermisosUsuario(user) {
+    const permisos = Array.isArray(user?.permisos)
+        ? user.permisos
+        : [];
+
+    return permisos
+        .map((permiso) => {
+            if (typeof permiso === "string") {
+                return normalizarTexto(permiso);
+            }
+
+            return normalizarTexto(
+                permiso?.codigo ||
+                permiso?.nombre ||
+                permiso?.name ||
+                ""
+            );
+        })
+        .filter(Boolean);
+}
+
+function obtenerEtiquetaLineaServicio(numero) {
+    return LINEAS_WHATSAPP_SERVICIO.find((linea) => linea.numero === normalizaTelefonoMx(numero))?.etiqueta || "Línea de servicio";
 }
 
 function moneda(valor) {
@@ -283,76 +367,90 @@ function obtenerEstadoCumpleanos(fechaCumpleanos) {
 }
 
 
-// ---- KPI ----
+// ---- Indicadores compactos, estilo Servicio / Citas ----
 function KpiCard({ icon: Icon, label, value, sub, color }) {
     return (
-        <div className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 transition hover:shadow-lg hover:shadow-slate-200/60">
-            <div
-                className="absolute -right-8 -top-8 h-32 w-32 rounded-full opacity-[0.07] transition group-hover:scale-110"
-                style={{ backgroundColor: color }}
-            />
-            <div className="flex items-center gap-3">
-                <div
-                    className="flex h-12 w-12 items-center justify-center rounded-xl"
-                    style={{ backgroundColor: `${color}18`, color }}
-                >
-                    <Icon className="h-6 w-6" />
+        <div className="group flex min-h-[220px] flex-col rounded-2xl border border-[#DCE3EF] bg-white p-4 shadow-[0_2px_5px_rgba(7,29,73,0.05)] transition hover:border-[#BACBE4] hover:shadow-md">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                <span className="inline-flex max-w-full items-center gap-2 rounded-full bg-[#071D49] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">{label}</span>
+                </span>
+                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+            </div>
+            <div className="flex flex-1 flex-col items-center justify-center py-5 text-center">
+                <div className="max-w-full break-words text-[clamp(1.3rem,1.6vw,1.85rem)] font-black tracking-tight text-[#071D49]">
+                    {value}
                 </div>
-                <div className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                    {label}
+                <div className="mt-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    {sub}
                 </div>
             </div>
-            <div className="mt-3 text-3xl font-black text-slate-800">{value}</div>
-            {sub ? <div className="mt-1.5 text-sm font-medium text-slate-400">{sub}</div> : null}
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div className="h-full w-full rounded-full" style={{ backgroundColor: color }} />
+            </div>
         </div>
     );
 }
 
-// ---- KPI con gauge (reemplaza a Meses promedio + Contactables) ----
+// ---- Medidor semicircular de retorno: escala 0 a 100 %, sin meta inventada ----
 function KpiRetorno({ porcentaje, activos, total }) {
     const pct = Number.isFinite(porcentaje)
         ? Math.max(0, Math.min(100, porcentaje))
         : 0;
+    const angulo = Math.PI * (1 - pct / 100);
+    const agujaX = 110 + 69 * Math.cos(angulo);
+    const agujaY = 112 - 69 * Math.sin(angulo);
 
     return (
-        <div className="group relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 transition hover:shadow-lg hover:shadow-slate-200/60">
-            <div
-                className="absolute -right-8 -top-8 h-32 w-32 rounded-full opacity-[0.07]"
-                style={{ backgroundColor: "#378ADD" }}
-            />
-
-            <div className="flex items-center gap-3">
-                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-                    <Gauge className="h-6 w-6" />
-                </div>
-
-                <div className="text-xs font-bold uppercase tracking-wide text-slate-400">
-                    Retorno
-                </div>
+        <div className="flex min-h-[220px] flex-col items-center rounded-2xl border border-[#DCE3EF] bg-white px-3 py-4 shadow-[0_2px_5px_rgba(7,29,73,0.05)] transition hover:border-[#BACBE4] hover:shadow-md">
+            <div className="self-start rounded-full bg-[#071D49] px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-wide text-white">
+                Retorno
             </div>
-
-            <div className="mt-3">
-                <div className="text-3xl font-black text-slate-800">
+            <svg
+                className="mt-1 w-full max-w-[220px]"
+                viewBox="0 0 220 128"
+                role="img"
+                aria-label={`Porcentaje de retorno: ${pct.toFixed(1)} por ciento`}
+            >
+                <path
+                    d="M 22 112 A 88 88 0 0 1 198 112"
+                    fill="none"
+                    stroke="#EAF0F7"
+                    strokeWidth="16"
+                    strokeLinecap="round"
+                />
+                <path
+                    d="M 22 112 A 88 88 0 0 1 198 112"
+                    fill="none"
+                    stroke="#36BAEE"
+                    strokeWidth="16"
+                    strokeLinecap="round"
+                    pathLength="100"
+                    strokeDasharray={`${pct} 100`}
+                />
+                <line
+                    x1="110"
+                    y1="112"
+                    x2={agujaX}
+                    y2={agujaY}
+                    stroke="#0879E8"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                />
+                <circle cx="110" cy="112" r="9" fill="white" stroke="#0879E8" strokeWidth="4" />
+                <text x="13" y="126" fontSize="10" fill="#8091AD">0</text>
+                <text x="106" y="17" textAnchor="middle" fontSize="10" fill="#8091AD">50</text>
+                <text x="199" y="126" textAnchor="middle" fontSize="10" fill="#8091AD">100</text>
+            </svg>
+            <div className="-mt-1 text-center">
+                <div className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-[#42628B]">
+                    Retorno de servicio
+                </div>
+                <div className="mt-1 text-xl font-black text-[#071D49]">
                     {pct.toFixed(1)}%
                 </div>
-
-                <div className="mt-1 text-sm font-medium text-slate-400">
-                    activos en servicio
-                </div>
-            </div>
-
-            <div className="mt-4">
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div
-                        className="h-full rounded-full transition-all duration-500"
-                        style={{
-                            width: `${pct}%`,
-                            backgroundColor: ACCENT,
-                        }}
-                    />
-                </div>
-
-                <div className="mt-2 text-xs font-semibold text-slate-400">
+                <div className="mt-1 text-[10px] font-semibold text-slate-500">
                     {numero(activos)} de {numero(total)} vehículos
                 </div>
             </div>
@@ -386,7 +484,7 @@ function PillSelect({ value, onChange, children, icon: Icon }) {
 // ---- Tabla ----
 function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, onCambiarPagina, onAbrirDetalle, onAbrirChat }) {
     const datosTabla = useMemo(() => {
-        return [...datos].sort((a, b) => {
+        const ordenados = [...datos].sort((a, b) => {
             const diasA = diasParaCumpleanos(a.cumpleanos);
             const diasB = diasParaCumpleanos(b.cumpleanos);
 
@@ -405,11 +503,12 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
 
             return 0;
         });
+        return ordenados;
     }, [datos]);
 
     return (
-            <div className="overflow-hidden rounded-2xl border bg-white"
-                style={{ borderColor: "#E4E7F0", boxShadow: "0 4px 16px rgba(19,30,92,.04)" }}>
+        <div className="overflow-hidden rounded-2xl border bg-white"
+            style={{ borderColor: "#E4E7F0", boxShadow: "0 4px 16px rgba(19,30,92,.04)" }}>
             <div className="flex items-center justify-between border-b px-5 py-3"
                 style={{ borderColor: "#E4E7F0" }}>
                 <div className="text-sm font-extrabold" style={{ color: NAVY }}>
@@ -441,20 +540,21 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                 ) : null}
             </div>
 
-            <div className="overflow-x-auto">
-                <table className="min-w-full table-fixed text-sm">
+            <div className="max-h-[62vh] overflow-auto overscroll-contain" role="region" aria-label="Tabla de vehículos de retención" tabIndex={0}>
+                <table className="min-w-full table-fixed text-sm">                    
                     <colgroup>
                         <col className="w-[8%]" />
-                        <col className="w-[21%]" />
-                        <col className="w-[14%]" />
+                        <col className="w-[19%]" />
+                        <col className="w-[13%]" />
                         <col className="w-[10%]" />
+                        <col className="w-[9%]" />
                         <col className="w-[8%]" />
                         <col className="w-[6%]" />
                         <col className="w-[9%]" />
-                        <col className="w-[15%]" />
-                        <col className="w-[9%]" />
+                        <col className="w-[12%]" />
+                        <col className="w-[6%]" />
                     </colgroup>
-                    <thead>
+                    <thead className="sticky top-0 z-10">
                         <tr className="text-left" style={{ backgroundColor: NAVY }}>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Dealer</div>
@@ -464,6 +564,11 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Vehículo</div>
+                            </th>                            
+                            <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
+                                <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">
+                                    Tipo de OS
+                                </div>
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Segmento</div>
@@ -563,6 +668,9 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                                         {item.marca} {item.modelo_nombre}
                                     </div>
                                     <div className="truncate text-xs text-slate-400">{item.vin || "—"}</div>
+                                </td>                                
+                                <td className="border-b border-r border-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                                    {item.tipo_orden || "—"}
                                 </td>
                                 <td className="border-b border-r border-slate-100 px-3 py-2.5">
                                     <span className="inline-block whitespace-nowrap rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 ring-1 ring-blue-100">
@@ -605,7 +713,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
 
                         {datosTabla.length === 0 ? (
                             <tr>
-                                <td colSpan={9} className="px-4 py-14 text-center text-slate-400">
+                                <td colSpan={10} className="px-4 py-14 text-center text-slate-400">
                                     Sin resultados para los filtros seleccionados.
                                 </td>
                             </tr>
@@ -620,10 +728,8 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                     Cargando página {pagina}…
                 </div>
             ) : (
-                <div
-                    className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
-                    style={{ borderColor: "#E4E7F0", backgroundColor: "#F7F8FC" }}
-                >
+                <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    style={{ borderColor: "#E4E7F0", backgroundColor: "#F7F8FC" }}>
                     <div className="flex flex-wrap items-center gap-3">
                         <div className="flex items-center gap-2 text-xs">
                             <span className="text-slate-500">
@@ -685,8 +791,9 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
 // ---- Ranking con barras de progreso ----
 const RANK_COLORS = ["#F0A500", "#94a3b8", "#D85A30"];
 
-function RankList({ items, from, to, valueFormatter = numero, startRank = 0, max: maxOverride }) {
+function RankList({ items, from, to, valueFormatter = numero, startRank = 0, max: maxOverride, mostrarPorcentaje = false }) {
     const max = maxOverride ?? (items.reduce((acc, i) => Math.max(acc, i.value), 1) || 1);
+    const totalRanking = items.reduce((acc, item) => acc + Number(item.value || 0), 0);
 
     return (
         <div className="space-y-3.5">
@@ -707,6 +814,11 @@ function RankList({ items, from, to, valueFormatter = numero, startRank = 0, max
                                 <span className="truncate text-xs font-bold text-slate-600">{item.name}</span>
                                 <span className="shrink-0 text-xs font-black text-slate-800">
                                     {valueFormatter(item.value)}
+                                    {mostrarPorcentaje && totalRanking > 0 ? (
+                                        <span className="ml-1.5 rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] text-blue-600">
+                                            {(100 * item.value / totalRanking).toFixed(1)}%
+                                        </span>
+                                    ) : null}
                                 </span>
                             </div>
                             <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
@@ -900,7 +1012,88 @@ function DesgloseSegmento({ datos, segmento }) {
 }
 
 
-function VistaGraficas({ datos, segmento }) {
+// Encabezado común de las gráficas, inspirado en Gestión de Negocio.
+function EncabezadoGrafica({ icono: Icon, titulo, descripcion, dato }) {
+    return (
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-2 border-b border-slate-200/80 pb-3">
+            <div className="min-w-0">
+                <span className="inline-flex items-center gap-2 rounded-full bg-[#071D49] px-3 py-1.5 text-[11px] font-extrabold text-white">
+                    <Icon className="h-3.5 w-3.5" />{titulo}
+                </span>
+                <p className="mt-2 text-xs text-slate-500">{descripcion}</p>
+            </div>
+            {dato !== undefined && dato !== null ? (
+                <span className="rounded-full border border-slate-200 bg-white px-3 py-1 text-[11px] font-bold text-[#071D49]">
+                    {dato}
+                </span>
+            ) : null}
+        </div>
+    );
+}
+
+
+// Familia comercial: agrupa versiones del mismo modelo sin alterar el catálogo original.
+// Para nombres no reconocidos se utiliza el texto completo, evitando clasificaciones inventadas.
+const FAMILIAS_MODELO_RETENCION = [
+    "SAVEIRO", "JETTA", "VENTO", "TIGUAN", "TAOS", "VIRTUS", "TERA", "NIVUS",
+    "CROSS SPORT", "T-CROSS", "GOLF", "POLO", "AMAROK", "TRANSPORTER",
+    "CADDY", "CRAFTER", "PASSAT", "TOUAREG", "CROSSFOX", "UP!", "BEETLE",
+    "BORA", "POINTER", "GOL", "POLO", "VERSA", "SENTRA", "MARCH",
+    "KICKS", "FRONTIER", "NP300", "RIO", "FORTE", "SPORTAGE", "SELTOS",
+    "CRETA", "TUCSON", "CIVIC", "CR-V", "COROLLA", "HILUX", "RAV4",
+];
+
+function familiaModeloRetencion(nombre) {
+    const original = String(nombre || "Sin modelo").trim();
+    const normalizado = normalizarTexto(original).toUpperCase();
+    const tokens = normalizado.replace(/[^A-Z0-9!\- ]/g, " ").split(/\s+/).filter(Boolean);
+    for (const modelo of FAMILIAS_MODELO_RETENCION) {
+        const buscado = modelo.split(/\s+/);
+        if (tokens.some((t, i) => buscado.every((parte, j) => tokens[i + j] === parte))) {
+            return modelo;
+        }
+    }
+    return original;
+}
+
+function FichaVehiculosGrafica({ titulo, registros, onCerrar, onAbrirDetalle }) {
+    return (
+        <div className="mt-3 overflow-hidden rounded-xl border border-blue-200 bg-blue-50/40">
+            <div className="flex items-center justify-between gap-3 border-b border-blue-100 px-3 py-2.5">
+                <div className="min-w-0">
+                    <div className="truncate text-xs font-extrabold text-[#071D49]">{titulo}</div>
+                    <p className="text-[10px] font-medium text-slate-500">{numero(registros.length)} vehículos · página cargada</p>
+                </div>
+                <button type="button" onClick={onCerrar} aria-label="Cerrar desglose" className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50">
+                    <X className="h-3.5 w-3.5" />
+                </button>
+            </div>
+            <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto">
+                {registros.length === 0 ? (
+                    <p className="px-3 py-5 text-center text-xs text-slate-500">Sin vehículos en este desglose.</p>
+                ) : registros.map((item, index) => (
+                    <div key={`${item.vin || item.id}-${index}`} className="flex flex-wrap items-center justify-between gap-2 bg-white/80 px-3 py-2.5 hover:bg-blue-50">
+                        <div className="min-w-0 flex-1">
+                            <div className="truncate text-[11px] font-bold text-[#071D49]" title={`${item.marca} ${item.modelo_nombre}`}>
+                                {item.marca} {item.modelo_nombre}
+                            </div>
+                            <div className="truncate text-[10px] text-slate-500">{item.vin || "Sin VIN"} · {item.agencia}</div>
+                            <div className="truncate text-[10px] text-slate-500">{item.nombre_cliente} · Última OS: {formatDate(item.fecha_ultima_os)}</div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                            <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${estadoBadgeClass(item.estado_actividad)}`}>{item.estado_actividad}</span>
+                            <button type="button" onClick={() => onAbrirDetalle(item)} className="rounded-lg bg-[#071D49] px-2.5 py-1.5 text-[10px] font-bold text-white hover:bg-blue-800">
+                                Ver ficha
+                            </button>
+                        </div>
+                    </div>
+                ))}
+            </div>
+        </div>
+    );
+}
+
+function VistaGraficas({ datos, segmento, onAbrirDetalle }) {
     const porMes = useMemo(() => {
         const map = new Map();
         datos.forEach((item) => {
@@ -980,6 +1173,115 @@ function VistaGraficas({ datos, segmento }) {
 
     const totalSegmentos = porSegmento.reduce((acc, i) => acc + i.value, 0);
     const totalEstados = porEstado.reduce((acc, i) => acc + i.value, 0);
+
+    // Fechas de la última OS de los registros visibles; nunca se presenta como total histórico.
+    const periodosDisponibles = useMemo(() => {
+        const claves = datos
+            .map((item) => String(item.fecha_ultima_os || "").slice(0, 7))
+            .filter((clave) => /^\d{4}-(0[1-9]|1[0-2])$/.test(clave));
+        return [...new Set(claves)].sort((a, b) => b.localeCompare(a));
+    }, [datos]);
+    const [periodoElegido, setPeriodoElegido] = useState("");
+    const periodoDiario = periodosDisponibles.includes(periodoElegido)
+        ? periodoElegido : (periodosDisponibles[0] || "");
+    const actividadDiaria = useMemo(() => {
+        if (!periodoDiario) return [];
+        const [anio, mes] = periodoDiario.split("-").map(Number);
+        const diasMes = new Date(anio, mes, 0).getDate();
+        const conteos = Array(diasMes).fill(0);
+        datos.forEach((item) => {
+            const fecha = String(item.fecha_ultima_os || "");
+            if (!fecha.startsWith(`${periodoDiario}-`)) return;
+            const dia = Number(fecha.slice(8, 10));
+            if (dia >= 1 && dia <= diasMes) conteos[dia - 1] += 1;
+        });
+        return conteos.map((vehiculos, indice) => ({ dia: indice + 1, vehiculos }));
+    }, [datos, periodoDiario]);
+    const totalPeriodo = actividadDiaria.reduce((acc, item) => acc + item.vehiculos, 0);
+    const diaMayor = Math.max(0, ...actividadDiaria.map((item) => item.vehiculos));
+    const nombrePeriodo = periodoDiario ? `${MESES[Number(periodoDiario.slice(5, 7)) - 1]} ${periodoDiario.slice(0, 4)}` : "Sin fechas de OS";
+
+    const opcionActividadDiaria = useMemo(() => ({
+        grid: { left: 8, right: 12, top: 24, bottom: 22, containLabel: true },
+        tooltip: {
+            ...ECHART_TOOLTIP_BASE,
+            trigger: "axis",
+            axisPointer: { type: "shadow", shadowStyle: { color: "#eaf2ff" } },
+            formatter: (params) => {
+                const item = params?.[0];
+                return item ? `Día ${item.axisValue}<br/><b>${numero(item.value)} vehículos con última OS</b>` : "";
+            },
+        },
+        xAxis: {
+            type: "category",
+            data: actividadDiaria.map((item) => String(item.dia)),
+            axisTick: { show: false },
+            axisLine: { lineStyle: { color: "#dfe7f2" } },
+            axisLabel: { interval: 0, fontSize: 10, color: "#61728b" },
+        },
+        yAxis: {
+            type: "value", minInterval: 1,
+            axisLine: { show: false }, axisTick: { show: false },
+            axisLabel: { color: "#94a3b8", fontSize: 10 },
+            splitLine: { lineStyle: { color: "#eef2f7", type: "dashed" } },
+        },
+        series: [{
+            type: "bar", name: "Última OS", barMaxWidth: 21,
+            data: actividadDiaria.map((item) => ({
+                value: item.vehiculos,
+                itemStyle: {
+                    color: item.vehiculos === diaMayor && diaMayor > 0 ? "#1682f4" : "#071D49",
+                    borderRadius: [5, 5, 0, 0],
+                },
+            })),
+            label: {
+                show: true, position: "top", fontSize: 10, fontWeight: 700, color: "#071D49",
+                formatter: (p) => p.value > 0 ? String(p.value) : "",
+            },
+        }],
+        animationDuration: 600,
+    }), [actividadDiaria, diaMayor]);
+
+    const totalDealer = porDealer.reduce((acc, item) => acc + item.vehiculos, 0);
+    const COLORES_DEALER = ["#378ADD", "#1D9E75", "#7F77DD", "#F0A500"];
+
+    // Dona de vehículos por agencia. Utiliza los registros ya cargados en esta página.
+    const opcionPorDealer = useMemo(() => ({
+        tooltip: {
+            ...ECHART_TOOLTIP_BASE,
+            trigger: "item",
+            formatter: (p) => `${p.marker} ${p.name}: <b>${numero(p.value)} vehículos (${p.percent}%)</b>`,
+        },
+        series: [{
+            name: "Vehículos por dealer",
+            type: "pie",
+            radius: ["63%", "83%"],
+            center: ["50%", "50%"],
+            padAngle: 4,
+            itemStyle: { borderRadius: 8, borderColor: "#fff", borderWidth: 2 },
+            label: { show: false },
+            labelLine: { show: false },
+            data: porDealer.map((item, index) => ({
+                name: item.name,
+                value: item.vehiculos,
+                itemStyle: { color: COLORES_DEALER[index % COLORES_DEALER.length] },
+            })),
+        }],
+        graphic: [{
+            type: "text",
+            left: "center",
+            top: "middle",
+            style: {
+                text: `${numero(totalDealer)}\nvehículos`,
+                fill: NAVY,
+                fontWeight: 800,
+                fontSize: 19,
+                lineHeight: 23,
+                textAlign: "center",
+                textVerticalAlign: "middle",
+            },
+        }],
+    }), [porDealer, totalDealer]);
 
     // ---- Opción ECharts: Vehículos por mes (área + línea, doble eje) ----
     const opcionPorMes = useMemo(() => ({
@@ -1161,126 +1463,281 @@ function VistaGraficas({ datos, segmento }) {
         },
     }), [porEstado, totalEstados]);
 
+    // Interacciones locales a Gráficas: no cambian filtros globales ni realizan consultas nuevas.
+    const [dealerExpandido, setDealerExpandido] = useState("");
+    const [segmentoExpandido, setSegmentoExpandido] = useState("");
+    const [estadoExpandido, setEstadoExpandido] = useState("");
+    const [marcaExpandida, setMarcaExpandida] = useState("");
+    const [diaExpandido, setDiaExpandido] = useState(null);
+    const [mesExpandido, setMesExpandido] = useState("");
+    const [busquedaModelo, setBusquedaModelo] = useState("");
+    const [modeloExpandido, setModeloExpandido] = useState("");
+    const [versionExpandida, setVersionExpandida] = useState("");
+
+    const familias = useMemo(() => {
+        const grupos = new Map();
+        for (const item of datos) {
+            const familia = familiaModeloRetencion(item.modelo_nombre);
+            if (!grupos.has(familia)) grupos.set(familia, { nombre: familia, registros: [], versiones: new Map() });
+            const grupo = grupos.get(familia);
+            grupo.registros.push(item);
+            const version = String(item.modelo_nombre || "Sin modelo").trim();
+            if (!grupo.versiones.has(version)) grupo.versiones.set(version, []);
+            grupo.versiones.get(version).push(item);
+        }
+        return [...grupos.values()].sort((a, b) => b.registros.length - a.registros.length || a.nombre.localeCompare(b.nombre));
+    }, [datos]);
+    const familiasVisibles = familias.filter((grupo) => normalizarTexto(grupo.nombre).includes(normalizarTexto(busquedaModelo)) || [...grupo.versiones.keys()].some((v) => normalizarTexto(v).includes(normalizarTexto(busquedaModelo))));
+    const totalGraficas = datos.length;
+    const activosGraficas = datos.filter((item) => normalizarTexto(item.estado_actividad) === "activo").length;
+    const gruposEstado = datos.filter((item) => normalizarTexto(item.estado_actividad) === normalizarTexto(estadoExpandido));
+    const gruposDealer = datos.filter((item) => item.agencia === dealerExpandido);
+    const gruposSegmento = datos.filter((item) => item.segmento === segmentoExpandido);
+    const gruposMarca = datos.filter((item) => item.marca === marcaExpandida);
+    const gruposDia = diaExpandido === null ? [] : datos.filter((item) => String(item.fecha_ultima_os || "") === `${periodoDiario}-${String(diaExpandido).padStart(2, "0")}`);
+    const gruposMes = !mesExpandido ? [] : datos.filter((item) => `${item.anio}-${String(item.mes).padStart(2, "0")}` === mesExpandido);
+
+    const interaccionDonas = {
+        dealer: { click: (param) => setDealerExpandido((anterior) => anterior === param.name ? "" : param.name) },
+        segmento: { click: (param) => setSegmentoExpandido((anterior) => anterior === param.name ? "" : param.name) },
+        estado: { click: (param) => setEstadoExpandido((anterior) => anterior === param.name ? "" : param.name) },
+    };
+
     return (
-        <div className="space-y-5">
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/80 p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-4 py-2.5 ring-1 ring-slate-200">
+                <span className="text-sm font-extrabold text-[#071D49]">Análisis de retención</span>
+                <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-800">{numero(datos.length)} vehículos analizados</span>
+            </div>
             {segmento !== "Todos" ? <DesgloseSegmento datos={datos} segmento={segmento} /> : null}
 
-            <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
-                {/* Vehículos por mes */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-3">
-                    <p className="text-lg font-extrabold" style={{ color: NAVY }}>
-                        Vehículos por mes
-                    </p>
-                    <p className="mb-4 text-sm text-slate-400">Actividad de servicio por período</p>
-
-                    <ReactECharts option={opcionPorMes} style={{ height: 320 }} notMerge />
+            {/* Actividad diaria como la gráfica de Gestión de Negocio */}
+            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div>
+                        <span className="inline-flex items-center gap-2 rounded-full bg-[#071D49] px-3 py-1.5 text-[11px] font-extrabold text-white">
+                            <Activity className="h-3.5 w-3.5" /> Comportamiento diario · Última OS
+                        </span>
+                        <p className="mt-2 text-xs text-slate-500">Fecha de la última orden de servicio de los registros visibles</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-full border border-blue-100 bg-blue-50 px-3 py-1 text-[11px] font-bold text-[#071D49]">
+                            {numero(totalPeriodo)} vehículos en el período
+                        </span>
+                        <label className="text-xs font-semibold text-slate-500" htmlFor="periodo-grafica-retencion">Período</label>
+                        <select
+                            id="periodo-grafica-retencion"
+                            value={periodoDiario}
+                            onChange={(e) => setPeriodoElegido(e.target.value)}
+                            disabled={!periodosDisponibles.length}
+                            className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-bold text-[#071D49] outline-none focus:ring-2 focus:ring-blue-100"
+                        >
+                            {!periodosDisponibles.length ? <option value="">Sin datos</option> : null}
+                            {periodosDisponibles.map((periodo) => (
+                                <option key={periodo} value={periodo}>
+                                    {MESES[Number(periodo.slice(5, 7)) - 1]} {periodo.slice(0, 4)}
+                                </option>
+                            ))}
+                        </select>
+                    </div>
                 </div>
+                <div className="mt-3 rounded-xl border border-slate-100 bg-white p-2">
+                    {actividadDiaria.length > 0 ? (
+                        <ReactECharts option={opcionActividadDiaria} style={{ height: 260 }} notMerge onEvents={{ click: (param) => setDiaExpandido((anterior) => anterior === Number(param.name) ? null : Number(param.name)) }} />
+                    ) : (
+                        <div className="flex h-[210px] items-center justify-center text-sm text-slate-400">No hay fechas de última OS en esta página</div>
+                    )}
+                    <p className="pb-1 text-center text-[11px] font-semibold text-slate-400">{nombrePeriodo} · Haz clic en una barra para ver los vehículos del día</p>
+                    {diaExpandido !== null ? <FichaVehiculosGrafica titulo={`Última OS · ${diaExpandido} de ${nombrePeriodo}`} registros={gruposDia} onCerrar={() => setDiaExpandido(null)} onAbrirDetalle={onAbrirDetalle} /> : null}
+                </div>
+            </section>
 
-                {/* Distribución por segmento */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-2">
-                    <p className="text-lg font-extrabold" style={{ color: NAVY }}>
-                        Distribución por segmento
-                    </p>
-                    <p className="mb-4 text-sm text-slate-400">Relación de vehículos por segmento</p>
+            {/* Columnas independientes: cada tarjeta conserva su altura natural y no deja paneles estirados. */}
+            <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
+                <div className="min-w-0 space-y-4">
+                {/* Dealer: dona y desglose en una misma tarjeta */}
+                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <EncabezadoGrafica icono={CarFront} titulo="Vehículos por dealer" descripcion="Distribución por concesionario" dato={`${numero(totalDealer)} vehículos`} />
+                    {totalDealer > 0 ? (
+                        <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-100 bg-white p-2 sm:grid-cols-2">
+                            <ReactECharts option={opcionPorDealer} style={{ height: 255, width: "100%" }} notMerge onEvents={interaccionDonas.dealer} />
+                            <div className="space-y-3">
+                                {porDealer.map((item, index) => {
+                                    const pct = totalDealer ? 100 * item.vehiculos / totalDealer : 0;
+                                    const color = COLORES_DEALER[index % COLORES_DEALER.length];
+                                    return (
+                                        <button key={item.name} type="button" aria-expanded={dealerExpandido === item.name} onClick={() => setDealerExpandido((actual) => actual === item.name ? "" : item.name)} className={`w-full rounded-xl border px-3 py-3 text-left transition hover:border-blue-300 hover:bg-blue-50 ${dealerExpandido === item.name ? "border-blue-300 bg-blue-50" : "border-slate-100 bg-slate-50/80"}`}>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex min-w-0 items-center gap-2 text-xs font-extrabold text-[#071D49]">
+                                                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                                                    <span className="truncate" title={item.name}>{item.name}</span>
+                                                </div>
+                                                <span className="text-sm font-black text-[#071D49]">{pct.toFixed(1)}%</span>
+                                            </div>
+                                            <div className="mt-1 text-xs font-medium text-slate-500">{numero(item.vehiculos)} vehículos</div>
+                                            <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+                                                <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
+                                            </div>
+                                            <div className="mt-2 text-[10px] font-semibold text-blue-700">{dealerExpandido === item.name ? "Ocultar vehículos ↑" : "Ver vehículos y modelos ↓"}</div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            {dealerExpandido ? <div className="sm:col-span-2"><FichaVehiculosGrafica titulo={`Agencia · ${dealerExpandido}`} registros={gruposDealer} onCerrar={() => setDealerExpandido("")} onAbrirDetalle={onAbrirDetalle} /></div> : null}
+                        </div>
+                    ) : (
+                        <div className="flex h-[240px] items-center justify-center text-sm text-slate-400">Sin vehículos para mostrar</div>
+                    )}
+                </section>
 
-                    <ReactECharts option={opcionPorSegmento} style={{ height: 220 }} notMerge />
-
-                    <div className="mt-2 space-y-2">
-                        {porSegmento.map((item, index) => {
-                            const pct = totalSegmentos > 0 ? ((item.value / totalSegmentos) * 100).toFixed(1) : "0.0";
+                {/* Modelos -> versiones -> VIN: despliegue similar al Inventario de Gestión de Negocio */}
+                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <EncabezadoGrafica icono={CarFront} titulo="Modelos y versiones" descripcion="Haz clic en un modelo para desplegar sus versiones y vehículos" dato={`${familias.length} familias`} />
+                    <div className="mb-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3">
+                        <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                        <input value={busquedaModelo} onChange={(e) => setBusquedaModelo(e.target.value)} placeholder="Buscar modelo o versión..." className="h-9 min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none" />
+                        {busquedaModelo ? <button type="button" onClick={() => setBusquedaModelo("")} aria-label="Limpiar búsqueda"><X className="h-3.5 w-3.5 text-slate-500" /></button> : null}
+                    </div>
+                    <div className="max-h-[475px] space-y-2 overflow-y-auto pr-1">
+                        {familiasVisibles.length === 0 ? <p className="py-8 text-center text-xs text-slate-500">Sin modelos coincidentes</p> : null}
+                        {familiasVisibles.map((grupo, indice) => {
+                            const abierto = modeloExpandido === grupo.nombre;
+                            const proporcion = totalGraficas ? 100 * grupo.registros.length / totalGraficas : 0;
+                            const versiones = [...grupo.versiones.entries()].sort((a, b) => b[1].length - a[1].length);
                             return (
-                                <div key={item.name} className="flex items-center gap-2 text-sm">
-                                    <div
-                                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                                        style={{ backgroundColor: SEGMENTO_COLORS[index % SEGMENTO_COLORS.length] }}
-                                    />
-                                    <span className="font-semibold text-slate-600">{item.name}</span>
-                                    <span className="ml-auto font-black text-slate-800">
-                                        {pct}% <span className="font-medium text-slate-400">({numero(item.value)})</span>
-                                    </span>
+                                <div key={grupo.nombre} className={`overflow-hidden rounded-xl border transition ${abierto ? "border-blue-300 bg-blue-50/40" : "border-slate-200 bg-slate-50/50"}`}>
+                                    <button type="button" aria-expanded={abierto} onClick={() => { setModeloExpandido(abierto ? "" : grupo.nombre); setVersionExpandida(""); }} className="w-full px-3 py-3 text-left hover:bg-blue-50">
+                                        <div className="flex items-center gap-2">
+                                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#071D49] text-white">{abierto ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</span>
+                                            <div className="min-w-0 flex-1">
+                                                <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-extrabold text-[#071D49]">
+                                                    <span className="truncate" title={grupo.nombre}>{grupo.nombre}</span>
+                                                    <span className="shrink-0">{numero(grupo.registros.length)} vehículos · {proporcion.toFixed(1)}%</span>
+                                                </div>
+                                                <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+                                                    <div className="h-full rounded-full bg-gradient-to-r from-[#071D49] to-[#1682F4]" style={{ width: `${proporcion}%` }} />
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div className="mt-1 pl-9 text-[10px] font-medium text-slate-500">{versiones.length} {versiones.length === 1 ? "versión registrada" : "versiones registradas"}</div>
+                                    </button>
+                                    {abierto ? (
+                                        <div className="space-y-2 border-t border-blue-100 bg-white p-2 sm:p-3">
+                                            {versiones.map(([version, vehiculos]) => {
+                                                const llave = `${grupo.nombre}::${version}`;
+                                                const ver = versionExpandida === llave;
+                                                return (
+                                                    <div key={version} className="rounded-lg border border-slate-200 bg-slate-50/70">
+                                                        <button type="button" aria-expanded={ver} onClick={() => setVersionExpandida(ver ? "" : llave)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-blue-50">
+                                                            {ver ? <ChevronDown className="h-4 w-4 shrink-0 text-blue-700" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />}
+                                                            <span className="min-w-0 flex-1 text-[11px] font-bold text-slate-700" title={version}>{version}</span>
+                                                            <span className="shrink-0 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">{numero(vehiculos.length)} veh.</span>
+                                                        </button>
+                                                        {ver ? <div className="px-2 pb-2"><FichaVehiculosGrafica titulo={`${grupo.nombre} · ${version}`} registros={vehiculos} onCerrar={() => setVersionExpandida("")} onAbrirDetalle={onAbrirDetalle} /></div> : null}
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    ) : null}
                                 </div>
                             );
                         })}
                     </div>
+                </section>
+
                 </div>
+                <div className="min-w-0 space-y-4">
+                {/* Segmento: dona y lista con las proporciones */}
+                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <EncabezadoGrafica icono={Car} titulo="Distribución por segmento" descripcion="Comparativo S1, S2 y S3 de la página actual" dato={`${numero(totalSegmentos)} vehículos`} />
+                    <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-100 bg-white p-2 sm:grid-cols-2">
+                        <ReactECharts option={opcionPorSegmento} style={{ height: 255, width: "100%" }} notMerge onEvents={interaccionDonas.segmento} />
+                        <div className="space-y-2">
+                            {porSegmento.map((item, index) => {
+                                const pct = totalSegmentos ? item.value / totalSegmentos * 100 : 0;
+                                const color = SEGMENTO_COLORS[index % SEGMENTO_COLORS.length];
+                                return (
+                                    <button key={item.name} type="button" aria-expanded={segmentoExpandido === item.name} onClick={() => setSegmentoExpandido((actual) => actual === item.name ? "" : item.name)} className={`w-full rounded-lg border px-3 py-2.5 text-left transition hover:border-blue-300 ${segmentoExpandido === item.name ? "border-blue-300 bg-blue-50" : "border-slate-100 bg-slate-50/80"}`}>
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-slate-700">
+                                                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                                                <span className="truncate">{item.name}</span>
+                                            </div>
+                                            <span className="text-xs font-extrabold text-[#071D49]">{pct.toFixed(1)}%</span>
+                                        </div>
+                                        <div className="mt-1 text-[11px] text-slate-500">{numero(item.value)} vehículos · ver detalle</div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        {segmentoExpandido ? <div className="sm:col-span-2"><FichaVehiculosGrafica titulo={`Segmento · ${segmentoExpandido}`} registros={gruposSegmento} onCerrar={() => setSegmentoExpandido("")} onAbrirDetalle={onAbrirDetalle} /></div> : null}
+                    </div>
+                </section>
 
-                {/* Top dealers */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-3">
-                    <p className="text-lg font-extrabold" style={{ color: NAVY }}>
-                        Vehículos por dealer
-                    </p>
-                    <p className="mb-4 text-sm text-slate-400">Top 10 dealers con más vehículos activos en retención</p>
+                {/* Estado: dona y porcentaje por actividad */}
+                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                    <EncabezadoGrafica icono={Activity} titulo="Estado de actividad" descripcion="Vehículos activos e inactivos" dato={`${numero(totalEstados)} vehículos`} />
+                    <div className="rounded-xl border border-slate-100 bg-white p-2">
+                        <ReactECharts option={opcionPorEstado} style={{ height: 185 }} notMerge onEvents={interaccionDonas.estado} />
+                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            {porEstado.map((item) => {
+                                const pct = totalEstados ? 100 * item.value / totalEstados : 0;
+                                const esActivo = normalizarTexto(item.name) === "activo";
+                                const color = ESTADO_COLORS[normalizarTexto(item.name)] || "#94a3b8";
+                                const Icon = esActivo ? CheckCircle2 : XCircle;
+                                return (
+                                    <button key={item.name} type="button" aria-expanded={estadoExpandido === item.name} onClick={() => setEstadoExpandido((actual) => actual === item.name ? "" : item.name)} className="rounded-xl border border-slate-100 p-3 text-left transition hover:border-blue-300" style={{ backgroundColor: `${color}0d` }}>
+                                        <div className="flex items-center gap-2 text-xs font-bold uppercase text-slate-600">
+                                            <Icon className="h-4 w-4" style={{ color }} />{item.name}
+                                        </div>
+                                        <div className="mt-2 text-2xl font-black" style={{ color }}>{pct.toFixed(1)}%</div>
+                                        <div className="text-xs font-medium text-slate-500">{numero(item.value)} vehículos · ver detalle</div>
+                                    </button>
+                                );
+                            })}
+                        </div>
+                        {estadoExpandido ? <FichaVehiculosGrafica titulo={`Estado · ${estadoExpandido}`} registros={gruposEstado} onCerrar={() => setEstadoExpandido("")} onAbrirDetalle={onAbrirDetalle} /> : null}
+                    </div>
+                </section>
 
-                    <RankList items={porDealer.map((d) => ({ name: d.name, value: d.vehiculos }))} from="#6BB3F0" to={ACCENT} />
-                </div>
-
-                {/* Estado de actividad */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-2">
-                    <p className="text-lg font-extrabold" style={{ color: NAVY }}>
-                        Estado de actividad
-                    </p>
-                    <p className="mb-4 text-sm text-slate-400">Vehículos activos vs. inactivos</p>
-
-                    <ReactECharts option={opcionPorEstado} style={{ height: 180 }} notMerge />
-
-                    <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {porEstado.map((item) => {
-                            const pct = totalEstados > 0 ? ((item.value / totalEstados) * 100).toFixed(1) : "0.0";
-                            const esActivo = normalizarTexto(item.name) === "activo";
-                            const color = ESTADO_COLORS[normalizarTexto(item.name)] || "#94a3b8";
-                            const Icon = esActivo ? CheckCircle2 : XCircle;
+                {/* Ranking de marcas con desglose interactivo */}
+                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-2">
+                    <EncabezadoGrafica icono={BarChart3} titulo="Vehículos por marca" descripcion="Selecciona una marca para revisar sus modelos y vehículos" dato={`${porMarca.length} marcas`} />
+                    <div className="max-h-[355px] space-y-2 overflow-y-auto rounded-xl border border-slate-100 bg-white p-3">
+                        {porMarca.map((item, index) => {
+                            const pct = totalGraficas ? 100 * item.value / totalGraficas : 0;
+                            const activo = marcaExpandida === item.name;
                             return (
-                                <div
-                                    key={item.name}
-                                    className="rounded-xl p-4"
-                                    style={{ backgroundColor: `${color}12` }}
-                                >
-                                    <div className="flex items-center gap-2">
-                                        <Icon className="h-4 w-4" style={{ color }} />
-                                        <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
-                                            {item.name}
-                                        </span>
+                                <button key={item.name} type="button" aria-expanded={activo} onClick={() => setMarcaExpandida((anterior) => anterior === item.name ? "" : item.name)} className={`w-full rounded-lg border px-3 py-2 text-left transition hover:bg-blue-50 ${activo ? "border-blue-300 bg-blue-50" : "border-slate-100"}`}>
+                                    <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#071D49]">
+                                        <span><span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#071D49] text-[10px] text-white">{index + 1}</span>{item.name}</span>
+                                        <span className="shrink-0">{numero(item.value)} veh. · {pct.toFixed(1)}%</span>
                                     </div>
-                                    <div className="mt-2 text-2xl font-black" style={{ color }}>
-                                        {pct}%
-                                    </div>
-                                    <div className="text-xs font-medium text-slate-400">
-                                        {numero(item.value)} vehículos
-                                    </div>
-                                </div>
+                                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-gradient-to-r from-[#071D49] to-[#1682F4]" style={{ width: `${pct}%` }} /></div>
+                                </button>
                             );
                         })}
                     </div>
-                </div>
-
-                {/* Distribución por modelo */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-3">
-                    <p className="text-lg font-extrabold" style={{ color: NAVY }}>
-                        Distribución por modelo
-                    </p>
-                    <p className="mb-4 text-sm text-slate-400">Top 10 modelos con más vehículos en retención</p>
-
-                    <RankList
-                        items={porModelo}
-                        from="#6BD6C2"
-                        to="#1D9E75"
-                    />
-                </div>
-
-                {/* Marca */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-2">
-                    <p className="text-lg font-extrabold" style={{ color: NAVY }}>
-                        Vehículos por marca
-                    </p>
-                    <p className="mb-4 text-sm text-slate-400">Top 8 marcas</p>
-
-                    <RankList
-                        items={porMarca}
-                        from="#A79CF0"
-                        to="#7F77DD"
-                    />
+                    {marcaExpandida ? <FichaVehiculosGrafica titulo={`Marca · ${marcaExpandida}`} registros={gruposMarca} onCerrar={() => setMarcaExpandida("")} onAbrirDetalle={onAbrirDetalle} /> : null}
+                </section>
                 </div>
             </div>
+            <div className="mt-4">
+                {/* Evolución por mes y monto de servicio */}
+                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-2">
+                    <EncabezadoGrafica icono={TrendingUp} titulo="Evolución por mes" descripcion="Vehículos y monto de último servicio por mes de referencia" dato={`${porMes.length} períodos`} />
+                    <div className="rounded-xl border border-slate-100 bg-white p-2">
+                        <ReactECharts option={opcionPorMes} style={{ height: 290 }} notMerge onEvents={{ click: (param) => { const entrada = porMes[param.dataIndex]; if (entrada) setMesExpandido((actual) => actual === entrada.key ? "" : entrada.key); } }} />
+                        <p className="px-2 pb-2 text-center text-[10px] text-slate-400">Haz clic en un punto de la gráfica para ver sus vehículos</p>
+                        {mesExpandido ? <FichaVehiculosGrafica titulo={`Mes · ${mesExpandido}`} registros={gruposMes} onCerrar={() => setMesExpandido("")} onAbrirDetalle={onAbrirDetalle} /> : null}
+                    </div>
+                </section>
+
+            </div>
+
+            <p className="px-1 text-[11px] font-medium text-slate-500">
+                Las gráficas se calculan con los registros cargados del filtro seleccionado. Los KPI superiores provienen del resumen general; durante la carga progresiva, los totales pueden diferir.
+            </p>
         </div>
     );
 }
@@ -1619,15 +2076,180 @@ function InfoItem({ icon: Icon, label, value }) {
         </div>
     );
 }
+    const formatearNumeroKPI = (valor) =>
+    Number(valor || 0).toLocaleString("es-MX");
+
+    const formatearMonedaKPI = (valor) =>
+    Number(valor || 0).toLocaleString("es-MX", {
+        style: "currency",
+        currency: "MXN",
+        maximumFractionDigits: 0,
+    });
+
+    const porcentajeSeguro = (parte, total) => {
+    const p = total ? (Number(parte || 0) / Number(total || 0)) * 100 : 0;
+    return Number.isFinite(p) ? p : 0;
+    };
+
+    const estilosKPI = {
+    blue: {
+        pill: "bg-blue-950 text-white",
+        iconWrap: "bg-blue-50 text-blue-600 border border-blue-100",
+        accent: "bg-blue-500",
+        soft: "from-blue-50 to-white",
+        ring: "bg-blue-100",
+        text: "text-blue-700",
+    },
+    green: {
+        pill: "bg-blue-950 text-white",
+        iconWrap: "bg-emerald-50 text-emerald-600 border border-emerald-100",
+        accent: "bg-emerald-500",
+        soft: "from-emerald-50 to-white",
+        ring: "bg-emerald-100",
+        text: "text-emerald-700",
+    },
+    red: {
+        pill: "bg-blue-950 text-white",
+        iconWrap: "bg-red-50 text-red-500 border border-red-100",
+        accent: "bg-orange-500",
+        soft: "from-red-50 to-white",
+        ring: "bg-red-100",
+        text: "text-red-600",
+    },
+    amber: {
+        pill: "bg-blue-950 text-white",
+        iconWrap: "bg-amber-50 text-amber-500 border border-amber-100",
+        accent: "bg-amber-500",
+        soft: "from-amber-50 to-white",
+        ring: "bg-amber-100",
+        text: "text-amber-700",
+    },
+    cyan: {
+        pill: "bg-blue-950 text-white",
+        iconWrap: "bg-cyan-50 text-cyan-600 border border-cyan-100",
+        accent: "bg-cyan-500",
+        soft: "from-cyan-50 to-white",
+        ring: "bg-cyan-100",
+        text: "text-cyan-700",
+    },
+    };
+
+    // KPI compactos: se mantiene intacta la información y lógica de los indicadores.
+    function TarjetaKPI({
+        titulo, valor, subtitulo, detalle1Label, detalle1Valor,
+        detalle2Label, detalle2Valor, progreso = 0, icono,
+        color = "blue", moneda = false,
+    }) {
+        const tema = estilosKPI[color] || estilosKPI.blue;
+        const porcentaje = Math.max(0, Math.min(100, Number(progreso) || 0));
+
+        return (
+            <div className={`relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br ${tema.soft} p-3 shadow-[0_4px_16px_rgba(15,23,42,0.05)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}>
+                <div className="pointer-events-none absolute -right-7 -top-8 h-20 w-20 rounded-full bg-slate-100/70" />
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                    <span className={`inline-flex min-w-0 items-center rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${tema.pill}`}>
+                        {titulo}
+                    </span>
+                    <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${tema.iconWrap}`}>
+                        {icono}
+                    </div>
+                </div>
+
+                <div className="relative z-10 mt-2 min-w-0">
+                    <div className="break-words text-[clamp(1.25rem,1.55vw,1.8rem)] font-bold leading-tight tracking-tight text-slate-800">
+                        {moneda ? formatearMonedaKPI(valor) : formatearNumeroKPI(valor)}
+                    </div>
+                    <p className="mt-1 text-[10px] font-medium uppercase leading-tight tracking-wide text-slate-400">
+                        {subtitulo}
+                    </p>
+                </div>
+
+                <div className="relative z-10 mt-auto pt-3">
+                    <div className="grid min-w-0 grid-cols-2 gap-1.5">
+                        <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5">
+                            <p className="truncate text-[9px] uppercase text-slate-400" title={detalle1Label}>{detalle1Label}</p>
+                            <p className="truncate text-xs font-semibold text-slate-700" title={String(detalle1Valor)}>{detalle1Valor}</p>
+                        </div>
+                        <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5">
+                            <p className="truncate text-[9px] uppercase text-slate-400" title={detalle2Label}>{detalle2Label}</p>
+                            <p className="truncate text-xs font-semibold text-slate-700" title={String(detalle2Valor)}>{detalle2Valor}</p>
+                        </div>
+                    </div>
+                    <div className="mt-2 flex items-center justify-between gap-2 text-[10px] font-medium text-slate-400">
+                        <span>{moneda ? "Retorno de servicio" : "Participación"}</span>
+                        <span>{porcentaje.toFixed(1)}%</span>
+                    </div>
+                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                            className={`h-full rounded-full ${tema.accent} transition-all duration-300`}
+                            style={{ width: `${porcentaje}%` }}
+                        />
+                    </div>
+                </div>
+            </div>
+        );
+    }
+
+    function TarjetaRetorno({ porcentaje = 0, activos = 0, total = 0 }) {
+        const safeValue = Math.max(0, Math.min(100, Number(porcentaje) || 0));
+        const angle = Math.PI * (1 - safeValue / 100);
+        const cx = 110;
+        const cy = 112;
+        const r = 72;
+        const needleX = cx + r * Math.cos(angle);
+        const needleY = cy - r * Math.sin(angle);
+
+        return (
+            <div className="relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-cyan-50 to-white p-3 shadow-[0_4px_16px_rgba(15,23,42,0.05)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+                <div className="pointer-events-none absolute -right-7 -top-8 h-20 w-20 rounded-full bg-slate-100/70" />
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                    <span className="inline-flex rounded-full bg-blue-950 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
+                        Retorno
+                    </span>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-cyan-100 bg-cyan-50 text-cyan-600">
+                        <Gauge className="h-4 w-4" />
+                    </div>
+                </div>
+
+                <div className="relative z-10 mt-0.5 flex items-center justify-center">
+                    <svg viewBox="0 0 220 145" className="h-[91px] w-full max-w-[190px]" role="img" aria-label={`Retorno de servicio: ${safeValue.toFixed(1)}%`}>
+                        <path d="M22 112 A88 88 0 0 1 198 112" fill="none" stroke="#E8EEF6" strokeWidth="16" strokeLinecap="round" />
+                        <path d="M22 112 A88 88 0 0 1 198 112" fill="none" stroke="#36BAEE" strokeWidth="16" strokeLinecap="round" pathLength="100" strokeDasharray={`${safeValue} 100`} />
+                        <line x1={cx} y1={cy} x2={needleX} y2={needleY} stroke="#0879E8" strokeWidth="4" strokeLinecap="round" />
+                        <circle cx={cx} cy={cy} r="10" fill="white" stroke="#0879E8" strokeWidth="4" />
+                        <text x="16" y="126" fill="#8091AD" fontSize="10">0</text>
+                        <text x="110" y="18" textAnchor="middle" fill="#8091AD" fontSize="10">50</text>
+                        <text x="198" y="126" textAnchor="middle" fill="#8091AD" fontSize="10">100</text>
+                    </svg>
+                </div>
+                <div className="relative z-10 -mt-1 text-center">
+                    <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-400">Retorno de servicio</p>
+                    <div className="mt-0.5 text-[26px] font-bold leading-none text-slate-800">{safeValue.toFixed(1)}%</div>
+                </div>
+                <div className="relative z-10 mt-auto grid grid-cols-2 gap-1.5 pt-2">
+                    <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5 text-center">
+                        <p className="text-[9px] uppercase text-slate-400">Activos</p>
+                        <p className="text-xs font-semibold text-slate-700">{formatearNumeroKPI(activos)}</p>
+                    </div>
+                    <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5 text-center">
+                        <p className="text-[9px] uppercase text-slate-400">Total</p>
+                        <p className="text-xs font-semibold text-slate-700">{formatearNumeroKPI(total)}</p>
+                    </div>
+                </div>
+            </div>
+        );
+    }
 
 export default function RetencionNoVentas() {
+    const { user, ready } = useAuth();
     const [vista, setVista] = useState("tabla");
-    const navigate = useNavigate();
 
     const [clienteChat, setClienteChat] = useState(null);
     const [drawerTel, setDrawerTel] = useState("");
+    const [errorWhatsApp, setErrorWhatsApp] = useState("");
+    const [numeroAsesorActivo, setNumeroAsesorActivo] = useState("");
 
-    const [anio, setAnio] = useState("Todos");
+    const [anio, setAnio] = useState("2026");
     const [mes, setMes] = useState("Todos");
     const [semana, setSemana] = useState("Todas");
     const [segmento, setSegmento] = useState("Todos");
@@ -1638,7 +2260,13 @@ export default function RetencionNoVentas() {
     const [busqueda, setBusqueda] = useState("");
 
     const [datosRaw, setDatosRaw] = useState([]);
-
+    const [resumenBackend, setResumenBackend] = useState({
+        total_vehiculos: 0,
+        activos: 0,
+        inactivos: 0,
+        total_servicio: 0,
+        retorno: 0,
+    });
     const [opciones, setOpciones] = useState({
         anios: [],
         anio_mes: [],
@@ -1652,9 +2280,12 @@ export default function RetencionNoVentas() {
     });
 
     const [loading, setLoading] = useState(true);
+    // Evita desmontar el buscador durante las consultas posteriores a la carga inicial.
+    const [cargaInicialCompleta, setCargaInicialCompleta] = useState(false);
     const [loadingOpciones, setLoadingOpciones] = useState(true);
     const [error, setError] = useState(null);
     const [refreshKey, setRefreshKey] = useState(0);
+    const [generandoExcel, setGenerandoExcel] = useState(false);
 
     const [modalOpen, setModalOpen] = useState(false);
     const [clienteSeleccionado, setClienteSeleccionado] = useState(null);
@@ -1669,16 +2300,78 @@ export default function RetencionNoVentas() {
 
     const cacheRef = useRef(new Map());
 
+    const rolUsuario = useMemo(
+        () => obtenerRolUsuario(user),
+        [user]
+    );
+
+    const permisosUsuario = useMemo(
+        () => obtenerPermisosUsuario(user),
+        [user]
+    );
+
+    const isAdmin = useMemo(() => {
+        if (!user) return false;
+
+        return (
+            rolUsuario === "administrador" ||
+            rolUsuario === "admin" ||
+            permisosUsuario.includes("all") ||
+            permisosUsuario.includes("usuarios_admin") ||
+            user?.is_superuser === true
+        );
+    }, [user, rolUsuario, permisosUsuario]);
+
+    const numerosServicioAsignados = useMemo(() => {
+        const asignados = obtenerNumerosWhatsAppUsuario(user)
+            .map(normalizaTelefonoMx)
+            .filter((numero) => NUMEROS_WHATSAPP_SERVICIO.includes(numero));
+
+        return [...new Set(asignados)];
+    }, [user]);
+
+    const numerosServicioDisponibles = useMemo(
+        () => isAdmin ? NUMEROS_WHATSAPP_SERVICIO : numerosServicioAsignados,
+        [isAdmin, numerosServicioAsignados]
+    );
+
+    const lineaServicioActiva = useMemo(
+        () => LINEAS_WHATSAPP_SERVICIO.find((linea) => linea.numero === numeroAsesorActivo) || null,
+        [numeroAsesorActivo]
+    );
+
+    useEffect(() => {
+        if (!ready) return;
+
+        if (!numerosServicioDisponibles.length) {
+            setNumeroAsesorActivo("");
+            return;
+        }
+
+        if (!isAdmin) {
+            setNumeroAsesorActivo(numerosServicioDisponibles[0]);
+            return;
+        }
+
+        const guardado = normalizaTelefonoMx(localStorage.getItem(STORAGE_LINEA_RETENCION) || "");
+        const inicial = numerosServicioDisponibles.includes(guardado) ? guardado : numerosServicioDisponibles[0];
+
+        setNumeroAsesorActivo((actual) =>
+            actual && numerosServicioDisponibles.includes(actual) ? actual : inicial
+        );
+    }, [ready, isAdmin, numerosServicioDisponibles]);
+
+    useEffect(() => {
+        if (numeroAsesorActivo) setErrorWhatsApp("");
+    }, [numeroAsesorActivo]);
+
     useEffect(() => {
         const controller = new AbortController();
 
         async function cargarOpciones() {
             try {
                 setLoadingOpciones(true);
-
-                const data = await obtenerOpcionesRetencionNoVentas({
-                    signal: controller.signal,
-                });
+                const data = await obtenerOpcionesRetencionNoVentas({ signal: controller.signal });
 
                 setOpciones({
                     anios: Array.isArray(data.anios) ? data.anios : [],
@@ -1699,39 +2392,60 @@ export default function RetencionNoVentas() {
         }
 
         cargarOpciones();
-
         return () => controller.abort();
     }, []);
+
     const PAGE_SIZE = 100;
+    function construirFiltrosRetencion(filtros = {}) {
+        // El backend interpreta agencias_venta como agencias de SERVICIO sólo
+        // cuando sin_venta=true; evita afectar el módulo Retención VW.
+        const filtrosBackend = {
+            ...filtros,
+            sin_venta: true,
+            agencias_venta: filtros.agencia && filtros.agencia !== "Todos"
+                ? filtros.agencia
+                : AGENCIAS_SERVICIO_NO_VENTAS,
+        };
+        delete filtrosBackend.agencia;
+        return filtrosBackend;
+    }
 
     const cargarOrdenes = useCallback(async (filtros, signal) => {
-        if (!cacheRef.current.has("paginado")) cacheRef.current.set("paginado", new Map());
+        if (!cacheRef.current.has("paginado")) {
+            cacheRef.current.set("paginado", new Map());
+        }
+
         const pageCache = cacheRef.current.get("paginado");
-        const cacheKey = JSON.stringify(filtros);
-        if (pageCache.has(cacheKey)) return pageCache.get(cacheKey);
 
-        const base = { ...filtros, limit: PAGE_SIZE };
-        let total = 0;
+        const filtrosBackend = {
+            ...construirFiltrosRetencion(filtros),
+            page_size: PAGE_SIZE,
+        };
 
-        const dealersConsulta = normalizarTexto(filtros.agencia) === "todos" || !filtros.agencia
-            ? DEALERS_RETENCION
-            : [filtros.agencia];
+        const cacheKey = JSON.stringify(filtrosBackend);
 
-        const porDealer = await Promise.all(
-            dealersConsulta.map(async (dealer) => {
-                const data = await apiRetencion.list(
-                    { ...base, agencia_venta: dealer, page: filtros.pagina || 1 },
-                    { signal }
-                );
-                const lista = Array.isArray(data) ? data : data.results ?? [];
-                total += Number(data?.count) || 0;
-                return lista.map(mapearOrden);
-            })
-        );
+        if (pageCache.has(cacheKey)) {
+            return pageCache.get(cacheKey);
+        }
 
-        const datos = porDealer.flat();
-        pageCache.set(cacheKey, { datos, total });
-        return { datos, total };
+        const data = await apiRetencion.list(filtrosBackend, { signal });
+
+        const lista = Array.isArray(data)
+            ? data
+            : Array.isArray(data?.results)
+                ? data.results
+                : [];
+
+        const resultado = {
+            datos: lista.map(mapearOrden),
+            total: Array.isArray(data)
+                ? lista.length
+                : Number(data?.count || 0),
+        };
+
+        pageCache.set(cacheKey, resultado);
+
+        return resultado;
     }, []);
 
     const [pagina, setPagina] = useState(1);
@@ -1746,68 +2460,171 @@ export default function RetencionNoVentas() {
                 setLoading(true);
                 setError(null);
 
-                const { datos, total } = await cargarOrdenes(
-                    {
-                        anio,
-                        mes,
-                        segmento,
-                        agencia,
-                        estado,
-                        marca,
-                        sin_venta: true,
-                        ordering: "-fecha_ultima_os",
-                        pagina: 1,
-                    },
-                    controller.signal
-                );
+                const filtros = {
+                    anio,
+                    mes,
+                    semana,
+                    segmento,
+                    agencia,
+                    estado,
+                    marca,
+                    search: busqueda.trim(),
+                    ordering: "-fecha_ultima_os",
+                    page: 1,
+                };
 
-                setDatosRaw(datos);
-                setTotalRegistros(total);
+                const filtrosResumen = construirFiltrosRetencion(filtros);
+
+                const [paginaData, resumenData] = await Promise.all([
+                    cargarOrdenes(filtros, controller.signal),
+                    apiRetencion.resumen(filtrosResumen, {
+                        signal: controller.signal,
+                    }),
+                ]);
+
+                if (controller.signal.aborted) return;
+
+                setDatosRaw(paginaData.datos);
+                setTotalRegistros(paginaData.total);
+
+                setResumenBackend({
+                    total_vehiculos: Number(resumenData?.total_vehiculos || 0),
+                    activos: Number(resumenData?.activos || 0),
+                    inactivos: Number(resumenData?.inactivos || 0),
+                    total_servicio: Number(resumenData?.total_servicio || 0),
+                    retorno: Number(resumenData?.retorno || 0),
+                });
+
                 setPagina(1);
+                setCargaInicialCompleta(true);
             } catch (err) {
-                if (err.name !== "AbortError") setError(err.message);
+                if (err.name !== "AbortError") {
+                    setError(err.message);
+                }
             } finally {
-                setLoading(false);
+                if (!controller.signal.aborted) setLoading(false);
             }
         }
 
-        cargarDatos();
+        const timer = setTimeout(
+            cargarDatos,
+            busqueda.trim() ? 300 : 0
+        );
 
-        return () => controller.abort();
-    }, [anio, mes, segmento, agencia, estado, marca, cargarOrdenes, refreshKey,]);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [
+        anio,
+        mes,
+        semana,
+        segmento,
+        agencia,
+        estado,
+        marca,
+        busqueda,
+        opciones.agencias,
+        cargarOrdenes,
+        refreshKey,
+    ]);
 
-    const irPagina = useCallback(
-        async (nuevaPagina) => {
-            if (!nuevaPagina || nuevaPagina < 1) return;
-            if (nuevaPagina === pagina) return;
+    const irPagina = useCallback(async (nuevaPagina) => {
+        if (!nuevaPagina || nuevaPagina < 1 || nuevaPagina === pagina) {
+            return;
+        }
 
-            setCargandoPagina(true);
-            setError(null);
+        setCargandoPagina(true);
+        setError(null);
+
+        try {
+            const { datos } = await cargarOrdenes({
+                anio,
+                mes,
+                semana,
+                segmento,
+                agencia,
+                estado,
+                marca,
+                search: busqueda.trim(),
+                ordering: "-fecha_ultima_os",
+                page: nuevaPagina,
+            }, new AbortController().signal);
+
+            setDatosRaw(datos);
+            setPagina(nuevaPagina);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setCargandoPagina(false);
+        }
+    }, [pagina, anio, mes, semana, segmento, agencia, estado, marca, busqueda, cargarOrdenes,]);
+
+    // Gráficas: recorrer todas las páginas del resultado filtrado, sin límite artificial.
+    // Se actualiza la vista progresivamente; los filtros nuevos cancelan las solicitudes previas.
+    const [datosGraficas, setDatosGraficas] = useState([]);
+    const [cargandoGraficas, setCargandoGraficas] = useState(false);
+    const [errorGraficas, setErrorGraficas] = useState("");
+    const [totalEsperadoGraficas, setTotalEsperadoGraficas] = useState(0);
+
+    useEffect(() => {
+        if (vista !== "graficas") return;
+        const controller = new AbortController();
+        let vigente = true;
+
+        async function cargarGraficas() {
+            setCargandoGraficas(true);
+            setErrorGraficas("");
+            setDatosGraficas([]);
+            setTotalEsperadoGraficas(0);
+            const filtros = {
+                anio, mes, semana, segmento, agencia, estado, marca,
+                search: busqueda.trim(), ordering: "-fecha_ultima_os",
+            };
             try {
-                const { datos } = await cargarOrdenes(
-                    {
-                        anio,
-                        mes,
-                        segmento,
-                        agencia,
-                        estado,
-                        marca,
-                        sin_venta: true,
-                        ordering: "-fecha_ultima_os",
-                        pagina: nuevaPagina,
-                    },
-                    new AbortController().signal
-                );
-                setDatosRaw(datos);
-                setPagina(nuevaPagina);
+                const primera = await cargarOrdenes({ ...filtros, page: 1 }, controller.signal);
+                if (!vigente || controller.signal.aborted) return;
+                const todos = [...primera.datos];
+                const cantidadTotal = Math.max(primera.total, todos.length);
+                setTotalEsperadoGraficas(cantidadTotal);
+                setDatosGraficas([...todos]);
+                const totalPaginas = Math.ceil(cantidadTotal / PAGE_SIZE);
+
+                // Actualización visual por bloques de hasta 1,000 vehículos.
+                // La API continúa paginada de 100 en 100; se limita la concurrencia
+                // a cinco peticiones por tanda para no saturar el backend.
+                const PAGINAS_POR_LOTE_GRAFICAS = 10;
+                const MAX_PETICIONES_SIMULTANEAS = 5;
+                for (let inicio = 2; inicio <= totalPaginas; inicio += PAGINAS_POR_LOTE_GRAFICAS) {
+                    if (!vigente || controller.signal.aborted) return;
+                    const fin = Math.min(inicio + PAGINAS_POR_LOTE_GRAFICAS - 1, totalPaginas);
+                    for (let tanda = inicio; tanda <= fin; tanda += MAX_PETICIONES_SIMULTANEAS) {
+                        if (!vigente || controller.signal.aborted) return;
+                        const finTanda = Math.min(tanda + MAX_PETICIONES_SIMULTANEAS - 1, fin);
+                        const paginas = Array.from(
+                            { length: finTanda - tanda + 1 },
+                            (_, i) => tanda + i
+                        );
+                        const resultados = await Promise.all(paginas.map((page) =>
+                            cargarOrdenes({ ...filtros, page }, controller.signal)
+                        ));
+                        if (!vigente || controller.signal.aborted) return;
+                        for (const resultado of resultados) todos.push(...resultado.datos);
+                    }
+                    // Renderizar gráficas una vez por bloque, no por página.
+                    setDatosGraficas([...todos]);
+                }
             } catch (err) {
-                setError(err.message);
+                if (vigente && !controller.signal.aborted) {
+                    setErrorGraficas(err.message || "No se pudieron cargar todos los registros.");
+                }
             } finally {
-                setCargandoPagina(false);
+                if (vigente && !controller.signal.aborted) setCargandoGraficas(false);
             }
-        },
-        [pagina, anio, mes, segmento, agencia, estado, marca, cargarOrdenes]
-    );
+        }
+        cargarGraficas();
+        return () => { vigente = false; controller.abort(); };
+    }, [vista, anio, mes, semana, segmento, agencia, estado, marca, busqueda, refreshKey, cargarOrdenes]);
 
     const aniosDisponibles = useMemo(() => {
         if (opciones.anios.length > 0) return opciones.anios;
@@ -1828,53 +2645,29 @@ export default function RetencionNoVentas() {
     }, [anio, opciones.anio_mes, datosRaw]);
 
     const datosFiltrados = useMemo(() => {
-        let datos = datosRaw.filter((item) =>
+        return datosRaw.filter((item) =>
             DEALERS_RETENCION.some(
                 (dealer) => normalizarTexto(item.agencia) === normalizarTexto(dealer)
             )
         );
+    }, [datosRaw]);
+    const resumen = useMemo(() => ({
+        totalVehiculos: resumenBackend.total_vehiculos,
+        totalServicio: resumenBackend.total_servicio,
+        activos: resumenBackend.activos,
+        inactivos: resumenBackend.inactivos,
+        retorno: resumenBackend.retorno,
+    }), [resumenBackend]);
 
-        if (semana !== "Todas") {
-            const semanaNumero = Number(semana);
-            datos = datos.filter((item) => item.semana === semanaNumero);
-        }
-
-        // NOTA: el filtro de "Contacto" es solo visual por ahora; el backend
-        // todavía no expone un campo de estado de contacto para filtrar por él.
-
-        const texto = normalizarTexto(busqueda);
-        if (texto) {
-            datos = datos.filter((item) => {
-                const acumulado = [
-                    item.vin, item.numero_nota, item.ultima_orden_servicio, item.nombre_cliente,
-                    item.telefono_cliente, item.correo_cliente, item.marca, item.agencia, item.modelo_nombre, item.placa_vehiculo,
-                ].map(normalizarTexto).join(" ");
-                return acumulado.includes(texto);
-            });
-        }
-
-        return datos;
-    }, [datosRaw, semana, busqueda]);
-
-    const resumen = useMemo(() => {
-        const totalVehiculos = datosFiltrados.length;
-        const totalServicio = datosFiltrados.reduce((acc, item) => acc + item.total_ultimo_servicio, 0);
-        const totalMeses = datosFiltrados.reduce((acc, item) => acc + item.meses_desde_venta, 0);
-        const activos = datosFiltrados.filter((item) => normalizarTexto(item.estado_actividad) === "activo").length;
-        const inactivos = totalVehiculos - activos;
-        const conTelefono = datosFiltrados.filter((item) => item.telefono_cliente).length;
-
-        return {
-            totalVehiculos,
-            totalServicio,
-            ticketPromedio: promedio(totalServicio, totalVehiculos),
-            mesesPromedio: promedio(totalMeses, totalVehiculos),
-            activos,
-            inactivos,
-            conTelefono,
-            retorno: promedio(activos, totalVehiculos) * 100,
-        };
-    }, [datosFiltrados]);
+    // KPI: calcular solo después de inicializar "resumen".
+    const totalVehiculosKpi = Number(resumen.totalVehiculos || 0);
+    const activosKpi = Number(resumen.activos || 0);
+    const inactivosKpi = Number(resumen.inactivos || 0);
+    const totalServicioKpi = Number(resumen.totalServicio || 0);
+    const porcentajeActivosKpi = porcentajeSeguro(activosKpi, totalVehiculosKpi);
+    const porcentajeInactivosKpi = porcentajeSeguro(inactivosKpi, totalVehiculosKpi);
+    const retornoKpi = Number(resumen.retorno ?? porcentajeActivosKpi);
+    const promedioServicioPorVehiculo = activosKpi > 0 ? totalServicioKpi / activosKpi : 0;
 
     const filtrosActivos = useMemo(() => {
         const filtros = [];
@@ -1895,6 +2688,14 @@ export default function RetencionNoVentas() {
                 key: "mes",
                 label: `Mes: ${MESES[Number(mes) - 1] || mes}`,
                 limpiar: () => setMes("Todos"),
+            });
+        }
+
+        if (segmento !== "Todos") {
+            filtros.push({
+                key: "segmento",
+                label: `Segmento: ${segmento}`,
+                limpiar: () => setSegmento("Todos"),
             });
         }
 
@@ -1948,7 +2749,7 @@ export default function RetencionNoVentas() {
 
         return filtros;
 
-    }, [anio, mes, agencia, semana, estado, marca, contacto, busqueda]);
+    }, [anio, mes, segmento, agencia, semana, estado, marca, contacto, busqueda]);
 
     const loadingGeneral = loading || loadingOpciones;
 
@@ -1969,6 +2770,212 @@ export default function RetencionNoVentas() {
         setRefreshKey((prev) => prev + 1);
     }
 
+    async function generarReporteExcel() {
+        if (generandoExcel) return;
+
+        try {
+            setGenerandoExcel(true);
+            setError(null);
+
+            const filtrosBackend = construirFiltrosRetencion({
+                anio,
+                mes,
+                semana,
+                segmento,
+                agencia,
+                estado,
+                marca,
+                search: busqueda.trim(),
+                ordering: "-fecha_ultima_os",
+            });
+
+            const registros = [];
+            let paginaActual = 1;
+
+            while (true) {
+                const respuesta = await apiRetencion.list({
+                    ...filtrosBackend,
+                    page: paginaActual,
+                    page_size: 500,
+                });
+
+                const resultados = Array.isArray(respuesta)
+                    ? respuesta
+                    : Array.isArray(respuesta?.results)
+                        ? respuesta.results
+                        : [];
+
+                registros.push(...resultados);
+
+                if (Array.isArray(respuesta)) break;
+
+                const total = Number(respuesta?.count || 0);
+
+                if (!respuesta?.next || registros.length >= total) {
+                    break;
+                }
+
+                paginaActual += 1;
+            }
+
+            if (registros.length === 0) {
+                setError("No existen registros para exportar con los filtros seleccionados.");
+                return;
+            }
+
+            const datosExcel = registros.map((item) => ({
+                Dealer: item.agencia || "",
+                Cliente: item.nombre_cliente || "",
+                "Teléfono 1": item.telefono_cliente || "",
+                "Teléfono 2": item.telefono_cliente2 || "",
+                "Teléfono 3": item.telefono_cliente3 || "",
+                Correo: item.correo_cliente || "",
+                VIN: item.vin || "",
+                Marca: item.marca || "",
+                Modelo: item.modelo_nombre || "",
+                "Código modelo": item.modelo_codigo || "",
+                Segmento: item.segmento || "",
+                "Estado actividad": item.estado_actividad || "",
+                "Meses desde venta": numeroSeguro(item.meses_desde_venta),
+                "Fecha venta": item.fecha_venta || "",
+                "Fecha salida": item.fecha_salida || "",
+                "Número nota": item.numero_nota || "",
+                "Total nota": numeroSeguro(
+                    item.total_nota_numero ?? item.total_nota
+                ),
+                "Última orden de servicio": item.ultima_orden_servicio || "",
+                "Fecha última OS": item.fecha_ultima_os || "",
+                "Tipo orden": item.tipo_orden || "",
+                "Subtipo orden": item.subtipo_orden || "",
+                "Situación OS": item.situacion_os || "",
+                Placa: item.placa_vehiculo || "",
+                Kilometraje: item.kilometraje || "",
+                "Medio contacto": item.medio_contacto || "",
+                "Total último servicio": numeroSeguro(
+                    item.total_ultimo_servicio_numero ??
+                    item.total_ultimo_servicio
+                ),
+            }));
+
+            const hojaDatos = XLSX.utils.json_to_sheet(datosExcel);
+
+            hojaDatos["!cols"] = [
+                { wch: 18 },
+                { wch: 35 },
+                { wch: 18 },
+                { wch: 18 },
+                { wch: 18 },
+                { wch: 32 },
+                { wch: 22 },
+                { wch: 15 },
+                { wch: 22 },
+                { wch: 16 },
+                { wch: 20 },
+                { wch: 18 },
+                { wch: 18 },
+                { wch: 15 },
+                { wch: 15 },
+                { wch: 15 },
+                { wch: 15 },
+                { wch: 18 },
+                { wch: 24 },
+                { wch: 18 },
+                { wch: 18 },
+                { wch: 18 },
+                { wch: 18 },
+                { wch: 14 },
+                { wch: 15 },
+                { wch: 20 },
+                { wch: 22 },
+            ];
+
+            hojaDatos["!autofilter"] = {
+                ref: hojaDatos["!ref"],
+            };
+
+            const filtrosReporte = [
+                {
+                    Filtro: "Año",
+                    Valor: anio === "Todos" ? "Todos" : anio,
+                },
+                {
+                    Filtro: "Mes",
+                    Valor:
+                        mes === "Todos"
+                            ? "Todos"
+                            : MESES[Number(mes) - 1] || mes,
+                },
+                {
+                    Filtro: "Semana",
+                    Valor: semana === "Todas" ? "Todas" : semana,
+                },
+                {
+                    Filtro: "Segmento",
+                    Valor: segmento,
+                },
+                {
+                    Filtro: "Dealer",
+                    Valor: agencia,
+                },
+                {
+                    Filtro: "Estado",
+                    Valor: estado,
+                },
+                {
+                    Filtro: "Marca",
+                    Valor: marca,
+                },
+                {
+                    Filtro: "Búsqueda",
+                    Valor: busqueda.trim() || "Sin búsqueda",
+                },
+                {
+                    Filtro: "Total registros",
+                    Valor: registros.length,
+                },
+            ];
+
+            const hojaFiltros = XLSX.utils.json_to_sheet(filtrosReporte);
+
+            hojaFiltros["!cols"] = [
+                { wch: 22 },
+                { wch: 35 },
+            ];
+
+            const libro = XLSX.utils.book_new();
+
+            XLSX.utils.book_append_sheet(
+                libro,
+                hojaDatos,
+                "Retención"
+            );
+
+            XLSX.utils.book_append_sheet(
+                libro,
+                hojaFiltros,
+                "Filtros"
+            );
+
+            const fecha = new Date()
+                .toISOString()
+                .slice(0, 10);
+
+            XLSX.writeFile(
+                libro,
+                `Reporte_Retencion_${fecha}.xlsx`
+            );
+        } catch (err) {
+            console.error("Error generando Excel:", err);
+
+            setError(
+                err?.message ||
+                "No se pudo generar el reporte de Excel."
+            );
+        } finally {
+            setGenerandoExcel(false);
+        }
+    }
+
     async function abrirDetalle(cliente) {
         setClienteSeleccionado(cliente);
         setModalOpen(true);
@@ -1980,7 +2987,13 @@ export default function RetencionNoVentas() {
 
         try {
             const data = await apiRetencion.historial(cliente.vin);
-            setHistorial(Array.isArray(data) ? data : []);
+            // Mostrar sólo órdenes sin fecha de venta en las agencias de servicio
+            // autorizadas; no excluir tipos C/G/I por su código (no son ventas demostradas).
+            setHistorial((Array.isArray(data) ? data : []).filter((os) =>
+                !os.fecha_venta && DEALERS_RETENCION.some((dealer) =>
+                    normalizarTexto(os.agencia) === normalizarTexto(dealer)
+                )
+            ));
         } catch (err) {
             setErrorHistorial(err.message || "No se pudo cargar el historial.");
         } finally {
@@ -2057,21 +3070,45 @@ export default function RetencionNoVentas() {
         }
     }
 
+    function cambiarNumeroServicio(nuevoNumero) {
+        if (!isAdmin) return;
+
+        const numero = normalizaTelefonoMx(nuevoNumero);
+        if (!NUMEROS_WHATSAPP_SERVICIO.includes(numero)) return;
+
+        setNumeroAsesorActivo(numero);
+        localStorage.setItem(STORAGE_LINEA_RETENCION, numero);
+        setErrorWhatsApp("");
+
+        // Cerramos el drawer para que un chat abierto no cambie de remitente a mitad de conversación.
+        setDrawerTel("");
+        setClienteChat(null);
+    }
+
     function abrirChatCliente(cliente) {
         const telefonos = obtenerTelefonosCliente(cliente);
 
-        if (telefonos.length === 0) {
-            alert("Este cliente no tiene números de teléfono registrados.");
+        if (!numeroAsesorActivo) {
+            setErrorWhatsApp(
+                isAdmin
+                    ? "Selecciona una línea de servicio antes de abrir el chat."
+                    : "Tu usuario no tiene asignada una línea de WhatsApp de Servicio Córdoba u Orizaba."
+            );
             return;
         }
 
+        if (telefonos.length === 0) {
+            setErrorWhatsApp("Este cliente no tiene números de teléfono registrados.");
+            return;
+        }
+
+        setErrorWhatsApp("");
         setClienteChat(cliente);
         setDrawerTel(telefonos[0]);
-
     }
 
 
-    if (loadingGeneral) {
+    if (loadingGeneral && !cargaInicialCompleta) {
         return (
             <div className="flex items-center justify-center py-24 text-sm text-slate-400">
                 <div className="flex flex-col items-center gap-3">
@@ -2082,7 +3119,7 @@ export default function RetencionNoVentas() {
         );
     }
 
-    if (error) {
+    if (error && !cargaInicialCompleta) {
         return (
             <div className="flex items-center justify-center py-24">
                 <div className="max-w-md rounded-2xl border border-red-100 bg-red-50 px-5 py-4 text-center">
@@ -2095,16 +3132,61 @@ export default function RetencionNoVentas() {
 
     return (
         <div className="space-y-5">
+            {error && cargaInicialCompleta ? (
+                <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+                    No se pudieron actualizar los resultados: {error}
+                </div>
+            ) : null}
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                    <h2 className="text-2xl font-black text-slate-800">Retención</h2>
+                    <h2 className="text-2xl font-black text-slate-800">Retención No Ventas</h2>
                     <p className="text-sm text-slate-400">
-                        Vehículos vendidos, su actividad de servicio y su historial completo.
+                        Vehículos sin fecha de venta registrada y con historial de servicio · Córdoba y Orizaba.
                     </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                    {isAdmin ? (
+                        <div className="relative min-w-[245px]">
+                            <PhoneCall className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#131E5C]" />
+                            <select
+                                value={numeroAsesorActivo}
+                                onChange={(e) => cambiarNumeroServicio(e.target.value)}
+                                disabled={!ready || numerosServicioDisponibles.length === 0}
+                                className="h-10 w-full appearance-none rounded-lg border border-[#131E5C]/20 bg-white py-2 pl-9 pr-9 text-xs font-extrabold text-[#131E5C] outline-none transition hover:border-[#131E5C]/40 focus:ring-2 focus:ring-[#131E5C]/15 disabled:cursor-not-allowed disabled:opacity-50"
+                                title="Línea de WhatsApp utilizada para enviar mensajes desde Retención"
+                            >
+                                {LINEAS_WHATSAPP_SERVICIO.map((linea) => (
+                                    <option key={linea.numero} value={linea.numero}>
+                                        {linea.etiqueta} · {formateaTelUi(linea.numero)}
+                                    </option>
+                                ))}
+                            </select>
+                            <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#131E5C]/50" />
+                        </div>
+                    ) : null}
+
+                    <button
+                        type="button"
+                        onClick={generarReporteExcel}
+                        disabled={generandoExcel || loading}
+                        className="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 text-xs font-extrabold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        title="Exportar los registros filtrados a Excel"
+                    >
+                        {generandoExcel ? (
+                            <>
+                                <RefreshCw className="h-4 w-4 animate-spin" />
+                                Generando...
+                            </>
+                        ) : (
+                            <>
+                                <FileSpreadsheet className="h-4 w-4" />
+                                Exportar Excel
+                            </>
+                        )}
+                    </button>
+
                     <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white p-1">
                         <button
                             onClick={() => setVista("tabla")}
@@ -2137,99 +3219,200 @@ export default function RetencionNoVentas() {
 
             </div>
 
+            {!isAdmin && ready && lineaServicioActiva ? (
+                <div className="flex items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-xs font-bold text-[#131E5C]">
+                    <PhoneCall className="h-4 w-4 shrink-0" />
+                    Envío de WhatsApp con {obtenerEtiquetaLineaServicio(numeroAsesorActivo)} · {formateaTelUi(numeroAsesorActivo)}
+                </div>
+            ) : null}
 
-            {/* KPIs */}
-            <               div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
-                <KpiCard
-                    icon={Car}
-                    label="Vehículos"
-                    value={numero(resumen.totalVehiculos)}
-                    sub="del segmento"
-                    color={ACCENT}
+            {!isAdmin && ready && !numeroAsesorActivo ? (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-700">
+                    <PhoneCall className="h-4 w-4 shrink-0" />
+                    Tu usuario no tiene asignado ninguno de los dos números de WhatsApp de servicio.
+                </div>
+            ) : null}
+
+            {errorWhatsApp ? (
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-bold text-red-700">
+                    <span>{errorWhatsApp}</span>
+                    <button type="button" onClick={() => setErrorWhatsApp("")} className="rounded-full p-1 transition hover:bg-red-100" aria-label="Cerrar aviso">
+                        <X className="h-3.5 w-3.5" />
+                    </button>
+                </div>
+            ) : null}
+
+            {/* KPIs: estilo Servicio, una sola fila de indicadores */}
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-5">
+                <TarjetaKPI
+                    titulo="Vehículos"
+                    valor={totalVehiculosKpi}
+                    subtitulo="del segmento"
+                    detalle1Label="Activos"
+                    detalle1Valor={formatearNumeroKPI(activosKpi)}
+                    detalle2Label="Inactivos"
+                    detalle2Valor={formatearNumeroKPI(inactivosKpi)}
+                    progreso={100}
+                    color="blue"
+                    icono={<CarFront className="h-5 w-5" />}
                 />
 
-                <KpiCard
-                    icon={Activity}
-                    label="Activos"
-                    value={numero(resumen.activos)}
-                    sub={`${resumen.totalVehiculos
-                        ? ((resumen.activos / resumen.totalVehiculos) * 100).toFixed(1)
-                        : "0.0"}% del total`}
-                    color="#1D9E75"
+                <TarjetaKPI
+                    titulo="Activos"
+                    valor={activosKpi}
+                    subtitulo={`${porcentajeActivosKpi.toFixed(1)}% del total`}
+                    detalle1Label="Participación"
+                    detalle1Valor={`${porcentajeActivosKpi.toFixed(1)}%`}
+                    detalle2Label="Base total"
+                    detalle2Valor={formatearNumeroKPI(totalVehiculosKpi)}
+                    progreso={porcentajeActivosKpi}
+                    color="green"
+                    icono={<Activity className="h-5 w-5" />}
                 />
 
-                <KpiCard
-                    icon={XCircle}
-                    label="Inactivos"
-                    value={numero(resumen.inactivos)}
-                    sub={`${resumen.totalVehiculos
-                        ? ((resumen.inactivos / resumen.totalVehiculos) * 100).toFixed(1)
-                        : "0.0"}% del total`}
-                    color="#D85A30"
+                <TarjetaKPI
+                    titulo="Inactivos"
+                    valor={inactivosKpi}
+                    subtitulo={`${porcentajeInactivosKpi.toFixed(1)}% del total`}
+                    detalle1Label="Participación"
+                    detalle1Valor={`${porcentajeInactivosKpi.toFixed(1)}%`}
+                    detalle2Label="Base total"
+                    detalle2Valor={formatearNumeroKPI(totalVehiculosKpi)}
+                    progreso={porcentajeInactivosKpi}
+                    color="red"
+                    icono={<CircleX className="h-5 w-5" />}
                 />
 
-                <KpiCard
-                    icon={Wallet}
-                    label="Total servicio"
-                    value={moneda(resumen.totalServicio)}
-                    sub="último servicio acumulado"
-                    color="#F0A500"
+                <TarjetaKPI
+                    titulo="Total servicio"
+                    valor={totalServicioKpi}
+                    subtitulo="último servicio acumulado"
+                    detalle1Label="Promedio activo"
+                    detalle1Valor={formatearMonedaKPI(promedioServicioPorVehiculo)}
+                    detalle2Label="Vehículos activos"
+                    detalle2Valor={formatearNumeroKPI(activosKpi)}
+                    progreso={retornoKpi}
+                    color="amber"
+                    moneda
+                    icono={<WalletCards className="h-5 w-5" />}
                 />
 
-                <KpiRetorno
-                    porcentaje={resumen.retorno}
-                    activos={resumen.activos}
-                    total={resumen.totalVehiculos}
+                <TarjetaRetorno
+                    porcentaje={retornoKpi}
+                    activos={activosKpi}
+                    total={totalVehiculosKpi}
                 />
+                </div>
+                {/* BARRA PRINCIPAL DE FILTROS - ESTILO CITAS */}
+                <div className="flex w-full flex-wrap items-center gap-4 rounded-2xl bg-[#071D49] px-4 py-3 shadow-md">
 
-            </div>
+                    {/* Concesionarios */}
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
+                            Concesionarios:
+                        </span>
 
+                        {[
+                            { label: "Todas las agencias", value: "Todos" },
+                            ...DEALERS_RETENCION.map((item) => ({
+                                label: item === "Vw Cordoba" ? "VW Córdoba" : "VW Orizaba",
+                                value: item,
+                            })),
+                        ].map((opcion) => (
+                            <button
+                                key={opcion.value}
+                                type="button"
+                                onClick={() => setAgencia(opcion.value)}
+                                className={`whitespace-nowrap rounded-full px-3 py-2 text-[11px] font-bold transition ${
+                                    agencia === opcion.value
+                                        ? "bg-white text-[#071D49] shadow-sm"
+                                        : "bg-white/10 text-white hover:bg-white/20"
+                                }`}
+                            >
+                                {opcion.label}
+                            </button>
+                        ))}
+                    </div>
+
+                    <div className="hidden h-10 w-px bg-white/20 xl:block" />
+
+                    {/* Segmentos: ocupa el espacio sobrante en la barra */}
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
+                            Segmento:
+                        </span>
+
+                        {[
+                            { label: "Todos", value: "Todos" },
+                            ...opciones.segmentos.map((item) => ({
+                                label: /^(?:s|segmento\s*)[123]$/i.test(String(item).trim())
+                                    ? `Segmento ${String(item).trim().match(/[123]$/)[0]}`
+                                    : /^[123]$/.test(String(item).trim())
+                                        ? `Segmento ${String(item).trim()}`
+                                        : item,
+                                value: item,
+                            })),
+                        ].map((opcion) => (
+                            <button
+                                key={opcion.value}
+                                type="button"
+                                onClick={() => setSegmento(opcion.value)}
+                                className={`min-w-[85px] flex-1 whitespace-nowrap rounded-full px-4 py-2 text-center text-[11px] font-bold transition ${
+                                    segmento === opcion.value
+                                        ? "bg-white text-[#071D49] shadow-sm"
+                                        : "bg-white/10 text-white hover:bg-white/20"
+                                }`}
+                            >
+                                {opcion.label}
+                            </button>
+                        ))}
+                    </div>
+
+                    <div className="hidden h-10 w-px bg-white/20 xl:block" />
+
+                    {/* Estado */}
+                    <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
+                            Estado:
+                        </span>
+
+                        {[
+                            { label: "Todos", value: "Todos" },
+                            ...opciones.estados.map((item) => ({
+                                label: normalizarTexto(item) === "activo" ? "Activos"
+                                    : normalizarTexto(item) === "inactivo" ? "Inactivos" : item,
+                                value: item,
+                            })),
+                        ].map((opcion) => (
+                            <button
+                                key={opcion.value}
+                                type="button"
+                                onClick={() => setEstado(opcion.value)}
+                                className={`whitespace-nowrap rounded-full px-3 py-2 text-[11px] font-bold transition ${
+                                    estado === opcion.value
+                                        ? "bg-white text-[#071D49] shadow-sm"
+                                        : "bg-white/10 text-white hover:bg-white/20"
+                                }`}
+                            >
+                                {opcion.label}
+                            </button>
+                        ))}
+                    </div>
+                </div>
             {/* FILTROS */}
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
 
-                {/* PRIMERA FILA */}
-                <div className="grid grid-cols-5 gap-2">
-
-                    {/* Buscador */}
-                    <div className="relative">
+                {/* FILTROS SECUNDARIOS - ESTILO CITAS (sin duplicados) */}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+                    {/* Buscar VIN, teléfono o cliente */}
+                    <div className="relative min-w-0">
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-
                         <input
                             value={busqueda}
                             onChange={(e) => setBusqueda(e.target.value)}
                             placeholder="Buscar VIN, cliente..."
                             className="h-9 w-full rounded-full border border-slate-200 bg-slate-50 py-1.5 pl-9 pr-3 text-xs font-medium text-slate-600 outline-none transition focus:bg-white focus:ring-2 focus:ring-blue-100"
                         />
-                    </div>
-
-                    {/* Segmentos */}
-                    <div className="flex h-9 items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1">
-                        <button
-                            type="button"
-                            onClick={() => setSegmento("Todos")}
-                            className={`h-full flex-1 rounded-full text-[11px] font-bold transition ${segmento === "Todos"
-                                ? "text-white"
-                                : "text-slate-500 hover:bg-white"
-                                }`}
-                            style={segmento === "Todos" ? { backgroundColor: NAVY } : {}}
-                        >
-                            Todos
-                        </button>
-
-                        {opciones.segmentos.map((item) => (
-                            <button
-                                key={item}
-                                type="button"
-                                onClick={() => setSegmento(item)}
-                                className={`h-full flex-1 rounded-full text-[11px] font-bold transition ${segmento === item
-                                    ? "text-white"
-                                    : "text-slate-500 hover:bg-white"
-                                    }`}
-                                style={segmento === item ? { backgroundColor: NAVY } : {}}
-                            >
-                                {item.replace("Segmento ", "S")}
-                            </button>
-                        ))}
                     </div>
 
                     {/* Año */}
@@ -2242,9 +3425,7 @@ export default function RetencionNoVentas() {
                     >
                         <option value="Todos">Todos los años</option>
                         {aniosDisponibles.map((item) => (
-                            <option key={item} value={String(item)}>
-                                {item}
-                            </option>
+                            <option key={item} value={String(item)}>{item}</option>
                         ))}
                     </PillSelect>
 
@@ -2252,50 +3433,15 @@ export default function RetencionNoVentas() {
                     <PillSelect value={mes} onChange={setMes}>
                         <option value="Todos">Todos los meses</option>
                         {mesesDisponibles.map((m) => (
-                            <option key={m} value={String(m)}>
-                                {MESES[m - 1]}
-                            </option>
+                            <option key={m} value={String(m)}>{MESES[Number(m) - 1]}</option>
                         ))}
                     </PillSelect>
-
-                    {/* Dealer */}
-                    <PillSelect value={agencia} onChange={setAgencia}>
-                        <option value="Todos">Todos los Dealers</option>
-                        {opciones.agencias
-                            .filter((item) =>
-                                DEALERS_RETENCION.some(
-                                    (dealer) =>
-                                        normalizarTexto(item) === normalizarTexto(dealer)
-                                )
-                            )
-                            .map((item) => (
-                                <option key={item} value={item}>
-                                    {item}
-                                </option>
-                            ))}
-                    </PillSelect>
-                </div>
-
-                {/* SEGUNDA FILA */}
-                <div className="mt-2 grid grid-cols-5 gap-2">
 
                     {/* Semana */}
                     <PillSelect value={semana} onChange={setSemana}>
                         <option value="Todas">Todas las semanas</option>
                         {SEMANAS.map((item) => (
-                            <option key={item} value={String(item)}>
-                                Semana {item}
-                            </option>
-                        ))}
-                    </PillSelect>
-
-                    {/* Estado */}
-                    <PillSelect value={estado} onChange={setEstado}>
-                        <option value="Todos">Todos los estados</option>
-                        {opciones.estados.map((item) => (
-                            <option key={item} value={item}>
-                                {item}
-                            </option>
+                            <option key={item} value={String(item)}>Semana {item}</option>
                         ))}
                     </PillSelect>
 
@@ -2303,27 +3449,19 @@ export default function RetencionNoVentas() {
                     <PillSelect value={marca} onChange={setMarca}>
                         <option value="Todas">Todas las marcas</option>
                         {opciones.marcas.map((item) => (
-                            <option key={item} value={item}>
-                                {item}
-                            </option>
+                            <option key={item} value={item}>{item}</option>
                         ))}
                     </PillSelect>
 
                     {/* Contacto */}
-                    <PillSelect
-                        value={contacto}
-                        onChange={setContacto}
-                        icon={PhoneCall}
-                    >
+                    <PillSelect value={contacto} onChange={setContacto} icon={PhoneCall}>
                         <option value="Todos">Todos los contactos</option>
                         {CONTACTO_OPCIONES.map((item) => (
-                            <option key={item} value={item}>
-                                {item}
-                            </option>
+                            <option key={item} value={item}>{item}</option>
                         ))}
                     </PillSelect>
 
-                    {/* Limpiar */}
+                    {/* Reiniciar todos los filtros, incluidos los de la barra azul */}
                     <button
                         type="button"
                         onClick={limpiarFiltros}
@@ -2370,7 +3508,43 @@ export default function RetencionNoVentas() {
                     onAbrirChat={abrirChatCliente}
                 />
             ) : (
-                <VistaGraficas datos={datosFiltrados} segmento={segmento} />
+                <div className="relative">
+                    {errorGraficas ? (
+                        <div role="alert" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800">
+                            No se pudo completar la carga de gráficas: {errorGraficas}. Se muestran los registros recibidos.
+                        </div>
+                    ) : null}
+                    {cargandoGraficas ? (
+                        <div className="mb-3 flex items-center gap-3 rounded-xl border border-sky-100 bg-sky-50/70 px-4 py-2" aria-live="polite">
+                            <div className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-sky-500" />
+                            <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-sky-100">
+                                <div
+                                    className="h-full rounded-full bg-sky-500 transition-all duration-500"
+                                    style={{ width: `${totalEsperadoGraficas ? Math.min(100, 100 * datosGraficas.length / totalEsperadoGraficas) : 2}%` }}
+                                />
+                            </div>
+                            <span className="text-[11px] font-semibold tabular-nums text-sky-800">
+                                {numero(datosGraficas.length)} / {totalEsperadoGraficas ? numero(totalEsperadoGraficas) : "…"}
+                            </span>
+                        </div>
+                    ) : null}
+                    <div className={cargandoGraficas ? "rounded-2xl ring-1 ring-sky-100" : ""}>
+                        <VistaGraficas
+                            datos={datosGraficas.filter((item) => DEALERS_RETENCION.some((dealer) => normalizarTexto(item.agencia) === normalizarTexto(dealer)))}
+                            segmento={segmento}
+                            onAbrirDetalle={abrirDetalle}
+                        />
+                    </div>
+                    {cargandoGraficas && datosGraficas.length === 0 ? (
+                        <div className="pointer-events-none absolute inset-0 z-10 space-y-4 rounded-2xl bg-white/75 p-4" aria-hidden="true">
+                            <div className="h-52 animate-pulse rounded-xl bg-slate-100" />
+                            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                                <div className="h-64 animate-pulse rounded-xl bg-slate-100" />
+                                <div className="h-64 animate-pulse rounded-xl bg-slate-100" />
+                            </div>
+                        </div>
+                    ) : null}
+                </div>
             )}
 
             <DetalleModal
@@ -2389,12 +3563,15 @@ export default function RetencionNoVentas() {
             />
 
             <ChatDrawer
-                open={Boolean(drawerTel)}
+                open={Boolean(drawerTel && numeroAsesorActivo)}
                 telefono={drawerTel}
-                numeroAsesor="522711076834"
+                numeroAsesor={numeroAsesorActivo}
                 clienteRetencion={clienteChat}
                 onTelefonoChange={setDrawerTel}
-                onClose={() => setDrawerTel("")}
+                onClose={() => {
+                    setDrawerTel("");
+                    setClienteChat(null);
+                }}
             />
 
 
