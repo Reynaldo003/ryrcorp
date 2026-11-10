@@ -24,6 +24,7 @@ const NOMBRES_AGENCIA = Object.freeze({
   "2923": "Córdoba",
   "2924": "Orizaba",
   "2929": "Tuxpan",
+  "2927": "Poza Rica",
 });
 // Se muestra en el orden comercial habitual. Comparte estado con el select.
 const BOTONES_AGENCIA = [
@@ -32,6 +33,7 @@ const BOTONES_AGENCIA = [
   ["2924", "Orizaba"],
   ["2929", "Tuxpan"],
   ["1905", "Tuxtepec"],
+  ["2927", "Poza Rica"],
 ];
 const etiquetaAgencia = (codigo) => {
   const clave = String(codigo ?? "").trim();
@@ -264,34 +266,34 @@ function VistaGraficas({ resumen }) {
 function VistaTabla({ filas, loading }) {
   const headers = ["ID venta", "ID muestra", "Periodo", "Estatus", "Seguimiento", "Canal", "Concesionaria", "Cliente", "Asesor", "Modelo", "Chasis", "Fecha envío", "Primer recordatorio", "Segundo recordatorio", "Razón rebote"];
   return <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
-    <div className="overflow-x-auto"><table className="min-w-full text-sm">
+    <div className="overflow-x-auto"><table className="min-w-full text-xs leading-snug">
       <thead><tr style={{ backgroundColor: NAVY }} className="text-left text-white">
-        {headers.map((h) => <th key={h} className="whitespace-nowrap px-4 py-3 font-medium">{h}</th>)}
+        {headers.map((h) => <th key={h} className="whitespace-nowrap px-3 py-2 font-medium">{h}</th>)}
       </tr></thead>
       <tbody>{filas.map((i, idx) => <tr key={i.id ?? `${i.codigo_concesionaria}-${i.id_muestra}-${idx}`}
         className={`border-t border-gray-100 hover:bg-blue-50/40 ${i.requiere_seguimiento ? "bg-amber-50/60" : idx % 2 === 0 ? "bg-white" : "bg-gray-50/40"}`}>
-        <td className="whitespace-nowrap px-4 py-3 font-bold text-gray-800">{texto(i.id_ventas)}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-gray-600">{texto(i.id_muestra)}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-gray-600">{texto(i.periodo)}</td>
-        <td className="whitespace-nowrap px-4 py-3"><span className={`rounded-full px-2 py-1 text-xs font-semibold ${statusClase(i.estatus)}`}>{texto(i.estatus)}</span></td>
-        <td className="whitespace-nowrap px-4 py-3">{i.requiere_seguimiento ?
-          <span className="rounded-full bg-amber-100 px-2 py-1 text-xs font-bold text-amber-800">Pendiente +15 días</span> :
+        <td className="whitespace-nowrap px-3 py-2 font-bold text-gray-800">{texto(i.id_ventas)}</td>
+        <td className="whitespace-nowrap px-3 py-2 text-gray-600">{texto(i.id_muestra)}</td>
+        <td className="whitespace-nowrap px-3 py-2 text-gray-600">{texto(i.periodo)}</td>
+        <td className="whitespace-nowrap px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusClase(i.estatus)}`}>{texto(i.estatus)}</span></td>
+        <td className="whitespace-nowrap px-3 py-2">{i.requiere_seguimiento ?
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">Pendiente +15 días</span> :
           <span className="text-gray-400">—</span>}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-gray-600">{texto(i.canal_envio)}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-gray-600" title={i.concesionaria || ""}>{texto(i.codigo_concesionaria)}</td>
-        <td className="max-w-[240px] px-4 py-3 text-gray-700">
+        <td className="whitespace-nowrap px-3 py-2 text-gray-600">{texto(i.canal_envio)}</td>
+        <td className="whitespace-nowrap px-3 py-2 text-gray-600" title={i.concesionaria || ""}>{texto(i.codigo_concesionaria)}</td>
+        <td className="w-[180px] min-w-[180px] px-3 py-2 text-gray-700">
           <span className="block font-semibold" title={i.cliente_nombre || ""}>{texto(i.cliente_nombre || i.cliente_candidato)}</span>
         </td>
-        <td className="max-w-[240px] px-4 py-3 text-gray-700">
+        <td className="w-[200px] min-w-[200px] px-3 py-2 text-gray-700">
           <span className="block font-semibold" title={i.asesor_nombre || i.asesor_candidato || ""}>{texto(i.asesor_nombre || i.asesor_candidato)}</span>
           {i.id_asesor && <span className="block text-[10px] text-gray-400">ID JD Power: {i.id_asesor}</span>}
         </td>
-        <td className="max-w-[170px] truncate px-4 py-3 text-gray-600">{texto(i.modelo)}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-gray-600">{texto(i.chasis)}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-gray-600">{fecha(i.fecha_envio_encuesta)}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-gray-600">{fecha(i.primer_recordatorio)}</td>
-        <td className="whitespace-nowrap px-4 py-3 text-gray-600">{fecha(i.segundo_recordatorio)}</td>
-        <td className="max-w-[280px] truncate px-4 py-3 text-gray-600" title={i.razon_rebote || ""}>{texto(i.razon_rebote)}</td>
+        <td className="max-w-[170px] truncate px-3 py-2 text-gray-600">{texto(i.modelo)}</td>
+        <td className="whitespace-nowrap px-3 py-2 text-gray-600">{texto(i.chasis)}</td>
+        <td className="whitespace-nowrap px-3 py-2 text-gray-600">{fecha(i.fecha_envio_encuesta)}</td>
+        <td className="whitespace-nowrap px-3 py-2 text-gray-600">{fecha(i.primer_recordatorio)}</td>
+        <td className="whitespace-nowrap px-3 py-2 text-gray-600">{fecha(i.segundo_recordatorio)}</td>
+        <td className="max-w-[280px] truncate px-3 py-2 text-gray-600" title={i.razon_rebote || ""}>{texto(i.razon_rebote)}</td>
       </tr>)}
         {!filas.length && <tr><td colSpan={headers.length} className="px-4 py-10 text-center text-gray-400">{loading ? "Cargando invitaciones…" : "Sin invitaciones para los filtros seleccionados."}</td></tr>}
       </tbody>
