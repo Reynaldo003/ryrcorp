@@ -63,13 +63,30 @@ function construirQuery(filtros = {}) {
 
   if (!esFiltroVacio(filtros.search))
     params.set("search", filtros.search);
-
+  
   if (
     filtros.sin_venta === true ||
     filtros.sin_venta === 1 ||
     filtros.sin_venta === "1"
   ) {
     params.set("sin_venta", "1");
+
+    // Opciones exclusivas de Retención No Ventas
+    if (
+      filtros.solo_graficas === true ||
+      filtros.solo_graficas === 1 ||
+      filtros.solo_graficas === "1"
+    ) {
+      params.set("solo_graficas", "1");
+    }
+
+    if (
+      filtros.omitir_primera_os === true ||
+      filtros.omitir_primera_os === 1 ||
+      filtros.omitir_primera_os === "1"
+    ) {
+      params.set("omitir_primera_os", "1");
+    }
   }
 
   params.set(

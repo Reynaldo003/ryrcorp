@@ -65,7 +65,36 @@ const LINEAS_WHATSAPP_SERVICIO = [
 const NUMEROS_WHATSAPP_SERVICIO = LINEAS_WHATSAPP_SERVICIO.map((linea) => linea.numero);
 
 const SEGMENTO_COLORS = ["#378ADD", "#1D9E75", "#D85A30", "#7F77DD", "#D4537E", "#F0A500"];
-const ESTADO_COLORS = { activo: "#1D9E75", inactivo: "#D85A30" };
+const ESTADO_COLORS = {
+    "Retenido / Activo": "#1D9E75",
+    "En riesgo / Semiactivo": "#F0A500",
+    "Desertor / Perdido": "#D85A30",
+};
+
+const CATEGORIAS_RETENCION = [
+    "Retenido / Activo",
+    "En riesgo / Semiactivo",
+    "Desertor / Perdido",
+];
+
+// Meses calendario COMPLETOS desde la última OS. Misma ventana que Django:
+// hasta 12 = retenido, 13-18 = riesgo, más de 18 = perdido.
+function restarMesesFecha(fecha, cantidad) {
+    const year = fecha.getFullYear();
+    const month = fecha.getMonth() - cantidad;
+    const ultimoDia = new Date(year, month + 1, 0).getDate();
+    return new Date(year, month, Math.min(fecha.getDate(), ultimoDia));
+}
+function calcularRetencionNoVentas(fechaUltimaOS, fechaAnalisis = new Date()) {
+    const fecha = parseFechaLocal(fechaUltimaOS);
+    if (!fecha) return { meses: null, categoria: "Sin datos" };
+    const hoy = new Date(fechaAnalisis.getFullYear(), fechaAnalisis.getMonth(), fechaAnalisis.getDate());
+    let meses = Math.max(0, (hoy.getFullYear() - fecha.getFullYear()) * 12 + hoy.getMonth() - fecha.getMonth());
+    if (meses > 0 && fecha > restarMesesFecha(hoy, meses)) meses -= 1;
+    const categoria = meses <= 12 ? CATEGORIAS_RETENCION[0]
+        : meses <= 18 ? CATEGORIAS_RETENCION[1] : CATEGORIAS_RETENCION[2];
+    return { meses, categoria };
+}
 
 const MESES = [
     "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
@@ -251,6 +280,7 @@ function iniciales(nombre) {
 function mapearOrden(item) {
     const fechaBase = item.fecha_ultima_os || item.fecha_venta;
     const fechaParseada = parseFechaLocal(fechaBase);
+    const retencion = calcularRetencionNoVentas(item.fecha_ultima_os);
 
     return {
         id: item.vin,
@@ -278,6 +308,7 @@ function mapearOrden(item) {
         ultima_orden_servicio: item.ultima_orden_servicio || "",
         tipo_orden: item.tipo_orden || "",
         subtipo_orden: item.subtipo_orden || "Sin subtipo",
+        fecha_primera_os: item.fecha_primera_os || "",
         fecha_ultima_os: item.fecha_ultima_os || "",
         situacion_os: item.situacion_os || "Sin situación",
         cliente_vehiculo: item.cliente_vehiculo || "",
@@ -285,9 +316,9 @@ function mapearOrden(item) {
         kilometraje: item.kilometraje || "",
         medio_contacto: item.medio_contacto || "Sin dato",
         total_ultimo_servicio: numeroSeguro(item.total_ultimo_servicio_numero ?? item.total_ultimo_servicio),
-        estado_actividad: item.estado_actividad || "Sin estado",
-        meses_desde_venta: numeroSeguro(item.meses_desde_venta),
-        segmento: item.segmento || "Sin segmento",
+        estado_actividad: retencion.categoria,
+        meses_desde_venta: retencion.meses,
+        segmento: retencion.categoria,
         anio: fechaParseada ? fechaParseada.getFullYear() : 0,
         mes: fechaParseada ? fechaParseada.getMonth() + 1 : 0,
         semana: obtenerSemana(fechaBase),
@@ -296,8 +327,9 @@ function mapearOrden(item) {
 
 function estadoBadgeClass(estado) {
     const valor = normalizarTexto(estado);
-    if (valor === "activo") return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200";
-    if (valor === "inactivo") return "bg-rose-50 text-rose-700 ring-1 ring-rose-200";
+    if (valor === "retenido / activo") return "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200";
+    if (valor === "en riesgo / semiactivo") return "bg-amber-50 text-amber-700 ring-1 ring-amber-200";
+    if (valor === "desertor / perdido") return "bg-rose-50 text-rose-700 ring-1 ring-rose-200";
     return "bg-slate-100 text-slate-600 ring-1 ring-slate-200";
 }
 // ---- Cumpleaños ----
@@ -544,12 +576,12 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                 <table className="min-w-full table-fixed text-sm">                    
                     <colgroup>
                         <col className="w-[8%]" />
-                        <col className="w-[19%]" />
-                        <col className="w-[13%]" />
+                        <col className="w-[17%]" />
+                        <col className="w-[11%]" />
                         <col className="w-[10%]" />
+                        <col className="w-[14%]" />
+                        <col className="w-[7%]" />
                         <col className="w-[9%]" />
-                        <col className="w-[8%]" />
-                        <col className="w-[6%]" />
                         <col className="w-[9%]" />
                         <col className="w-[12%]" />
                         <col className="w-[6%]" />
@@ -571,13 +603,13 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                                 </div>
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
-                                <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Segmento</div>
-                            </th>
-                            <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
-                                <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Estado</div>
+                                <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Segmento de retención</div>
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5 text-right" style={{ backgroundColor: NAVY }}>
-                                <div className="flex items-center justify-end gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Meses</div>
+                                <div className="flex items-center justify-end gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Meses sin OS</div>
+                            </th>
+                            <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
+                                <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Primera OS</div>
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Última OS</div>
@@ -673,17 +705,15 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                                     {item.tipo_orden || "—"}
                                 </td>
                                 <td className="border-b border-r border-slate-100 px-3 py-2.5">
-                                    <span className="inline-block whitespace-nowrap rounded-full bg-blue-50 px-2.5 py-1 text-xs font-bold text-blue-700 ring-1 ring-blue-100">
+                                    <span className={`inline-block rounded-full px-2 py-1 text-[11px] font-bold ${estadoBadgeClass(item.segmento)}`}>
                                         {item.segmento}
                                     </span>
                                 </td>
-                                <td className="border-b border-r border-slate-100 px-3 py-2.5">
-                                    <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${estadoBadgeClass(item.estado_actividad)}`}>
-                                        {item.estado_actividad}
-                                    </span>
-                                </td>
                                 <td className="border-b border-r border-slate-100 px-3 py-2.5 text-right font-semibold text-slate-600">
-                                    {numero(item.meses_desde_venta)}
+                                    {item.meses_desde_venta ?? "—"}
+                                </td>
+                                <td className="border-b border-r border-slate-100 px-3 py-2.5 text-xs text-slate-600 whitespace-nowrap" title="Fecha de alta al parque (primera OS registrada)">
+                                    {formatDate(item.fecha_primera_os)}
                                 </td>
                                 <td className="border-b border-r border-slate-100 px-3 py-2.5 text-slate-600">
                                     <div className="truncate">{item.ultima_orden_servicio || "—"}</div>
@@ -871,13 +901,14 @@ function DesgloseSegmento({ datos, segmento }) {
         const map = new Map();
         datos.forEach((item) => {
             const clave = item.modelo_nombre || "Sin modelo";
-            if (!map.has(clave)) map.set(clave, { name: clave, Activo: 0, Inactivo: 0 });
+            if (!map.has(clave)) map.set(clave, { name: clave, Retenido: 0, Riesgo: 0, Desertor: 0 });
             const actual = map.get(clave);
-            if (normalizarTexto(item.estado_actividad) === "activo") actual.Activo += 1;
-            else actual.Inactivo += 1;
+            if (item.estado_actividad === CATEGORIAS_RETENCION[0]) actual.Retenido += 1;
+            else if (item.estado_actividad === CATEGORIAS_RETENCION[1]) actual.Riesgo += 1;
+            else actual.Desertor += 1;
         });
         return Array.from(map.values())
-            .sort((a, b) => (b.Activo + b.Inactivo) - (a.Activo + a.Inactivo))
+            .sort((a, b) => (b.Retenido + b.Riesgo + b.Desertor) - (a.Retenido + a.Riesgo + a.Desertor))
             .slice(0, 10)
             .reverse();
     }, [datos]);
@@ -898,7 +929,7 @@ function DesgloseSegmento({ datos, segmento }) {
                 ...ECHART_TOOLTIP_BASE,
             },
             legend: {
-                data: ["Activo", "Inactivo"],
+                data: ["Retenido", "En riesgo", "Desertor"],
                 bottom: 0,
                 itemWidth: 12,
                 itemHeight: 12,
@@ -921,11 +952,11 @@ function DesgloseSegmento({ datos, segmento }) {
             },
             series: [
                 {
-                    name: "Activo",
+                    name: "Retenido",
                     type: "bar",
                     stack: "estado",
                     barWidth: 16,
-                    data: porModeloEstado.map((d) => d.Activo),
+                    data: porModeloEstado.map((d) => d.Retenido),
                     itemStyle: {
                         color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
                             { offset: 0, color: "#6BB3F0" },
@@ -934,15 +965,20 @@ function DesgloseSegmento({ datos, segmento }) {
                     },
                 },
                 {
-                    name: "Inactivo",
+                    name: "En riesgo",
                     type: "bar",
                     stack: "estado",
                     barWidth: 16,
-                    data: porModeloEstado.map((d) => d.Inactivo),
-                    itemStyle: {
-                        color: "#F0A500",
-                        borderRadius: [0, 8, 8, 0],
-                    },
+                    data: porModeloEstado.map((d) => d.Riesgo),
+                    itemStyle: { color: "#F0A500" },
+                },
+                {
+                    name: "Desertor",
+                    type: "bar",
+                    stack: "estado",
+                    barWidth: 16,
+                    data: porModeloEstado.map((d) => d.Desertor),
+                    itemStyle: { color: "#D85A30", borderRadius: [0, 8, 8, 0] },
                 },
             ],
         };
@@ -952,10 +988,10 @@ function DesgloseSegmento({ datos, segmento }) {
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
             <div className="rounded-2xl border border-slate-200 bg-white p-5 xl:col-span-2">
                 <p className="text-lg font-extrabold" style={{ color: NAVY }}>
-                    Estado por modelo
+                    Retención por modelo
                 </p>
                 <p className="mb-4 text-sm text-slate-400">
-                    Activos vs. inactivos por modelo · {segmento}
+                    Retenidos, en riesgo y desertores por modelo · {segmento}
                 </p>
 
                 <ReactECharts
@@ -1138,9 +1174,9 @@ function VistaGraficas({ datos, segmento, onAbrirDetalle }) {
     }, [datos]);
 
     const porEstado = useMemo(() => {
-        const map = new Map();
+        const map = new Map(CATEGORIAS_RETENCION.map((categoria) => [categoria, 0]));
         datos.forEach((item) => {
-            const clave = item.estado_actividad || "Sin estado";
+            const clave = item.estado_actividad || "Sin datos";
             map.set(clave, (map.get(clave) || 0) + 1);
         });
         return Array.from(map.entries()).map(([name, value]) => ({ name, value }));
@@ -1441,7 +1477,7 @@ function VistaGraficas({ datos, segmento, onAbrirDetalle }) {
                 data: porEstado.map((d) => ({
                     name: d.name,
                     value: d.value,
-                    itemStyle: { color: ESTADO_COLORS[normalizarTexto(d.name)] || "#94a3b8" },
+                    itemStyle: { color: ESTADO_COLORS[d.name] || "#94a3b8" },
                 })),
                 animationType: "scale",
                 animationEasing: "elasticOut",
@@ -1493,7 +1529,7 @@ function VistaGraficas({ datos, segmento, onAbrirDetalle }) {
     }, [datos]);
     const familiasVisibles = familias.filter((grupo) => normalizarTexto(grupo.nombre).includes(normalizarTexto(busquedaModelo)) || [...grupo.versiones.keys()].some((v) => normalizarTexto(v).includes(normalizarTexto(busquedaModelo))));
     const totalGraficas = datos.length;
-    const activosGraficas = datos.filter((item) => normalizarTexto(item.estado_actividad) === "activo").length;
+    const activosGraficas = datos.filter((item) => item.estado_actividad === CATEGORIAS_RETENCION[0]).length;
     const gruposEstado = datos.filter((item) => normalizarTexto(item.estado_actividad) === normalizarTexto(estadoExpandido));
     const gruposDealer = datos.filter((item) => item.agencia === dealerExpandido);
     const gruposSegmento = datos.filter((item) => item.segmento === segmentoExpandido);
@@ -1675,7 +1711,7 @@ function VistaGraficas({ datos, segmento, onAbrirDetalle }) {
                 <div className="min-w-0 space-y-4">
                 {/* Segmento: dona y lista con las proporciones */}
                 <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <EncabezadoGrafica icono={Car} titulo="Distribución por segmento" descripcion="Comparativo S1, S2 y S3 de la página actual" dato={`${numero(totalSegmentos)} vehículos`} />
+                    <EncabezadoGrafica icono={Car} titulo="Distribución por segmento de retención" descripcion="Retenidos (0–12), en riesgo (13–18) y desertores (+18 meses)" dato={`${numero(totalSegmentos)} vehículos`} />
                     <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-100 bg-white p-2 sm:grid-cols-2">
                         <ReactECharts option={opcionPorSegmento} style={{ height: 255, width: "100%" }} notMerge onEvents={interaccionDonas.segmento} />
                         <div className="space-y-2">
@@ -1702,14 +1738,14 @@ function VistaGraficas({ datos, segmento, onAbrirDetalle }) {
 
                 {/* Estado: dona y porcentaje por actividad */}
                 <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <EncabezadoGrafica icono={Activity} titulo="Estado de actividad" descripcion="Vehículos activos e inactivos" dato={`${numero(totalEstados)} vehículos`} />
+                    <EncabezadoGrafica icono={Activity} titulo="Ventanas de inactividad" descripcion="Meses completos desde la última orden de servicio" dato={`${numero(totalEstados)} vehículos`} />
                     <div className="rounded-xl border border-slate-100 bg-white p-2">
                         <ReactECharts option={opcionPorEstado} style={{ height: 185 }} notMerge onEvents={interaccionDonas.estado} />
                         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                             {porEstado.map((item) => {
                                 const pct = totalEstados ? 100 * item.value / totalEstados : 0;
-                                const esActivo = normalizarTexto(item.name) === "activo";
-                                const color = ESTADO_COLORS[normalizarTexto(item.name)] || "#94a3b8";
+                                const esActivo = item.name === CATEGORIAS_RETENCION[0];
+                                const color = ESTADO_COLORS[item.name] || "#94a3b8";
                                 const Icon = esActivo ? CheckCircle2 : XCircle;
                                 return (
                                     <button key={item.name} type="button" aria-expanded={estadoExpandido === item.name} onClick={() => setEstadoExpandido((actual) => actual === item.name ? "" : item.name)} className="rounded-xl border border-slate-100 p-3 text-left transition hover:border-blue-300" style={{ backgroundColor: `${color}0d` }}>
@@ -2030,6 +2066,13 @@ function DetalleModal({
                         <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
                             <div className="border-b border-slate-200 px-4 py-3 text-sm font-extrabold text-[#131E5C]">
                                 Historial de órdenes de servicio
+                                {!loading && !error && historial.length > 0 ? (
+                                    <div className="mt-1 text-xs font-medium text-slate-500">
+                                        Fecha de alta al parque (primera OS): {formatDate(
+                                            cliente?.fecha_primera_os || historial.map((os) => os.fecha_os).filter(Boolean).sort()[0]
+                                        )} · {historial.length} órdenes registradas
+                                    </div>
+                                ) : null}
                             </div>
 
                             {loading ? (
@@ -2202,7 +2245,7 @@ function InfoItem({ icon: Icon, label, value }) {
                         </div>
                     </div>
                     <div className="mt-2 flex items-center justify-between gap-2 text-[10px] font-medium text-slate-400">
-                        <span>{moneda ? "Retorno de servicio" : "Participación"}</span>
+                        <span>{moneda ? "Retención" : "Participación"}</span>
                         <span>{porcentaje.toFixed(1)}%</span>
                     </div>
                     <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
@@ -2230,7 +2273,7 @@ function InfoItem({ icon: Icon, label, value }) {
                 <div className="pointer-events-none absolute -right-7 -top-8 h-20 w-20 rounded-full bg-slate-100/70" />
                 <div className="relative z-10 flex items-center justify-between gap-2">
                     <span className="inline-flex rounded-full bg-blue-950 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
-                        Retorno
+                        Retención
                     </span>
                     <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-cyan-100 bg-cyan-50 text-cyan-600">
                         <Gauge className="h-4 w-4" />
@@ -2238,7 +2281,7 @@ function InfoItem({ icon: Icon, label, value }) {
                 </div>
 
                 <div className="relative z-10 mt-0.5 flex items-center justify-center">
-                    <svg viewBox="0 0 220 145" className="h-[91px] w-full max-w-[190px]" role="img" aria-label={`Retorno de servicio: ${safeValue.toFixed(1)}%`}>
+                    <svg viewBox="0 0 220 145" className="h-[91px] w-full max-w-[190px]" role="img" aria-label={`Retención de servicio: ${safeValue.toFixed(1)}%`}>
                         <path d="M22 112 A88 88 0 0 1 198 112" fill="none" stroke="#E8EEF6" strokeWidth="16" strokeLinecap="round" />
                         <path d="M22 112 A88 88 0 0 1 198 112" fill="none" stroke="#36BAEE" strokeWidth="16" strokeLinecap="round" pathLength="100" strokeDasharray={`${safeValue} 100`} />
                         <line x1={cx} y1={cy} x2={needleX} y2={needleY} stroke="#0879E8" strokeWidth="4" strokeLinecap="round" />
@@ -2249,7 +2292,7 @@ function InfoItem({ icon: Icon, label, value }) {
                     </svg>
                 </div>
                 <div className="relative z-10 -mt-1 text-center">
-                    <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-400">Retorno de servicio</p>
+                    <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-400">Retención de servicio</p>
                     <div className="mt-0.5 text-[26px] font-bold leading-none text-slate-800">{safeValue.toFixed(1)}%</div>
                 </div>
                 <div className="relative z-10 mt-auto grid grid-cols-2 gap-1.5 pt-2">
@@ -2290,6 +2333,9 @@ export default function RetencionNoVentas() {
         total_vehiculos: 0,
         activos: 0,
         inactivos: 0,
+        retenidos: 0,
+        en_riesgo: 0,
+        desertores: 0,
         total_servicio: 0,
         retorno: 0,
     });
@@ -2517,6 +2563,9 @@ export default function RetencionNoVentas() {
                     total_vehiculos: Number(resumenData?.total_vehiculos || 0),
                     activos: Number(resumenData?.activos || 0),
                     inactivos: Number(resumenData?.inactivos || 0),
+                    retenidos: Number(resumenData?.retenidos || 0),
+                    en_riesgo: Number(resumenData?.en_riesgo || 0),
+                    desertores: Number(resumenData?.desertores || 0),
                     total_servicio: Number(resumenData?.total_servicio || 0),
                     retorno: Number(resumenData?.retorno || 0),
                 });
@@ -2586,8 +2635,9 @@ export default function RetencionNoVentas() {
         }
     }, [pagina, anio, mes, semana, segmento, agencia, estado, marca, busqueda, cargarOrdenes,]);
 
-    // Gráficas: recorrer todas las páginas del resultado filtrado, sin límite artificial.
-    // Se actualiza la vista progresivamente; los filtros nuevos cancelan las solicitudes previas.
+    // Gráficas No Ventas: una solicitud específica por conjunto filtrado.
+    // El backend no pagina ni calcula Primera OS en este modo. La tabla
+    // mantiene intacta su paginación de 100 vehículos por página.
     const [datosGraficas, setDatosGraficas] = useState([]);
     const [cargandoGraficas, setCargandoGraficas] = useState(false);
     const [errorGraficas, setErrorGraficas] = useState("");
@@ -2603,46 +2653,25 @@ export default function RetencionNoVentas() {
             setErrorGraficas("");
             setDatosGraficas([]);
             setTotalEsperadoGraficas(0);
-            const filtros = {
+            const filtros = construirFiltrosRetencion({
                 anio, mes, semana, segmento, agencia, estado, marca,
-                search: busqueda.trim(), ordering: "-fecha_ultima_os",
-            };
+                search: busqueda.trim(),
+                ordering: "-fecha_ultima_os",
+                solo_graficas: 1,
+                omitir_primera_os: 1,
+            });
             try {
-                const primera = await cargarOrdenes({ ...filtros, page: 1 }, controller.signal);
+                const respuesta = await apiRetencion.list(filtros, { signal: controller.signal });
                 if (!vigente || controller.signal.aborted) return;
-                const todos = [...primera.datos];
-                const cantidadTotal = Math.max(primera.total, todos.length);
-                setTotalEsperadoGraficas(cantidadTotal);
-                setDatosGraficas([...todos]);
-                const totalPaginas = Math.ceil(cantidadTotal / PAGE_SIZE);
-
-                // Actualización visual por bloques de hasta 1,000 vehículos.
-                // La API continúa paginada de 100 en 100; se limita la concurrencia
-                // a cinco peticiones por tanda para no saturar el backend.
-                const PAGINAS_POR_LOTE_GRAFICAS = 10;
-                const MAX_PETICIONES_SIMULTANEAS = 5;
-                for (let inicio = 2; inicio <= totalPaginas; inicio += PAGINAS_POR_LOTE_GRAFICAS) {
-                    if (!vigente || controller.signal.aborted) return;
-                    const fin = Math.min(inicio + PAGINAS_POR_LOTE_GRAFICAS - 1, totalPaginas);
-                    for (let tanda = inicio; tanda <= fin; tanda += MAX_PETICIONES_SIMULTANEAS) {
-                        if (!vigente || controller.signal.aborted) return;
-                        const finTanda = Math.min(tanda + MAX_PETICIONES_SIMULTANEAS - 1, fin);
-                        const paginas = Array.from(
-                            { length: finTanda - tanda + 1 },
-                            (_, i) => tanda + i
-                        );
-                        const resultados = await Promise.all(paginas.map((page) =>
-                            cargarOrdenes({ ...filtros, page }, controller.signal)
-                        ));
-                        if (!vigente || controller.signal.aborted) return;
-                        for (const resultado of resultados) todos.push(...resultado.datos);
-                    }
-                    // Renderizar gráficas una vez por bloque, no por página.
-                    setDatosGraficas([...todos]);
-                }
+                const lista = Array.isArray(respuesta)
+                    ? respuesta
+                    : Array.isArray(respuesta?.results) ? respuesta.results : [];
+                const datos = lista.map(mapearOrden);
+                setDatosGraficas(datos);
+                setTotalEsperadoGraficas(datos.length);
             } catch (err) {
                 if (vigente && !controller.signal.aborted) {
-                    setErrorGraficas(err.message || "No se pudieron cargar todos los registros.");
+                    setErrorGraficas(err.message || "No se pudieron cargar las gráficas.");
                 }
             } finally {
                 if (vigente && !controller.signal.aborted) setCargandoGraficas(false);
@@ -2650,7 +2679,7 @@ export default function RetencionNoVentas() {
         }
         cargarGraficas();
         return () => { vigente = false; controller.abort(); };
-    }, [vista, anio, mes, semana, segmento, agencia, estado, marca, busqueda, refreshKey, cargarOrdenes]);
+    }, [vista, anio, mes, semana, segmento, agencia, estado, marca, busqueda, refreshKey]);
 
     const aniosDisponibles = useMemo(() => {
         if (opciones.anios.length > 0) return opciones.anios;
@@ -2680,7 +2709,9 @@ export default function RetencionNoVentas() {
     const resumen = useMemo(() => ({
         totalVehiculos: resumenBackend.total_vehiculos,
         totalServicio: resumenBackend.total_servicio,
-        activos: resumenBackend.activos,
+        activos: resumenBackend.retenidos,
+        enRiesgo: resumenBackend.en_riesgo,
+        desertores: resumenBackend.desertores,
         inactivos: resumenBackend.inactivos,
         retorno: resumenBackend.retorno,
     }), [resumenBackend]);
@@ -2689,6 +2720,10 @@ export default function RetencionNoVentas() {
     const totalVehiculosKpi = Number(resumen.totalVehiculos || 0);
     const activosKpi = Number(resumen.activos || 0);
     const inactivosKpi = Number(resumen.inactivos || 0);
+    const riesgoKpi = Number(resumen.enRiesgo || 0);
+    const desertoresKpi = Number(resumen.desertores || 0);
+    const porcentajeRiesgoKpi = porcentajeSeguro(riesgoKpi, totalVehiculosKpi);
+    const porcentajeDesertoresKpi = porcentajeSeguro(desertoresKpi, totalVehiculosKpi);
     const totalServicioKpi = Number(resumen.totalServicio || 0);
     const porcentajeActivosKpi = porcentajeSeguro(activosKpi, totalVehiculosKpi);
     const porcentajeInactivosKpi = porcentajeSeguro(inactivosKpi, totalVehiculosKpi);
@@ -2720,7 +2755,7 @@ export default function RetencionNoVentas() {
         if (segmento !== "Todos") {
             filtros.push({
                 key: "segmento",
-                label: `Segmento: ${segmento}`,
+                label: `Segmento de retención: ${segmento}`,
                 limpiar: () => setSegmento("Todos"),
             });
         }
@@ -2860,16 +2895,16 @@ export default function RetencionNoVentas() {
                 Marca: item.marca || "",
                 Modelo: item.modelo_nombre || "",
                 "Código modelo": item.modelo_codigo || "",
-                Segmento: item.segmento || "",
-                "Estado actividad": item.estado_actividad || "",
-                "Meses desde venta": numeroSeguro(item.meses_desde_venta),
-                "Fecha venta": item.fecha_venta || "",
+                "Segmento de retención": calcularRetencionNoVentas(item.fecha_ultima_os).categoria,
+                "Meses de inactividad": calcularRetencionNoVentas(item.fecha_ultima_os).meses ?? "",
+                "Fecha de análisis": new Date().toLocaleDateString("en-CA"),
                 "Fecha salida": item.fecha_salida || "",
                 "Número nota": item.numero_nota || "",
                 "Total nota": numeroSeguro(
                     item.total_nota_numero ?? item.total_nota
                 ),
                 "Última orden de servicio": item.ultima_orden_servicio || "",
+                "Fecha primera OS (alta al parque)": item.fecha_primera_os || "",
                 "Fecha última OS": item.fecha_ultima_os || "",
                 "Tipo orden": item.tipo_orden || "",
                 "Subtipo orden": item.subtipo_orden || "",
@@ -2905,6 +2940,7 @@ export default function RetencionNoVentas() {
                 { wch: 15 },
                 { wch: 18 },
                 { wch: 24 },
+                { wch: 20 },
                 { wch: 18 },
                 { wch: 18 },
                 { wch: 18 },
@@ -2936,16 +2972,12 @@ export default function RetencionNoVentas() {
                     Valor: semana === "Todas" ? "Todas" : semana,
                 },
                 {
-                    Filtro: "Segmento",
+                    Filtro: "Segmento de retención",
                     Valor: segmento,
                 },
                 {
                     Filtro: "Dealer",
                     Valor: agencia,
-                },
-                {
-                    Filtro: "Estado",
-                    Valor: estado,
                 },
                 {
                     Filtro: "Marca",
@@ -3268,15 +3300,15 @@ export default function RetencionNoVentas() {
                 </div>
             ) : null}
 
-            {/* KPIs: estilo Servicio, una sola fila de indicadores */}
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-5">
+            {/* Indicadores de Retención No Ventas según la última OS (sin fecha de venta). */}
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
                 <TarjetaKPI
                     titulo="Vehículos"
                     valor={totalVehiculosKpi}
-                    subtitulo="del segmento"
-                    detalle1Label="Activos"
+                    subtitulo="sin fecha de venta"
+                    detalle1Label="Retenidos"
                     detalle1Valor={formatearNumeroKPI(activosKpi)}
-                    detalle2Label="Inactivos"
+                    detalle2Label="En riesgo + perdidos"
                     detalle2Valor={formatearNumeroKPI(inactivosKpi)}
                     progreso={100}
                     color="blue"
@@ -3284,7 +3316,7 @@ export default function RetencionNoVentas() {
                 />
 
                 <TarjetaKPI
-                    titulo="Activos"
+                    titulo="Retenidos / Activos"
                     valor={activosKpi}
                     subtitulo={`${porcentajeActivosKpi.toFixed(1)}% del total`}
                     detalle1Label="Participación"
@@ -3297,14 +3329,27 @@ export default function RetencionNoVentas() {
                 />
 
                 <TarjetaKPI
-                    titulo="Inactivos"
-                    valor={inactivosKpi}
-                    subtitulo={`${porcentajeInactivosKpi.toFixed(1)}% del total`}
+                    titulo="En riesgo / Semiactivo"
+                    valor={riesgoKpi}
+                    subtitulo={`${porcentajeRiesgoKpi.toFixed(1)}% del total · 13 a 18 meses`}
                     detalle1Label="Participación"
-                    detalle1Valor={`${porcentajeInactivosKpi.toFixed(1)}%`}
+                    detalle1Valor={`${porcentajeRiesgoKpi.toFixed(1)}%`}
                     detalle2Label="Base total"
                     detalle2Valor={formatearNumeroKPI(totalVehiculosKpi)}
-                    progreso={porcentajeInactivosKpi}
+                    progreso={porcentajeRiesgoKpi}
+                    color="amber"
+                    icono={<Activity className="h-5 w-5" />}
+                />
+
+                <TarjetaKPI
+                    titulo="Desertores / Perdidos"
+                    valor={desertoresKpi}
+                    subtitulo={`${porcentajeDesertoresKpi.toFixed(1)}% del total · más de 18 meses`}
+                    detalle1Label="Participación"
+                    detalle1Valor={`${porcentajeDesertoresKpi.toFixed(1)}%`}
+                    detalle2Label="Base total"
+                    detalle2Valor={formatearNumeroKPI(totalVehiculosKpi)}
+                    progreso={porcentajeDesertoresKpi}
                     color="red"
                     icono={<CircleX className="h-5 w-5" />}
                 />
@@ -3365,19 +3410,12 @@ export default function RetencionNoVentas() {
                     {/* Segmentos: ocupa el espacio sobrante en la barra */}
                     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                         <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
-                            Segmento:
+                            Segmento de retención:
                         </span>
 
                         {[
                             { label: "Todos", value: "Todos" },
-                            ...opciones.segmentos.map((item) => ({
-                                label: /^(?:s|segmento\s*)[123]$/i.test(String(item).trim())
-                                    ? `Segmento ${String(item).trim().match(/[123]$/)[0]}`
-                                    : /^[123]$/.test(String(item).trim())
-                                        ? `Segmento ${String(item).trim()}`
-                                        : item,
-                                value: item,
-                            })),
+                            ...CATEGORIAS_RETENCION.map((item) => ({ label: item, value: item })),
                         ].map((opcion) => (
                             <button
                                 key={opcion.value}
@@ -3396,34 +3434,6 @@ export default function RetencionNoVentas() {
 
                     <div className="hidden h-10 w-px bg-white/20 xl:block" />
 
-                    {/* Estado */}
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
-                            Estado:
-                        </span>
-
-                        {[
-                            { label: "Todos", value: "Todos" },
-                            ...opciones.estados.map((item) => ({
-                                label: normalizarTexto(item) === "activo" ? "Activos"
-                                    : normalizarTexto(item) === "inactivo" ? "Inactivos" : item,
-                                value: item,
-                            })),
-                        ].map((opcion) => (
-                            <button
-                                key={opcion.value}
-                                type="button"
-                                onClick={() => setEstado(opcion.value)}
-                                className={`whitespace-nowrap rounded-full px-3 py-2 text-[11px] font-bold transition ${
-                                    estado === opcion.value
-                                        ? "bg-white text-[#071D49] shadow-sm"
-                                        : "bg-white/10 text-white hover:bg-white/20"
-                                }`}
-                            >
-                                {opcion.label}
-                            </button>
-                        ))}
-                    </div>
                 </div>
             {/* FILTROS */}
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
