@@ -2603,8 +2603,8 @@ export default function Retencion() {
         }
     }, [pagina, anio, mes, semana, segmento, agencia, estado, marca, busqueda, cargarOrdenes,]);
 
-    // Gráficas: recorrer todas las páginas del resultado filtrado, sin límite artificial.
-    // Se actualiza la vista progresivamente; los filtros nuevos cancelan las solicitudes previas.
+    // Gráficas: una sola consulta para TODOS los vehículos que cumplen los filtros.
+    // La tabla y la exportación conservan su paginación habitual.
     const [datosGraficas, setDatosGraficas] = useState([]);
     const [cargandoGraficas, setCargandoGraficas] = useState(false);
     const [errorGraficas, setErrorGraficas] = useState("");
@@ -2620,43 +2620,25 @@ export default function Retencion() {
             setErrorGraficas("");
             setDatosGraficas([]);
             setTotalEsperadoGraficas(0);
-            const filtros = {
+            const filtrosBackend = construirFiltrosRetencion({
                 anio, mes, semana, segmento, agencia, estado, marca,
-                search: busqueda.trim(), ordering: "-fecha_ultima_os",
-            };
+                search: busqueda.trim(),
+                solo_graficas: 1,
+                ordering: "-fecha_ultima_os",
+            });
             try {
-                const primera = await cargarOrdenes({ ...filtros, page: 1 }, controller.signal);
+                const respuesta = await apiRetencion.list(filtrosBackend, { signal: controller.signal });
                 if (!vigente || controller.signal.aborted) return;
-                const todos = [...primera.datos];
-                const cantidadTotal = Math.max(primera.total, todos.length);
-                setTotalEsperadoGraficas(cantidadTotal);
-                setDatosGraficas([...todos]);
-                const totalPaginas = Math.ceil(cantidadTotal / PAGE_SIZE);
-
-                // Actualización visual por bloques de hasta 1,000 vehículos.
-                // La API continúa paginada de 100 en 100; se limita la concurrencia
-                // a cinco peticiones por tanda para no saturar el backend.
-                const PAGINAS_POR_LOTE_GRAFICAS = 10;
-                const MAX_PETICIONES_SIMULTANEAS = 5;
-                for (let inicio = 2; inicio <= totalPaginas; inicio += PAGINAS_POR_LOTE_GRAFICAS) {
-                    if (!vigente || controller.signal.aborted) return;
-                    const fin = Math.min(inicio + PAGINAS_POR_LOTE_GRAFICAS - 1, totalPaginas);
-                    for (let tanda = inicio; tanda <= fin; tanda += MAX_PETICIONES_SIMULTANEAS) {
-                        if (!vigente || controller.signal.aborted) return;
-                        const finTanda = Math.min(tanda + MAX_PETICIONES_SIMULTANEAS - 1, fin);
-                        const paginas = Array.from(
-                            { length: finTanda - tanda + 1 },
-                            (_, i) => tanda + i
-                        );
-                        const resultados = await Promise.all(paginas.map((page) =>
-                            cargarOrdenes({ ...filtros, page }, controller.signal)
-                        ));
-                        if (!vigente || controller.signal.aborted) return;
-                        for (const resultado of resultados) todos.push(...resultado.datos);
-                    }
-                    // Renderizar gráficas una vez por bloque, no por página.
-                    setDatosGraficas([...todos]);
+                const registros = Array.isArray(respuesta)
+                    ? respuesta
+                    : Array.isArray(respuesta?.results) ? respuesta.results : [];
+                const total = Number(respuesta?.count ?? registros.length);
+                // Nunca mostrar una muestra parcial como si fueran todas las gráficas.
+                if (registros.length !== total) {
+                    throw new Error(`Gráficas incompletas: recibidos ${registros.length} de ${total} vehículos.`);
                 }
+                setTotalEsperadoGraficas(total);
+                setDatosGraficas(registros.map(mapearOrden));
             } catch (err) {
                 if (vigente && !controller.signal.aborted) {
                     setErrorGraficas(err.message || "No se pudieron cargar todos los registros.");
@@ -2667,7 +2649,7 @@ export default function Retencion() {
         }
         cargarGraficas();
         return () => { vigente = false; controller.abort(); };
-    }, [vista, anio, mes, semana, segmento, agencia, estado, marca, busqueda, refreshKey, cargarOrdenes]);
+    }, [vista, anio, mes, semana, segmento, agencia, estado, marca, busqueda, refreshKey, opciones.agencias]);
 
     const aniosDisponibles = useMemo(() => {
         if (opciones.anios.length > 0) return opciones.anios;
