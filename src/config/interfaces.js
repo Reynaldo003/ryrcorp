@@ -455,6 +455,11 @@ export const SUBMODULOS_POR_INTERFAZ = {
       to: "/calidad/jdpower-invitaciones",
     },
     {
+      key: "jdpower-invitaciones-servicio",
+      label: "JD Power Invitaciones Servicio",
+      to: "/calidad/jdpower-invitaciones-servicio",
+    },
+    {
       key: "no-conformidad",
       label: "No Conformidad",
       to: "/calidad/no-conformidad",

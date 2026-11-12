@@ -53,10 +53,16 @@ export default function CalidadTopNav() {
                 show: submoduloVisible(user, "calidad", "jdpower-servicio", calidadActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_POSTVENTA", "CRM_CALIDAD"])),
             },
             {
-                label: "JD Power Invitaciones",
+                label: "JD Power Invitaciones Ventas",
                 href: "/calidad/jdpower-invitaciones",
                 icon: Send,
                 show: submoduloVisible(user, "calidad", "jdpower-invitaciones", calidadActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_POSTVENTA", "CRM_CALIDAD", "CRM_DIGITALES"])),
+            },
+            {
+                label: "JD Power Invitaciones Servicio",
+                href: "/calidad/jdpower-invitaciones-servicio",
+                icon: Send,
+                show: submoduloVisible(user, "calidad", "jdpower-invitaciones-servicio", calidadActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_POSTVENTA", "CRM_CALIDAD", "CRM_DIGITALES"])),
             },
             {
                 label: "No Conformidad",

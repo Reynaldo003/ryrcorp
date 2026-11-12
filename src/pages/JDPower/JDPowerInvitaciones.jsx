@@ -359,7 +359,7 @@ export default function JDPowerInvitaciones() {
 
   return <div className="space-y-5 p-1">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h2 className="text-xl font-black text-gray-800">JD Power — Invitaciones</h2>
+      <div><h2 className="text-xl font-black text-gray-800">JD Power — Invitaciones Ventas</h2>
         <p className="text-xs text-gray-500">Todas las invitaciones. Las no finalizadas con más de 15 días se señalan para seguimiento.</p></div>
       <div className="flex flex-wrap gap-2">
         <button onClick={recargar} className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">
