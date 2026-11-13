@@ -9,12 +9,12 @@ import PHONE from "/phone.svg";
 import DATABASE from "/database.svg";
 import { api } from "../../lib/apiPruebas";
 import {
-  useAsesoresGestionComercial,
+    useAsesoresGestionComercial,
 } from "../../hooks/useAsesoresGestionComercial";
 
 import {
-  obtenerContextoLinea,
-  obtenerNombreAsesorSesion,
+    obtenerContextoLinea,
+    obtenerNombreAsesorSesion,
 } from "../../config/lineasWhatsApp";
 import MotivoDescalificacionPicker from "./MotivoDescalificacionPicker";
 import { ETIQUETAS_ESTADO, estadoAutomaticoBandeja, tieneCalificacionRapida, citaEsNoAsistio, citaEsAsistida } from "./estadosProspecto";
@@ -286,7 +286,7 @@ export default function NuevoProspectoModal({ open, mode = "create", prospectoId
             {error ? <div className="md:col-span-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-bold text-red-700">{error}</div> : null}
             <div className="md:col-span-4 grid gap-3 md:grid-cols-3">
                 <Field label="Dealer" icon={Building2}><select value={draft.agencia || ""} onChange={(e) => setDraft((p) => ({ ...p, agencia: e.target.value }))} disabled={!isAdmin && (contexto.agencia || agenciasUsuario.length <= 1)} className={cls(inputBase, touched && !draft.agencia ? inputBad : inputOk, !isAdmin && (contexto.agencia || agenciasUsuario.length <= 1) ? "cursor-not-allowed opacity-70" : "")}><option value="">Selecciona un dealer...</option>{agencias.map((a) => <option key={a} value={a}>{a}</option>)}</select></Field>
-                <Field label="Asesor Digital" icon={User}><select value={draft.asesor_digital || ""} onChange={(e) => setDraft((p) => ({ ...p, asesor_digital: e.target.value }))} disabled={esEdicion ? !isAdmin : Boolean(contexto.asesor_digital)} className={cls(inputBase, inputOk, (esEdicion ? !isAdmin : Boolean(contexto.asesor_digital)) ? "cursor-not-allowed opacity-70" : "")}><option value="">— Selecciona —</option>{opcionesAsesoresDigitales.map((a) => (<option key={a} value={a}>{a}</option>))}</select></Field>
+                <Field label="Asesor Digital" icon={User}><select value={draft.asesor_digital || ""} onChange={(e) => setDraft((p) => ({ ...p, asesor_digital: e.target.value }))} disabled={isAdmin || esEdicion ? !isAdmin : Boolean(contexto.asesor_digital)} className={cls(inputBase, inputOk, (isAdmin || esEdicion ? !isAdmin : Boolean(contexto.asesor_digital)) ? "cursor-not-allowed opacity-70" : "")}><option value="">— Selecciona —</option>{opcionesAsesoresDigitales.map((a) => (<option key={a} value={a}>{a}</option>))}</select></Field>
                 <Field label="Asignado a" icon={User}><select value={draft.asesor_solicita || ""} onChange={(e) => setDraft((p) => ({ ...p, asesor_solicita: e.target.value }))} className={cls(inputBase, inputOk)}><option value="">— Selecciona —</option>{opcionesAsesoresActivos.map((a) => (<option key={a} value={a}>{a}</option>))}</select></Field>
             </div>
             <div className="md:col-span-4 grid gap-3 md:grid-cols-2"><Field label="VW de sus sueños"><select value={draft.cliente_interes || ""} onChange={(e) => setDraft((p) => ({ ...p, cliente_interes: e.target.value }))} className={cls(inputBase, inputOk)}><option value="">Selecciona un modelo...</option>{VEHICULOS.map((m) => <option key={m} value={m}>{m}</option>)}</select></Field><Field label="Año del vehículo" icon={CalendarDays}><select value={draft.anio_auto || ""} onChange={(e) => setDraft((p) => ({ ...p, anio_auto: e.target.value }))} className={cls(inputBase, inputOk)}><option value="">— Selecciona —</option>{ANIOS_VEHICULO.map((a) => <option key={a} value={a}>{a}</option>)}</select></Field></div>

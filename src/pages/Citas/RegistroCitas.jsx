@@ -2176,46 +2176,54 @@ export default function RegistroCitas() {
                 </div>
             </div>
 
-            {/* FILTROS NUEVOS: CONCESIONARIOS, AÑO Y MESES */}
-            <div className="mb-4 flex w-full items-center gap-3 overflow-x-auto rounded-2xl bg-[#071D49] px-3 py-3 shadow-md">
-                <div className="flex shrink-0 items-center gap-1">
-                    <span className="mr-3 text-xs font-bold uppercase tracking-wide text-white/70">
+            {/* FILTROS RESPONSIVOS */}
+            <div className="mb-4 flex w-full min-w-0 flex-col gap-4 rounded-2xl bg-[#071D49] p-3 shadow-md 2xl:flex-row 2xl:items-center">
+
+                {/* CONCESIONARIOS */}
+                <div className="flex w-full min-w-0 flex-col gap-2 2xl:flex-1">
+                    <span className="text-xs font-bold uppercase tracking-wide text-white/70">
                         Concesionarios:
                     </span>
 
-                    {[
-                        { label: "Todas las agencias", value: "Todos" },
-                        { label: "VW Córdoba", value: "VW Cordoba" },
-                        { label: "VW Orizaba", value: "VW Orizaba" },
-                        { label: "VW Poza Rica", value: "VW Poza Rica" },
-                        { label: "VW Tuxpan", value: "VW Tuxpan" },
-                        { label: "VW Tuxtepec", value: "VW Tuxtepec" },
-                    ].map(({ label, value }) => {
-                        const activo = filters.agencia === value;
+                    <div className="w-full min-w-0 overflow-x-auto">
+                        <div className="flex w-max min-w-full items-center gap-1">
+                            {[
+                                { label: "Todas las agencias", value: "Todos" },
+                                { label: "VW Córdoba", value: "VW Cordoba" },
+                                { label: "VW Orizaba", value: "VW Orizaba" },
+                                { label: "VW Poza Rica", value: "VW Poza Rica" },
+                                { label: "VW Tuxpan", value: "VW Tuxpan" },
+                                { label: "VW Tuxtepec", value: "VW Tuxtepec" },
+                            ].map(({ label, value }) => {
+                                const activo = filters.agencia === value;
 
-                        return (
-                            <button
-                                key={value}
-                                type="button"
-                                onClick={() => {
-                                    setPage(1);
-                                    setFilters((prev) => ({
-                                        ...prev,
-                                        agencia: value,
-                                    }));
-                                }}
-                                className={`shrink-0 whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${activo
-                                        ? "bg-white text-[#071D49] shadow-sm"
-                                        : "bg-white/10 text-white hover:bg-white/20"
-                                    }`}
-                            >
-                                {label}
-                            </button>
-                        );
-                    })}
+                                return (
+                                    <button
+                                        key={value}
+                                        type="button"
+                                        onClick={() => {
+                                            setPage(1);
+                                            setFilters((prev) => ({
+                                                ...prev,
+                                                agencia: value,
+                                            }));
+                                        }}
+                                        className={`shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-[11px] font-semibold transition-colors ${activo
+                                                ? "bg-white text-[#071D49] shadow-sm"
+                                                : "bg-white/10 text-white hover:bg-white/20"
+                                            }`}
+                                    >
+                                        {label}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
                 </div>
-                {/* ASESORES DINÁMICOS SEGÚN TIPO DE CITA */}
-                <div className="flex shrink-0 items-center gap-2 border-x border-white/20 px-2">
+
+                {/* ASESORES DINÁMICOS */}
+                <div className="grid w-full min-w-0 grid-cols-1 gap-3 border-y border-white/20 py-3 sm:grid-cols-2 2xl:w-auto 2xl:shrink-0 2xl:border-x 2xl:border-y-0 2xl:px-3 2xl:py-0">
+
                     {/* ASESOR DIGITAL */}
                     {(
                         filters.tipoCita === "Digital" ||
@@ -2224,7 +2232,7 @@ export default function RegistroCitas() {
                             asesoresDisponibles.digitales.length > 0
                         )
                     ) && (
-                            <div className="flex w-[145px] flex-col gap-1">
+                            <div className="flex min-w-0 flex-col gap-1">
                                 <label className="text-[10px] font-bold uppercase text-blue-200">
                                     Asesor digital
                                 </label>
@@ -2238,7 +2246,7 @@ export default function RegistroCitas() {
                                             asesorDigital: e.target.value,
                                         }));
                                     }}
-                                    className="w-full rounded-lg border border-white/20 bg-white px-3 py-2 text-xs font-semibold text-[#071D49] outline-none"
+                                    className="w-full min-w-0 rounded-lg border border-white/20 bg-white px-3 py-2 text-xs font-semibold text-[#071D49] outline-none 2xl:w-[145px]"
                                 >
                                     <option value="Todos">Todos los asesores</option>
 
@@ -2259,7 +2267,7 @@ export default function RegistroCitas() {
                             asesoresDisponibles.piso.length > 0
                         )
                     ) && (
-                            <div className="flex w-[150px] shrink-0 flex-col gap-1">
+                            <div className="flex min-w-0 flex-col gap-1">
                                 <label className="text-[10px] font-bold uppercase text-blue-200">
                                     Asesor de piso
                                 </label>
@@ -2273,7 +2281,7 @@ export default function RegistroCitas() {
                                             asesorPiso: e.target.value,
                                         }));
                                     }}
-                                    className="w-full rounded-lg border border-white/20 bg-white px-3 py-2 text-xs font-semibold text-[#071D49] outline-none"
+                                    className="w-full min-w-0 rounded-lg border border-white/20 bg-white px-3 py-2 text-xs font-semibold text-[#071D49] outline-none 2xl:w-[150px]"
                                 >
                                     <option value="Todos">Todos los asesores</option>
 
@@ -2285,21 +2293,16 @@ export default function RegistroCitas() {
                                 </select>
                             </div>
                         )}
-
                 </div>
 
                 {/* TIPO DE CITA */}
-                <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-                    <div className="flex shrink-0 items-center gap-2"></div>
-                    {/* Separador degradado */}
-                    <div className="hidden h-11 w-px bg-gradient-to-b from-transparent via-sky-300/60 to-transparent xl:block" />
+                <div className="flex w-full min-w-0 flex-col gap-2 2xl:flex-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
+                        TIPO DE CITA
+                    </span>
 
-                    <div className="flex flex-col gap-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
-                            TIPO DE CITA
-                        </span>
-
-                        <div className="flex flex-nowrap items-center gap-1">
+                    <div className="w-full min-w-0 overflow-x-auto">
+                        <div className="flex w-max min-w-full items-center gap-1">
                             {[
                                 { label: "Todas", value: "Todas" },
                                 { label: "Tradicional", value: "Tradicional" },
@@ -2514,8 +2517,8 @@ export default function RegistroCitas() {
 
                 <div className="h-8 w-px shrink-0 bg-slate-200" />
                 {/* MESES COMPACTOS SEGÚN EL TAMAÑO DEL TEXTO */}
-                <div className="min-w-0 shrink-0 overflow-x-auto">
-                    <div className="flex w-max items-center gap-0">
+                <div className="w-full min-w-0 overflow-x-auto lg:w-auto lg:flex-1">
+                    <div className="flex w-max min-w-full items-center gap-1 lg:justify-between">
                         {[
                             "Todo el año",
                             "ENERO",
@@ -2541,8 +2544,8 @@ export default function RegistroCitas() {
                                         seleccionarPeriodo(anioSeleccionado, indice)
                                     }
                                     className={`shrink-0 whitespace-nowrap rounded-lg px-[9px] py-2.5 text-center text-xs font-bold transition-all ${activo
-                                            ? "bg-[#071D49] text-white shadow-sm"
-                                            : "text-[#071D49] hover:bg-slate-100"
+                                        ? "bg-[#071D49] text-white shadow-sm"
+                                        : "text-[#071D49] hover:bg-slate-100"
                                         }`}
                                 >
                                     {nombre}

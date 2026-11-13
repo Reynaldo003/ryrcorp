@@ -347,7 +347,7 @@ const INITIAL_FILTERS = {
     fechaRegistroHasta: "",
 };
 
-const DEALERS = ["VW Cordoba", "VW Cordoba Usados", "VW Orizaba", "VW Orizaba Usados", "VW Poza Rica", "VW Tuxtepec", "VW Tuxpan", "Automotriz R&R"];
+const DEALERS = ["VW Cordoba", "VW Orizaba", "VW Poza Rica", "VW Tuxtepec", "VW Tuxpan", "Automotriz R&R"];
 
 const ETIQUETAS_FILTRO = {
     q: "Búsqueda",
