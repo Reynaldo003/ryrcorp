@@ -42,11 +42,15 @@ const etiquetaAgencia = (codigo) => {
 const PALETA = ["#0B1F5E", "#0E718A", "#86B8C8", "#00A651", "#F0A500", "#D85A30", "#7F77DD", "#D4537E"];
 const MESES = ["Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"];
 const MESES_CORTOS = MESES.map((mes) => mes.toLowerCase());
-const ANIO_ACTUAL = String(new Date().getFullYear());
+const FECHA_MX = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Mexico_City", year: "numeric", month: "numeric",
+}).formatToParts(new Date()).map(({ type, value }) => [type, value]));
+const ANIO_ACTUAL = FECHA_MX.year;
+const MES_ACTUAL = String(Number(FECHA_MX.month));
 const PAGINA_TAMANO = 50;
 const FILTROS_INICIALES = {
-  anio: ANIO_ACTUAL, mes: "Todos", estatus: "Todos", canal_envio: "Todos",
-  codigo_concesionaria: "Todas", modelo: "Todos", seguimiento: "Todos",
+  anio: "Todos", mes: "Todos", estatus: "Todos", canal_envio: "Todos",
+  codigo_concesionaria: "Todas", modelo: "Todos",
 };
 const OPCIONES_VACIAS = { anios: [], anio_mes: [], estatuses: [], canales_envio: [], concesionarias: [], modelos: [] };
 const RESUMEN_VACIO = { total: 0, finalizadas: 0, no_finalizadas: 0, pendientes_mas_15: 0, rebotadas: 0,
@@ -117,7 +121,7 @@ function normalizarEstatus(estatus) {
   return principales;
 }
 
-function VistaGraficas({ resumen }) {
+function VistaGraficas({ resumen, soloRecientes = true }) {
   const estatus = normalizarEstatus(resumen.por_estatus);
   const canales = (resumen.por_canal || []).map((i) => ({ name: i.canal_envio || "Sin canal", value: i.total }));
   const meses = (resumen.por_mes || []).map((i) => ({ ...i, name: i.mes, total: Number(i.total || 0) }));
@@ -126,16 +130,15 @@ function VistaGraficas({ resumen }) {
   const antiguedad = resumen.por_antiguedad || [];
   const rebotes = resumen.por_motivo_rebote || [];
   const recordatorios = resumen.por_recordatorios || [];
-  const tasaFinal = resumen.total ? (100 * resumen.finalizadas / resumen.total).toFixed(1) : "0.0";
   const tasaRebote = resumen.total ? (100 * resumen.rebotadas / resumen.total).toFixed(1) : "0.0";
 
   return <div className="space-y-5">
     <div className="grid grid-cols-1 gap-5 xl:grid-cols-3">
-      <ChartCard title="Avance de invitaciones" subtitle="Enviadas y encuestas finalizadas">
-        <div className="flex min-h-[260px] flex-col justify-center gap-5">
-          <div><p className="text-5xl font-black text-gray-700">{tasaFinal}%</p><p className="text-sm text-gray-500">Tasa de finalización</p></div>
-          <div className="h-5 overflow-hidden rounded-full bg-gray-100"><div className="h-full rounded-full" style={{ width: `${Math.max(0, Math.min(100, Number(tasaFinal)))}%`, background: NAVY_2 }}/></div>
-          <div className="flex justify-between text-sm font-bold text-gray-600"><span>{num(resumen.finalizadas)} finalizadas</span><span>{num(resumen.total)} invitaciones</span></div>
+      <ChartCard title={soloRecientes ? "Invitaciones para seguimiento" : "Pendientes del mes"}
+        subtitle={soloRecientes ? "No finalizadas, enviadas hace 15 días o menos" : "No finalizadas, enviadas en el mes seleccionado"}>
+        <div className="flex min-h-[260px] flex-col items-center justify-center gap-4">
+          <p className="text-6xl font-black text-gray-700">{num(resumen.total)}</p>
+          <p className="text-center text-sm text-gray-500">Invitaciones pendientes de respuesta</p>
         </div>
       </ChartCard>
       <ChartCard title="Estatus de invitaciones" subtitle="Top de estatus">
@@ -155,7 +158,7 @@ function VistaGraficas({ resumen }) {
         <div className="flex min-h-[290px] flex-col items-center justify-center gap-5">
           <div><p className="text-center text-5xl font-black text-gray-700">{tasaRebote}%</p><p className="mt-1 text-center text-sm text-gray-500">Tasa de rebote</p></div>
           <div className="w-full max-w-sm space-y-3">
-            <div className="flex justify-between text-sm"><span className="font-semibold text-amber-700">Pendientes +15 días</span><span className="font-bold text-amber-700">{num(resumen.pendientes_mas_15)}</span></div>
+            <div className="flex justify-between text-sm"><span className="font-semibold text-amber-700">{soloRecientes ? "Pendientes 0–15 días" : "Pendientes +15 días"}</span><span className="font-bold text-amber-700">{num(soloRecientes ? resumen.total : resumen.pendientes_mas_15)}</span></div>
             <div className="flex justify-between text-sm"><span className="font-semibold text-gray-600">Rebotadas</span><span className="font-bold text-red-600">{num(resumen.rebotadas)}</span></div>
             <div className="flex justify-between text-sm"><span className="font-semibold text-gray-600">No finalizadas</span><span className="font-bold text-gray-700">{num(resumen.no_finalizadas)}</span></div>
           </div>
@@ -202,7 +205,6 @@ function VistaGraficas({ resumen }) {
               <YAxis tick={{ fontSize: 11 }} allowDecimals={false}/>
               <Tooltip contentStyle={TOOLTIP_STYLE} formatter={(v, k) => [num(v), k]}/>
               <Legend wrapperStyle={{ fontSize: 10 }}/>
-              <Bar dataKey="finalizadas" name="Finalizadas" stackId="estado" fill="#00A651"/>
               <Bar dataKey="rebotadas" name="Rebotadas" stackId="estado" fill="#D85A30"/>
               <Bar dataKey="otras" name="Otras no finalizadas" stackId="estado" fill="#93A3B8" radius={[5, 5, 0, 0]}/>
             </BarChart>
@@ -263,7 +265,7 @@ function VistaGraficas({ resumen }) {
   </div>;
 }
 
-function VistaTabla({ filas, loading }) {
+function VistaTabla({ filas, loading, soloRecientes = true }) {
   const headers = ["ID venta", "ID muestra", "Periodo", "Estatus", "Seguimiento", "Canal", "Concesionaria", "Cliente", "Asesor", "Modelo", "Chasis", "Fecha envío", "Primer recordatorio", "Segundo recordatorio", "Razón rebote"];
   return <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
     <div className="overflow-x-auto"><table className="min-w-full text-xs leading-snug">
@@ -277,7 +279,8 @@ function VistaTabla({ filas, loading }) {
         <td className="whitespace-nowrap px-3 py-2 text-gray-600">{texto(i.periodo)}</td>
         <td className="whitespace-nowrap px-3 py-2"><span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${statusClase(i.estatus)}`}>{texto(i.estatus)}</span></td>
         <td className="whitespace-nowrap px-3 py-2">{i.requiere_seguimiento ?
-          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">Pendiente +15 días</span> :
+          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">Pendiente +15 días</span> : soloRecientes ?
+          <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">Pendiente 0–15 días</span> :
           <span className="text-gray-400">—</span>}</td>
         <td className="whitespace-nowrap px-3 py-2 text-gray-600">{texto(i.canal_envio)}</td>
         <td className="whitespace-nowrap px-3 py-2 text-gray-600" title={i.concesionaria || ""}>{texto(i.codigo_concesionaria)}</td>
@@ -304,6 +307,7 @@ function VistaTabla({ filas, loading }) {
 export default function JDPowerInvitaciones() {
   const [vista, setVista] = useState("graficas");
   const [filtros, setFiltros] = useState(FILTROS_INICIALES);
+  const [verMesCompleto, setVerMesCompleto] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   const [busquedaAplicada, setBusquedaAplicada] = useState("");
   const [pagina, setPagina] = useState(1);
@@ -329,7 +333,7 @@ export default function JDPowerInvitaciones() {
 
   useEffect(() => {
     const controller = new AbortController();
-    const params = { ...filtros, search: busquedaAplicada, page: pagina, page_size: PAGINA_TAMANO, ordering: "-fecha_envio_encuesta" };
+    const params = { ...filtros, ...(verMesCompleto ? { vista_pendientes: "mes" } : {}), search: busquedaAplicada, page: pagina, page_size: PAGINA_TAMANO, ordering: "-fecha_envio_encuesta" };
     setCargando(true); setError("");
     Promise.all([
       obtenerInvitacionesJDPower(params, { signal: controller.signal }),
@@ -341,7 +345,7 @@ export default function JDPowerInvitaciones() {
     }).catch((e) => { if (!controller.signal.aborted) setError(e.message || String(e)); })
       .finally(() => { if (!controller.signal.aborted) setCargando(false); });
     return () => controller.abort();
-  }, [filtros, busquedaAplicada, pagina, recarga]);
+  }, [filtros, verMesCompleto, busquedaAplicada, pagina, recarga]);
 
   const disponiblesAnio = (opciones.anios || []).map(String);
   const disponiblesMes = useMemo(() => {
@@ -350,9 +354,17 @@ export default function JDPowerInvitaciones() {
   }, [opciones.anio_mes, filtros.anio]);
   const cambio = (campo, valor) => {
     setPagina(1);
-    setFiltros((prev) => campo === "anio" ? { ...prev, anio: valor, mes: "Todos" } : { ...prev, [campo]: valor });
+    setFiltros((prev) => campo === "anio" ? { ...prev, anio: valor, mes: MES_ACTUAL } : { ...prev, [campo]: valor });
   };
-  const limpiar = () => { setFiltros(FILTROS_INICIALES); setBusqueda(""); setPagina(1); };
+  const alternarVistaMes = () => {
+    setPagina(1);
+    setVerMesCompleto((prev) => !prev);
+    setFiltros((prev) => ({ ...prev,
+      anio: verMesCompleto ? "Todos" : ANIO_ACTUAL,
+      mes: verMesCompleto ? "Todos" : MES_ACTUAL,
+    }));
+  };
+  const limpiar = () => { setFiltros(FILTROS_INICIALES); setVerMesCompleto(false); setBusqueda(""); setPagina(1); };
   const recargar = () => setRecarga((v) => v + 1);
   const paginas = Math.max(1, Math.ceil(Number(resultado.count || 0) / PAGINA_TAMANO));
   const filas = resultado.results || [];
@@ -360,8 +372,14 @@ export default function JDPowerInvitaciones() {
   return <div className="space-y-5 p-1">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="text-xl font-black text-gray-800">JD Power — Invitaciones Ventas</h2>
-        <p className="text-xs text-gray-500">Todas las invitaciones. Las no finalizadas con más de 15 días se señalan para seguimiento.</p></div>
+        <p className="text-xs text-gray-500">{verMesCompleto
+          ? `Consulta de ${MESES[Number(filtros.mes) - 1] || "mes"} ${filtros.anio}: solo invitaciones no finalizadas enviadas en ese mes.`
+          : "Seguimiento automático: solo invitaciones no finalizadas enviadas en los últimos 15 días."}</p></div>
       <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={alternarVistaMes} aria-pressed={verMesCompleto}
+          className={`rounded-lg border px-4 py-2 text-sm font-semibold ${verMesCompleto ? "border-blue-300 bg-blue-50 text-blue-800" : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50"}`}>
+          {verMesCompleto ? "Volver a recientes (0–15 días)" : "Ver pendientes del mes"}
+        </button>
         <button onClick={recargar} className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">
           <RefreshCw size={15}/> Actualizar
         </button>
@@ -375,13 +393,13 @@ export default function JDPowerInvitaciones() {
     <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
       <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 bg-gray-50/70 px-4 py-3">
         <SlidersHorizontal size={15} className="text-gray-400"/>
-        {disponiblesAnio.map((a) => <button key={a} onClick={() => cambio("anio", filtros.anio === a ? "Todos" : a)}
+        {verMesCompleto && <>
+        <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Año de envío</span>
+        {disponiblesAnio.map((a) => <button key={a} onClick={() => cambio("anio", a)}
           className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${filtros.anio === a ? "border-transparent text-white" : "border-gray-300 bg-white text-gray-600 hover:border-blue-300"}`}
           style={filtros.anio === a ? { backgroundColor: NAVY } : {}}>{a}</button>)}
-        <button onClick={() => cambio("anio", "Todos")}
-          className={`rounded-full border px-4 py-1.5 text-sm font-semibold ${filtros.anio === "Todos" ? "border-transparent text-white" : "border-gray-300 bg-white text-gray-600"}`}
-          style={filtros.anio === "Todos" ? { backgroundColor: NAVY } : {}}>Todos</button>
         <span aria-hidden="true" className="mx-2 hidden h-7 w-px bg-gray-300 sm:block"/>
+        </>}
         <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Agencias</span>
         {BOTONES_AGENCIA.map(([codigo, nombre]) => (
           <button key={codigo} type="button" aria-pressed={filtros.codigo_concesionaria === codigo}
@@ -390,23 +408,19 @@ export default function JDPowerInvitaciones() {
             style={filtros.codigo_concesionaria === codigo ? { backgroundColor: NAVY } : {}}>{nombre}</button>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 px-4 py-3">
+      {verMesCompleto && <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 px-4 py-3">
+        <span className="mr-2 text-[10px] font-semibold uppercase tracking-wide text-gray-400">Mes de envío</span>
         {MESES_CORTOS.map((m, idx) => {
           const valor = String(idx + 1);
           const disponible = filtros.anio === "Todos" || disponiblesMes.includes(idx + 1);
-          return <button key={m} disabled={!disponible} onClick={() => cambio("mes", filtros.mes === valor ? "Todos" : valor)}
+          return <button key={m} disabled={!disponible} onClick={() => cambio("mes", valor)}
             className={`rounded-full border px-3 py-1.5 text-sm font-semibold ${filtros.mes === valor ? "border-transparent text-white" : disponible ? "border-gray-200 bg-white text-gray-600 hover:border-blue-300 hover:bg-blue-50" : "cursor-not-allowed border-gray-100 bg-gray-50 text-gray-300"}`}
             style={filtros.mes === valor ? { backgroundColor: NAVY } : {}}>{m}</button>;
         })}
-      </div>
+      </div>}
       <div className="flex flex-wrap items-end gap-4 px-4 py-3">
-        <SelectField label="Seguimiento" value={filtros.seguimiento} onChange={(v) => cambio("seguimiento", v)}>
-          <option value="Todos">Todos</option>
-          <option value="vencidas">Pendientes +15 días</option>
-          <option value="no_finalizadas">No finalizadas (todas)</option>
-        </SelectField>
         <SelectField label="Estatus" value={filtros.estatus} onChange={(v) => cambio("estatus", v)}>
-          <option value="Todos">Todos</option>{(opciones.estatuses || []).map((v) => <option key={v}>{v}</option>)}
+          <option value="Todos">Todos</option>{(opciones.estatuses || []).filter((v) => String(v).trim().toLowerCase() !== "finalizada").map((v) => <option key={v}>{v}</option>)}
         </SelectField>
         <SelectField label="Canal de envío" value={filtros.canal_envio} onChange={(v) => cambio("canal_envio", v)}>
           <option value="Todos">Todos</option>{(opciones.canales_envio || []).map((v) => <option key={v}>{v}</option>)}
@@ -426,18 +440,17 @@ export default function JDPowerInvitaciones() {
       </div>
     </div>
     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7">
-      <StatCard label="Invitaciones" value={resumen.total} sub="Todos los envíos" color={NAVY}/>
-      <StatCard label="Finalizadas" value={resumen.finalizadas} sub="Encuesta completada" color="#00A651"/>
+      <StatCard label={verMesCompleto ? "Pendientes del mes" : "Pendientes 0–15 días"} value={resumen.total} sub="Solo no finalizadas" color={NAVY}/>
       <StatCard label="No finalizadas" value={resumen.no_finalizadas} sub="Todos los demás estatus" color="#F0A500"/>
-      <StatCard label="Pendientes +15 días" value={resumen.pendientes_mas_15} sub="Requieren revisión" color="#D97706"/>
+      {verMesCompleto && <StatCard label="Pendientes +15 días" value={resumen.pendientes_mas_15} sub="Requieren revisión" color="#D97706"/>}
       <StatCard label="Rebotadas" value={resumen.rebotadas} sub="No entregadas" color="#D85A30"/>
       <StatCard label="WhatsApp" value={resumen.whatsapp} sub="Canal de envío" color={TEAL}/>
       <StatCard label="E-mail" value={resumen.email} sub="Canal de envío" color="#86B8C8"/>
     </div>
     {error && <div role="alert" className="rounded-xl border border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">Error al cargar Invitaciones: {error}</div>}
     {cargando && <p className="text-sm text-gray-500">Actualizando información…</p>}
-    {vista === "graficas" ? <VistaGraficas resumen={resumen}/> : <>
-      <VistaTabla filas={filas} loading={cargando}/>
+    {vista === "graficas" ? <VistaGraficas resumen={resumen} soloRecientes={!verMesCompleto}/> : <>
+      <VistaTabla filas={filas} loading={cargando} soloRecientes={!verMesCompleto}/>
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600">
         <span>{num(resultado.count)} resultados · página {pagina} de {paginas}</span>
         <div className="flex items-center gap-2">
