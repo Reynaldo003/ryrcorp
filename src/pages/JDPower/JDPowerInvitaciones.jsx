@@ -1,12 +1,12 @@
 // src/pages/JDPower/JDPowerInvitaciones.jsx
 // Panel propio de Invitaciones: conserva el estilo de JD Power Ventas/Servicio.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import {
-  BarChart2, ChevronDown, RefreshCw, Search,
+  BarChart2, ChevronDown, Download, RefreshCw, Search,
   SlidersHorizontal, TableProperties,
 } from "lucide-react";
 import {
@@ -14,6 +14,9 @@ import {
   obtenerOpcionesInvitacionesJDPower,
   obtenerResumenInvitacionesJDPower,
 } from "../../lib/apiJDPowerInvitaciones";
+import { http, buildQuery } from "../../lib/apiClient";
+
+const obtenerAsesoresJDPower = (params) => http(`/jdpower/api/invitaciones/asesores/${buildQuery(params)}`);
 
 const NAVY = "#0B1F5E";
 const NAVY_2 = "#123C69";
@@ -50,7 +53,7 @@ const MES_ACTUAL = String(Number(FECHA_MX.month));
 const PAGINA_TAMANO = 50;
 const FILTROS_INICIALES = {
   anio: "Todos", mes: "Todos", estatus: "Todos", canal_envio: "Todos",
-  codigo_concesionaria: "Todas", modelo: "Todos",
+  codigo_concesionaria: "Todas", asesor: "Todos", modelo: "Todos",
 };
 const OPCIONES_VACIAS = { anios: [], anio_mes: [], estatuses: [], canales_envio: [], concesionarias: [], modelos: [] };
 const RESUMEN_VACIO = { total: 0, finalizadas: 0, no_finalizadas: 0, pendientes_mas_15: 0, rebotadas: 0,
@@ -289,7 +292,6 @@ function VistaTabla({ filas, loading, soloRecientes = true }) {
         </td>
         <td className="w-[200px] min-w-[200px] px-3 py-2 text-gray-700">
           <span className="block font-semibold" title={i.asesor_nombre || i.asesor_candidato || ""}>{texto(i.asesor_nombre || i.asesor_candidato)}</span>
-          {i.id_asesor && <span className="block text-[10px] text-gray-400">ID JD Power: {i.id_asesor}</span>}
         </td>
         <td className="max-w-[170px] truncate px-3 py-2 text-gray-600">{texto(i.modelo)}</td>
         <td className="whitespace-nowrap px-3 py-2 text-gray-600">{texto(i.chasis)}</td>
@@ -304,6 +306,202 @@ function VistaTabla({ filas, loading, soloRecientes = true }) {
   </div>;
 }
 
+// INICIO JDPOWER EXPORTACIONES INTEGRADAS
+// Utilidades comunes para Invitaciones de Ventas y Servicio.
+// Dependencias existentes: exceljs, jspdf, html2canvas-pro
+// Exporta todos los registros filtrados, nunca solo la página visible.
+
+const FECHA_REPORTE_MX = new Intl.DateTimeFormat("es-MX", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "America/Mexico_City",
+});
+
+const mostrar = (dato) => dato == null || dato === "" ? "—" : String(dato);
+const fechaExportar = (v) => {
+  if (!v) return "—";
+  const s = String(v);
+  const m = s.match(/^(\d{4})-(\d\d)-(\d\d)/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}${s.length >= 16 ? ` ${s.slice(11, 16)}` : ""}` : s;
+};
+const codigos = { "1905": "Tuxtepec", "2923": "Córdoba", "2924": "Orizaba", "2927": "Poza Rica", "2929": "Tuxpan" };
+const agencia = (codigo) => codigos[String(codigo ?? "")] ? `${codigo} — ${codigos[String(codigo)]}` : mostrar(codigo);
+
+const columnasComunes = [
+  ["ID muestra", "id_muestra", 15],
+  ["Periodo", "periodo", 17],
+  ["Estatus", "estatus", 24],
+  ["Seguimiento", "seguimiento", 24],
+  ["Canal", "canal_envio", 18],
+  ["Concesionaria", "agencia", 22],
+  ["Cliente", "cliente", 38],
+  ["Asesor", "asesor", 36],
+  ["Modelo", "modelo", 22],
+  ["Chasis", "chasis", 23],
+  ["Fecha de envío", "fecha_envio_encuesta", 22],
+  ["Primer recordatorio", "primer_recordatorio", 22],
+  ["Segundo recordatorio", "segundo_recordatorio", 22],
+  ["Razón de rebote", "razon_rebote", 45],
+];
+
+const obtenerColumnas = (tipo) => tipo === "servicio"
+  ? [["ID servicio", "id_servicio", 18], ...columnasComunes.slice(0, 2), ["Fecha servicio", "fecha_servicio", 18], ["Tipo servicio", "tipo_servicio", 20], ...columnasComunes.slice(2)]
+  : [["ID venta", "id_ventas", 18], ...columnasComunes];
+
+const campo = (fila, clave, vistaMes) => {
+  if (clave === "agencia") return agencia(fila.codigo_concesionaria);
+  if (clave === "cliente") return mostrar(fila.cliente_nombre || fila.cliente_candidato);
+  if (clave === "asesor") return mostrar(fila.asesor_nombre || fila.asesor_candidato);
+  if (clave === "seguimiento") return fila.requiere_seguimiento
+    ? "Pendiente +15 días" : vistaMes ? "—" : "Pendiente 0–15 días";
+  if (clave.startsWith("fecha_") || clave.endsWith("recordatorio")) return fechaExportar(fila[clave]);
+  return mostrar(fila[clave]);
+};
+
+const descargarBlob = (blob, nombre) => {
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement("a");
+  enlace.href = url;
+  enlace.download = nombre;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const textoFiltros = (params, asesorEtiqueta = "Todos") => {
+  const elegibles = [
+    ["Modo", params.vista_pendientes === "mes" ? "Pendientes del mes" : "Pendientes recientes"],
+    ["Año", params.vista_pendientes === "mes" ? params.anio : "Actual"],
+    ["Mes", params.vista_pendientes === "mes" ? params.mes : "Ventana 0–15 días"],
+    ["Agencia", params.codigo_concesionaria && params.codigo_concesionaria !== "Todas" ? agencia(params.codigo_concesionaria) : "Todas"],
+    ["Asesor", asesorEtiqueta],
+    ["Estatus", params.estatus],
+    ["Canal", params.canal_envio],
+    ["Modelo", params.modelo],
+    ["Tipo de servicio", params.tipo_servicio],
+    ["Búsqueda", params.search],
+  ];
+  return elegibles.filter(([, v]) => v != null && v !== "" && v !== "Todos" && v !== "Todas")
+    .map(([k, v]) => `${k}: ${v}`);
+};
+
+const TODAS_MAX = 20000;
+async function obtenerTodasLasPaginas(obtenerPagina, params) {
+  const primer = await obtenerPagina({ ...params, page: 1, page_size: 200 });
+  if (!primer || !Array.isArray(primer.results)) throw new Error("La API no devolvió un listado paginado válido.");
+  const total = Number(primer.count || primer.results.length);
+  if (total > TODAS_MAX) throw new Error(`Hay ${total} registros filtrados. El límite de esta exportación es ${TODAS_MAX}.`);
+  const filas = [...primer.results];
+  const paginas = Math.ceil(total / 200);
+  for (let numero = 2; numero <= paginas; numero += 1) {
+    const listado = await obtenerPagina({ ...params, page: numero, page_size: 200 });
+    if (!listado || !Array.isArray(listado.results)) throw new Error(`Falló la lectura de la página ${numero}.`);
+    filas.push(...listado.results);
+  }
+  if (filas.length !== total) throw new Error(`La cantidad cambió durante la descarga (${filas.length} de ${total}). Actualiza y vuelve a intentar.`);
+  return filas;
+}
+
+async function exportarInvitacionesExcel({ tipo, params, asesorEtiqueta, obtenerPagina }) {
+  const filas = await obtenerTodasLasPaginas(obtenerPagina, params);
+  // Se carga al pulsar el botón, no al abrir el CRM.
+  const modulo = await import("exceljs/dist/exceljs.min.js");
+  const ExcelJS = modulo.default || modulo;
+  const libro = new ExcelJS.Workbook();
+  libro.creator = "CRM JD Power";
+  libro.created = new Date();
+  const hoja = libro.addWorksheet(tipo === "servicio" ? "Invitaciones Servicio" : "Invitaciones Ventas");
+  const cols = obtenerColumnas(tipo);
+  const ultimo = hoja.getColumn(cols.length).letter;
+  hoja.mergeCells(`A1:${ultimo}1`);
+  hoja.getCell("A1").value = `JD POWER — INVITACIONES ${tipo.toUpperCase()}`;
+  hoja.getCell("A1").font = { bold: true, size: 16, color: { argb: "FFFFFFFF" } };
+  hoja.getCell("A1").fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0B1F5E" } };
+  hoja.getRow(1).height = 33;
+  hoja.mergeCells(`A2:${ultimo}2`);
+  hoja.getCell("A2").value = `Generado: ${FECHA_REPORTE_MX.format(new Date())} · Registros: ${filas.length}`;
+  hoja.mergeCells(`A3:${ultimo}3`);
+  hoja.getCell("A3").value = textoFiltros(params, asesorEtiqueta).join(" · ");
+  hoja.getCell("A3").alignment = { wrapText: true, vertical: "middle" };
+  hoja.getRow(3).height = 32;
+  hoja.getRow(5).values = cols.map(([label]) => label);
+  hoja.getRow(5).height = 24;
+  hoja.getRow(5).eachCell((c) => {
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF123C69" } };
+    c.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    c.alignment = { vertical: "middle" };
+  });
+  cols.forEach(([, , width], i) => { hoja.getColumn(i + 1).width = width; });
+  const vistaMes = params.vista_pendientes === "mes";
+  filas.forEach((fila) => {
+    const valores = cols.map(([, clave]) => campo(fila, clave, vistaMes));
+    const row = hoja.addRow(valores);
+    if (row.number % 2 === 0) {
+      row.eachCell((celda) => { celda.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF2F6FA" } }; });
+    }
+  });
+  hoja.autoFilter = { from: `A5`, to: `${ultimo}${Math.max(5, filas.length + 5)}` };
+  hoja.views = [{ state: "frozen", ySplit: 5 }];
+  const bytes = await libro.xlsx.writeBuffer();
+  descargarBlob(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }),
+    `JD_Power_${tipo}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  return filas.length;
+}
+
+async function exportarGraficasPDF({ tipo, params, asesorEtiqueta, total, contenedor }) {
+  if (!contenedor) throw new Error("No se encontró el contenedor de gráficas.");
+  const [{ jsPDF }, htmlModulo] = await Promise.all([import("jspdf"), import("html2canvas-pro")]);
+  const html2canvas = htmlModulo.default || htmlModulo.html2canvas;
+  const canvas = await html2canvas(contenedor, {
+    backgroundColor: "#ffffff", useCORS: true,
+    scale: Math.min(2, Math.max(1.5, window.devicePixelRatio || 1.5)),
+    logging: false, scrollX: 0, scrollY: 0,
+  });
+  if (!canvas.width || !canvas.height) throw new Error("La captura de gráficas está vacía.");
+  const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4", compress: true });
+  pdf.setProperties({ title: `JD Power · Reporte de Invitaciones ${tipo}` });
+  const ancho = pdf.internal.pageSize.getWidth();
+  const alto = pdf.internal.pageSize.getHeight();
+  const margen = 12;
+  const datos = textoFiltros(params, asesorEtiqueta);
+  const filtros = pdf.splitTextToSize(datos.join("   |   ") || "Sin filtros adicionales", ancho - margen * 2);
+  const cabecera = 23 + filtros.length * 4.3;
+  const alturaGraf = alto - cabecera - 13;
+  const anchoGraf = ancho - margen * 2;
+  const pixelesPorMm = canvas.width / anchoGraf;
+  const maxAltoPx = Math.max(1, Math.floor(alturaGraf * pixelesPorMm));
+  let pagina = 0;
+  for (let origen = 0; origen < canvas.height; origen += maxAltoPx) {
+    if (pagina > 0) pdf.addPage();
+    pagina++;
+    pdf.setFillColor(11, 31, 94);
+    pdf.rect(0, 0, ancho, 14, "F");
+    pdf.setTextColor(255, 255, 255);
+    pdf.setFontSize(12);
+    pdf.setFont("helvetica", "bold");
+    pdf.text(`JD POWER — INVITACIONES ${tipo.toUpperCase()}`, margen, 9.5);
+    pdf.setTextColor(45, 54, 68);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.text(`Generado: ${FECHA_REPORTE_MX.format(new Date())}   |   Registros: ${total}`, margen, 19.5);
+    pdf.text(filtros, margen, 25);
+    const altoPx = Math.min(maxAltoPx, canvas.height - origen);
+    const parte = document.createElement("canvas");
+    parte.width = canvas.width;
+    parte.height = altoPx;
+    const ctx = parte.getContext("2d");
+    if (!ctx) throw new Error("No se pudo preparar la página del reporte.");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, parte.width, parte.height);
+    ctx.drawImage(canvas, 0, origen, canvas.width, altoPx, 0, 0, canvas.width, altoPx);
+    pdf.addImage(parte.toDataURL("image/png"), "PNG", margen, cabecera, anchoGraf, altoPx / pixelesPorMm);
+    pdf.setTextColor(100, 110, 125);
+    pdf.text(`Página ${pagina}`, ancho - margen, alto - 6, { align: "right" });
+  }
+  pdf.save(`JD_Power_${tipo}_graficas_${new Date().toISOString().slice(0, 10)}.pdf`);
+  return pagina;
+}
+// FIN JDPOWER EXPORTACIONES INTEGRADAS
+
 export default function JDPowerInvitaciones() {
   const [vista, setVista] = useState("graficas");
   const [filtros, setFiltros] = useState(FILTROS_INICIALES);
@@ -317,6 +515,10 @@ export default function JDPowerInvitaciones() {
   const [resultado, setResultado] = useState({ count: 0, results: [] });
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState("");
+  const [opcionesAsesores, setOpcionesAsesores] = useState([]);
+  const [exportando, setExportando] = useState("");
+  const graficasRef = useRef(null);
+
 
   useEffect(() => {
     const timer = setTimeout(() => { setBusquedaAplicada(busqueda.trim()); setPagina(1); }, 350);
@@ -330,6 +532,23 @@ export default function JDPowerInvitaciones() {
       .catch((e) => { if (!controller.signal.aborted) setError(e.message || String(e)); });
     return () => controller.abort();
   }, [recarga]);
+
+
+  // Opciones calculadas en backend ANTES de paginar y con los filtros vigentes,
+  // omitiendo solo el propio asesor para mantener todas sus alternativas.
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = { ...filtros, ...(verMesCompleto ? { vista_pendientes: "mes" } : {}), search: busquedaAplicada };
+    delete params.asesor;
+    obtenerAsesoresJDPower(params)
+      .then((respuesta) => {
+        if (!controller.signal.aborted) setOpcionesAsesores(respuesta?.asesores || []);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message || String(e));
+      });
+    return () => controller.abort();
+  }, [filtros, verMesCompleto, busquedaAplicada, recarga]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -354,7 +573,9 @@ export default function JDPowerInvitaciones() {
   }, [opciones.anio_mes, filtros.anio]);
   const cambio = (campo, valor) => {
     setPagina(1);
-    setFiltros((prev) => campo === "anio" ? { ...prev, anio: valor, mes: MES_ACTUAL } : { ...prev, [campo]: valor });
+    setFiltros((prev) => campo === "anio" ? { ...prev, anio: valor, mes: MES_ACTUAL }
+      : campo === "codigo_concesionaria" ? { ...prev, codigo_concesionaria: valor, asesor: "Todos" }
+      : { ...prev, [campo]: valor });
   };
   const alternarVistaMes = () => {
     setPagina(1);
@@ -368,6 +589,30 @@ export default function JDPowerInvitaciones() {
   const recargar = () => setRecarga((v) => v + 1);
   const paginas = Math.max(1, Math.ceil(Number(resultado.count || 0) / PAGINA_TAMANO));
   const filas = resultado.results || [];
+  const paramsExportacion = { ...filtros,
+    ...(verMesCompleto ? { vista_pendientes: "mes" } : {}),
+    search: busquedaAplicada, ordering: "-fecha_envio_encuesta",
+  };
+  const opcionSeleccionada = opcionesAsesores.find((x) => x.value === filtros.asesor);
+  const etiquetaAsesor = filtros.asesor === "Todos" ? "Todos"
+    : opcionSeleccionada ? `${opcionSeleccionada.nombre} (${etiquetaAgencia(opcionSeleccionada.agencia)})`
+    : filtros.asesor === "__sin_asesor__" ? "Sin asesor" : filtros.asesor;
+  const descargarExcel = async () => {
+    setExportando("excel"); setError("");
+    try {
+      await exportarInvitacionesExcel({ tipo: "ventas", params: paramsExportacion,
+        asesorEtiqueta: etiquetaAsesor, obtenerPagina: obtenerInvitacionesJDPower });
+    } catch (err) { setError(`No se pudo descargar Excel: ${err.message || err}`); }
+    finally { setExportando(""); }
+  };
+  const descargarPDF = async () => {
+    setExportando("pdf"); setError("");
+    try {
+      await exportarGraficasPDF({ tipo: "ventas", params: paramsExportacion,
+        asesorEtiqueta: etiquetaAsesor, total: resultado.count, contenedor: graficasRef.current });
+    } catch (err) { setError(`No se pudo descargar PDF: ${err.message || err}`); }
+    finally { setExportando(""); }
+  };
 
   return <div className="space-y-5 p-1">
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -383,6 +628,15 @@ export default function JDPowerInvitaciones() {
         <button onClick={recargar} className="flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm font-semibold text-gray-600 hover:bg-gray-50">
           <RefreshCw size={15}/> Actualizar
         </button>
+        {vista === "tabla" ? <button type="button" onClick={descargarExcel}
+          disabled={Boolean(exportando) || cargando}
+          className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
+          <Download size={15}/> {exportando === "excel" ? "Preparando Excel…" : "Descargar Excel"}
+        </button> : <button type="button" onClick={descargarPDF}
+          disabled={Boolean(exportando) || cargando}
+          className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50">
+          <Download size={15}/> {exportando === "pdf" ? "Preparando PDF…" : "Descargar PDF"}
+        </button>}
         {["tabla", "graficas"].map((v) => <button key={v} onClick={() => setVista(v)}
           className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold ${vista === v ? "border-transparent text-white" : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"}`}
           style={vista === v ? { backgroundColor: NAVY } : {}}>
@@ -419,6 +673,12 @@ export default function JDPowerInvitaciones() {
         })}
       </div>}
       <div className="flex flex-wrap items-end gap-4 px-4 py-3">
+        <SelectField label="Asesor" value={filtros.asesor} onChange={(v) => cambio("asesor", v)}>
+          <option value="Todos">Todos los asesores</option>
+          {opcionesAsesores.map((i) => <option key={i.value} value={i.value}>
+            {i.nombre}
+          </option>)}
+        </SelectField>
         <SelectField label="Estatus" value={filtros.estatus} onChange={(v) => cambio("estatus", v)}>
           <option value="Todos">Todos</option>{(opciones.estatuses || []).filter((v) => String(v).trim().toLowerCase() !== "finalizada").map((v) => <option key={v}>{v}</option>)}
         </SelectField>
@@ -449,7 +709,7 @@ export default function JDPowerInvitaciones() {
     </div>
     {error && <div role="alert" className="rounded-xl border border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">Error al cargar Invitaciones: {error}</div>}
     {cargando && <p className="text-sm text-gray-500">Actualizando información…</p>}
-    {vista === "graficas" ? <VistaGraficas resumen={resumen} soloRecientes={!verMesCompleto}/> : <>
+    {vista === "graficas" ? <div ref={graficasRef}><VistaGraficas resumen={resumen} soloRecientes={!verMesCompleto}/></div> : <>
       <VistaTabla filas={filas} loading={cargando} soloRecientes={!verMesCompleto}/>
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600">
         <span>{num(resultado.count)} resultados · página {pagina} de {paginas}</span>
