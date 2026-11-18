@@ -133,6 +133,7 @@ import ProductosEstoque from "./pages/GestionNegocio/ProductosEstoque";
 import Piezas from "./pages/GestionNegocio/Piezas";
 
 import ProspectosDigitales from "./pages/GestionNegocio/ProspectosDigitales";
+import ReporteAsesores from "./pages/GestionNegocio/ReporteAsesores";
 import Citas from "./pages/GestionNegocio/Citas";
 import IngresosPiso from "./pages/GestionNegocio/IngresosPiso";
 import PruebasManejo from "./pages/GestionNegocio/PruebasManejo";
@@ -637,6 +638,14 @@ export const router = createBrowserRouter(
                                     element: (
                                         <RequirePermission anyOf={["USUARIOS_ADMIN", "CRM_COORDINADOR_DIGITAL", "ALL"]}>
                                             <SolicitudesCredito />
+                                        </RequirePermission>
+                                    ),
+                                },
+                                {
+                                    path: "reporte_asesores",
+                                    element: (
+                                        <RequirePermission anyOf={["USUARIOS_ADMIN", "CRM_COORDINADOR_DIGITAL", "ALL"]}>
+                                            <ReporteAsesores />
                                         </RequirePermission>
                                     ),
                                 },

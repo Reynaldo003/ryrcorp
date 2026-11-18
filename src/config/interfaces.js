@@ -396,6 +396,11 @@ export const SUBMODULOS_POR_INTERFAZ = {
       label: "Solicitudes de Crédito",
       to: "/gestion_negocio/solicitudes_credito",
     },
+    {
+      key: "reporte_asesores",
+      label: "Reporte por asesores",
+      to: "/gestion_negocio/reporte_asesores",
+    },
   ],
   partes: [
     {
@@ -600,4 +605,17 @@ export function submoduloVisible(
   if (!Array.isArray(user?.interfaces)) return fallback;
 
   return submoduloActivo(user, interfazKey, submoduloKey);
+}
+
+
+// Reporte comercial: la asignación manual por sí sola no eleva el rol.
+export function puedeVerReporteAsesores(user) {
+  const rol = String(user?.rol?.nombre || user?.rol?.name || user?.rol || "")
+    .trim().toLowerCase().replace(/_/g, " ").replace(/\s+/g, " ");
+  if (!["administrador", "admin", "coordinador digital"].includes(rol)) return false;
+  if (Array.isArray(user?.interfaces)) {
+    return user.interfaces.includes("gestion_negocio") ||
+      user.interfaces.includes("gestion_negocio:reporte_asesores");
+  }
+  return true;
 }

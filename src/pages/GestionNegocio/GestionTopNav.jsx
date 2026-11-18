@@ -1,9 +1,9 @@
-// src/pages/GestionNegocio/GestionNegocioTopNav.jsx
-import { CarFront, Users, ArchiveX, LayoutList, ShoppingCart, BadgeDollarSign, CircleDollarSign } from "lucide-react";
+// src/pages/GestionNegocio/GestionTopNav.jsx
+import { CarFront, Users, ArchiveX, LayoutList, ShoppingCart, BadgeDollarSign, CircleDollarSign, BarChart3 } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import vwDark from "../../assets/vw_dark.png";
 import { useAuth } from "../../auth/AuthContext";
-import { interfazActivada, submoduloVisible } from "../../config/interfaces";
+import { interfazActivada, submoduloVisible, puedeVerReporteAsesores } from "../../config/interfaces";
 
 const BRAND_BLUE = "#131E5C";
 
@@ -58,6 +58,12 @@ export default function GestionTopNav() {
             to: "/gestion_negocio/solicitudes_credito",
             icon: Users,
             show: submoduloVisible(user, "gestion_negocio", "solicitudes_credito", gestionActivo || !esAsesorDigital),
+        },
+        {
+            label: "Reporte por asesores",
+            to: "/gestion_negocio/reporte_asesores",
+            icon: BarChart3,
+            show: puedeVerReporteAsesores(user),
         },
     ].filter((tab) => tab.show);
     return (
