@@ -1,6 +1,5 @@
 // src/pages/JDPower/JDPowerInvitaciones.jsx
-// Panel propio de Invitaciones: conserva el estilo de JD Power Ventas/Servicio.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -16,12 +15,12 @@ import {
 } from "../../lib/apiJDPowerInvitaciones";
 import { http, buildQuery } from "../../lib/apiClient";
 
-const obtenerAsesoresJDPower = (params) => http(`/jdpower/api/invitaciones/asesores/${buildQuery(params)}`);
+const obtenerAsesoresJDPower = (params, options) => http(`/jdpower/api/invitaciones/asesores/${buildQuery(params)}`, options);
 
 const NAVY = "#0B1F5E";
 const NAVY_2 = "#123C69";
 const TEAL = "#0E718A";
-// Nombres de las agencias habilitadas: la API sigue recibiendo solo el codigo.
+// Etiquetas de las agencias habilitadas.
 const NOMBRES_AGENCIA = Object.freeze({
   "1905": "Tuxtepec",
   "2923": "Córdoba",
@@ -268,6 +267,8 @@ function VistaGraficas({ resumen, soloRecientes = true }) {
   </div>;
 }
 
+const VistaGraficasMemorizada = memo(VistaGraficas);
+
 function VistaTabla({ filas, loading, soloRecientes = true }) {
   const headers = ["ID venta", "ID muestra", "Periodo", "Estatus", "Seguimiento", "Canal", "Concesionaria", "Cliente", "Asesor", "Modelo", "Chasis", "Fecha envío", "Primer recordatorio", "Segundo recordatorio", "Razón rebote"];
   return <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
@@ -306,10 +307,9 @@ function VistaTabla({ filas, loading, soloRecientes = true }) {
   </div>;
 }
 
-// INICIO JDPOWER EXPORTACIONES INTEGRADAS
-// Utilidades comunes para Invitaciones de Ventas y Servicio.
-// Dependencias existentes: exceljs, jspdf, html2canvas-pro
-// Exporta todos los registros filtrados, nunca solo la página visible.
+const VistaTablaMemorizada = memo(VistaTabla);
+
+// Exportaciones Excel y PDF de los registros filtrados.
 
 const FECHA_REPORTE_MX = new Intl.DateTimeFormat("es-MX", {
   dateStyle: "medium", timeStyle: "short", timeZone: "America/Mexico_City",
@@ -500,7 +500,6 @@ async function exportarGraficasPDF({ tipo, params, asesorEtiqueta, total, conten
   pdf.save(`JD_Power_${tipo}_graficas_${new Date().toISOString().slice(0, 10)}.pdf`);
   return pagina;
 }
-// FIN JDPOWER EXPORTACIONES INTEGRADAS
 
 export default function JDPowerInvitaciones() {
   const [vista, setVista] = useState("graficas");
@@ -517,6 +516,7 @@ export default function JDPowerInvitaciones() {
   const [error, setError] = useState("");
   const [opcionesAsesores, setOpcionesAsesores] = useState([]);
   const [exportando, setExportando] = useState("");
+  const [resumenCargando, setResumenCargando] = useState(true);
   const graficasRef = useRef(null);
 
 
@@ -540,7 +540,7 @@ export default function JDPowerInvitaciones() {
     const controller = new AbortController();
     const params = { ...filtros, ...(verMesCompleto ? { vista_pendientes: "mes" } : {}), search: busquedaAplicada };
     delete params.asesor;
-    obtenerAsesoresJDPower(params)
+    obtenerAsesoresJDPower(params, { signal: controller.signal })
       .then((respuesta) => {
         if (!controller.signal.aborted) setOpcionesAsesores(respuesta?.asesores || []);
       })
@@ -548,23 +548,37 @@ export default function JDPowerInvitaciones() {
         if (!controller.signal.aborted) setError(e.message || String(e));
       });
     return () => controller.abort();
-  }, [filtros, verMesCompleto, busquedaAplicada, recarga]);
+  }, [filtros.anio, filtros.mes, filtros.estatus, filtros.canal_envio,
+      filtros.codigo_concesionaria, filtros.modelo, verMesCompleto, busquedaAplicada, recarga]);
 
+  // Tabla: una página nueva no necesita recalcular estadísticas globales.
   useEffect(() => {
     const controller = new AbortController();
     const params = { ...filtros, ...(verMesCompleto ? { vista_pendientes: "mes" } : {}), search: busquedaAplicada, page: pagina, page_size: PAGINA_TAMANO, ordering: "-fecha_envio_encuesta" };
     setCargando(true); setError("");
-    Promise.all([
-      obtenerInvitacionesJDPower(params, { signal: controller.signal }),
-      obtenerResumenInvitacionesJDPower(params, { signal: controller.signal }),
-    ]).then(([listado, resumenNuevo]) => {
-      if (controller.signal.aborted) return;
-      setResultado(listado && Array.isArray(listado.results) ? listado : { count: 0, results: [] });
-      setResumen({ ...RESUMEN_VACIO, ...resumenNuevo });
-    }).catch((e) => { if (!controller.signal.aborted) setError(e.message || String(e)); })
+    obtenerInvitacionesJDPower(params, { signal: controller.signal })
+      .then((listado) => {
+        if (controller.signal.aborted) return;
+        setResultado(listado && Array.isArray(listado.results) ? listado : { count: 0, results: [] });
+      })
+      .catch((e) => { if (!controller.signal.aborted) setError(e.message || String(e)); })
       .finally(() => { if (!controller.signal.aborted) setCargando(false); });
     return () => controller.abort();
   }, [filtros, verMesCompleto, busquedaAplicada, pagina, recarga]);
+
+  // KPIs y gráficas: dependen de filtros, nunca del número de página.
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = { ...filtros, ...(verMesCompleto ? { vista_pendientes: "mes" } : {}), search: busquedaAplicada };
+    setResumenCargando(true);
+    obtenerResumenInvitacionesJDPower(params, { signal: controller.signal })
+      .then((nuevo) => {
+        if (!controller.signal.aborted) setResumen({ ...RESUMEN_VACIO, ...nuevo });
+      })
+      .catch((e) => { if (!controller.signal.aborted) setError(e.message || String(e)); })
+      .finally(() => { if (!controller.signal.aborted) setResumenCargando(false); });
+    return () => controller.abort();
+  }, [filtros, verMesCompleto, busquedaAplicada, recarga]);
 
   const disponiblesAnio = (opciones.anios || []).map(String);
   const disponiblesMes = useMemo(() => {
@@ -633,7 +647,7 @@ export default function JDPowerInvitaciones() {
           className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50">
           <Download size={15}/> {exportando === "excel" ? "Preparando Excel…" : "Descargar Excel"}
         </button> : <button type="button" onClick={descargarPDF}
-          disabled={Boolean(exportando) || cargando}
+          disabled={Boolean(exportando) || cargando || resumenCargando}
           className="flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50">
           <Download size={15}/> {exportando === "pdf" ? "Preparando PDF…" : "Descargar PDF"}
         </button>}
@@ -709,8 +723,8 @@ export default function JDPowerInvitaciones() {
     </div>
     {error && <div role="alert" className="rounded-xl border border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">Error al cargar Invitaciones: {error}</div>}
     {cargando && <p className="text-sm text-gray-500">Actualizando información…</p>}
-    {vista === "graficas" ? <div ref={graficasRef}><VistaGraficas resumen={resumen} soloRecientes={!verMesCompleto}/></div> : <>
-      <VistaTabla filas={filas} loading={cargando} soloRecientes={!verMesCompleto}/>
+    {vista === "graficas" ? <div ref={graficasRef}><VistaGraficasMemorizada resumen={resumen} soloRecientes={!verMesCompleto}/></div> : <>
+      <VistaTablaMemorizada filas={filas} loading={cargando} soloRecientes={!verMesCompleto}/>
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600">
         <span>{num(resultado.count)} resultados · página {pagina} de {paginas}</span>
         <div className="flex items-center gap-2">

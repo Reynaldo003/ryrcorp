@@ -1,6 +1,5 @@
 // src/pages/JDPower/JDPowerInvitaciones.jsx
-// Panel propio de Invitaciones: conserva el estilo de JD Power Ventas/Servicio.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bar, BarChart, CartesianGrid, Cell, ComposedChart, Legend, Line, LineChart, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -11,18 +10,18 @@ import {
 } from "lucide-react";
 import { http, buildQuery } from "../../lib/apiClient";
 
-// Misma API del CRM; endpoint independiente de Servicio.
+// Endpoint de Invitaciones de Servicio.
 const RUTA_API = "/jdpower/api/invitaciones-servicio/";
-const obtenerInvitacionesJDPower = (params) => http(`${RUTA_API}${buildQuery(params)}`);
-const obtenerOpcionesInvitacionesJDPower = () => http(`${RUTA_API}opciones/`);
-const obtenerResumenInvitacionesJDPower = (params) => http(`${RUTA_API}resumen/${buildQuery(params)}`);
+const obtenerInvitacionesJDPower = (params, options) => http(`${RUTA_API}${buildQuery(params)}`, options);
+const obtenerOpcionesInvitacionesJDPower = (options) => http(`${RUTA_API}opciones/`, options);
+const obtenerResumenInvitacionesJDPower = (params, options) => http(`${RUTA_API}resumen/${buildQuery(params)}`, options);
 
-const obtenerAsesoresJDPower = (params) => http(`${RUTA_API}asesores/${buildQuery(params)}`);
+const obtenerAsesoresJDPower = (params, options) => http(`${RUTA_API}asesores/${buildQuery(params)}`, options);
 
 const NAVY = "#0B1F5E";
 const NAVY_2 = "#123C69";
 const TEAL = "#0E718A";
-// Nombres de las agencias habilitadas: la API sigue recibiendo solo el codigo.
+// Etiquetas de las agencias habilitadas.
 const NOMBRES_AGENCIA = Object.freeze({
   "1905": "Tuxtepec",
   "2923": "Córdoba",
@@ -264,6 +263,8 @@ function VistaGraficas({ resumen, soloRecientes = true }) {
   </div>;
 }
 
+const VistaGraficasMemorizada = memo(VistaGraficas);
+
 function VistaTabla({ filas, loading, soloRecientes = true }) {
   const headers = ["ID servicio", "ID muestra", "Periodo", "Fecha servicio", "Tipo servicio", "Estatus", "Seguimiento", "Canal", "Concesionaria", "Cliente", "Asesor", "Modelo", "Chasis", "Fecha envío", "Primer recordatorio", "Segundo recordatorio", "Razón rebote"];
   return <div className="overflow-hidden rounded-xl border border-gray-200 bg-white">
@@ -304,10 +305,9 @@ function VistaTabla({ filas, loading, soloRecientes = true }) {
   </div>;
 }
 
-// INICIO JDPOWER EXPORTACIONES INTEGRADAS
-// Utilidades comunes para Invitaciones de Ventas y Servicio.
-// Dependencias existentes: exceljs, jspdf, html2canvas-pro
-// Exporta todos los registros filtrados, nunca solo la página visible.
+const VistaTablaMemorizada = memo(VistaTabla);
+
+// Exportaciones Excel y PDF de los registros filtrados.
 
 const FECHA_REPORTE_MX = new Intl.DateTimeFormat("es-MX", {
   dateStyle: "medium", timeStyle: "short", timeZone: "America/Mexico_City",
@@ -498,7 +498,6 @@ async function exportarGraficasPDF({ tipo, params, asesorEtiqueta, total, conten
   pdf.save(`JD_Power_${tipo}_graficas_${new Date().toISOString().slice(0, 10)}.pdf`);
   return pagina;
 }
-// FIN JDPOWER EXPORTACIONES INTEGRADAS
 
 export default function JDPowerInvitacionesServicio() {
   const [vista, setVista] = useState("graficas");
@@ -539,7 +538,7 @@ export default function JDPowerInvitacionesServicio() {
     const controller = new AbortController();
     const params = { ...filtros, ...(verMesCompleto ? { vista_pendientes: "mes" } : {}), search: busquedaAplicada };
     delete params.asesor;
-    obtenerAsesoresJDPower(params)
+    obtenerAsesoresJDPower(params, { signal: controller.signal })
       .then((respuesta) => {
         if (!controller.signal.aborted) setOpcionesAsesores(respuesta?.asesores || []);
       })
@@ -547,7 +546,8 @@ export default function JDPowerInvitacionesServicio() {
         if (!controller.signal.aborted) setError(e.message || String(e));
       });
     return () => controller.abort();
-  }, [filtros, verMesCompleto, busquedaAplicada, recarga]);
+  }, [filtros.anio, filtros.mes, filtros.estatus, filtros.canal_envio,
+      filtros.codigo_concesionaria, filtros.modelo, filtros.tipo_servicio, verMesCompleto, busquedaAplicada, recarga]);
 
   // Solo el listado depende de la pagina actual.
   useEffect(() => {
@@ -724,8 +724,8 @@ export default function JDPowerInvitacionesServicio() {
     </div>
     {error && <div role="alert" className="rounded-xl border border-red-100 bg-red-50 px-5 py-3 text-sm text-red-700">Error al cargar Invitaciones: {error}</div>}
     {cargando && <p className="text-sm text-gray-500">Actualizando información…</p>}
-    {vista === "graficas" ? <div ref={graficasRef}><VistaGraficas resumen={resumen} soloRecientes={!verMesCompleto}/></div> : <>
-      <VistaTabla filas={filas} loading={cargando} soloRecientes={!verMesCompleto}/>
+    {vista === "graficas" ? <div ref={graficasRef}><VistaGraficasMemorizada resumen={resumen} soloRecientes={!verMesCompleto}/></div> : <>
+      <VistaTablaMemorizada filas={filas} loading={cargando} soloRecientes={!verMesCompleto}/>
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm text-gray-600">
         <span>{num(resultado.count)} resultados · página {pagina} de {paginas}</span>
         <div className="flex items-center gap-2">
