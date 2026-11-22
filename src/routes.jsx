@@ -146,6 +146,7 @@ import RefaccionesObsolescencia from "./pages/RefaccionesObsolescencia/Refaccion
 import Presupuestos from "./pages/Presupuestos/Presupuestos";
 import Gota from "./pages/Servicio/Gota";
 import OrdenesFacturadas from "./pages/Servicio/OrdenesFacturadas";
+import Comisiones from "./pages/Comisiones/Comisiones";
 
 const basename = import.meta.env.BASE_URL.replace(/\/$/, "") || "/";
 
@@ -729,6 +730,14 @@ export const router = createBrowserRouter(
                             ]
                         },
 
+                        {
+                            path: "comisiones",
+                            element: (
+                                <RequirePermission anyOf={["USUARIOS_ADMIN", "CRM_VENTAS", "CRM_FINANCIEROS"]}>
+                                    <Comisiones />
+                                </RequirePermission>
+                            ),
+                        },
                         {
                             path: "comercial",
                             element: (

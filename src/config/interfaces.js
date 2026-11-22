@@ -29,6 +29,7 @@ import {
   ScrollText,
   BarChart3,
   Cloud,
+  BadgeDollarSign,
 } from "lucide-react";
 
 // Orden de las secciones tal como aparecen en el menú.
@@ -203,6 +204,14 @@ export const INTERFACES = [
       "CRM_VENTAS",
       "CRM_CALIDAD",
     ],
+  },
+  {
+    key: "comisiones",
+    section: "Financiero",
+    to: "/comisiones",
+    label: "Gestión de Comisiones",
+    icon: BadgeDollarSign,
+    permisos: ["USUARIOS_ADMIN", "CRM_VENTAS", "CRM_FINANCIEROS"],
   },
   {
     key: "financieros",
