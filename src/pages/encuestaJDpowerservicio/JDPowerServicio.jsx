@@ -40,14 +40,14 @@ import {
 import ResumenIAModal from "../JDPower/ResumenIAModal";
 
 // ── Paleta 
-const NAVY   = "#0B1F5E";
+const NAVY = "#0B1F5E";
 const NAVY_2 = "#123C69";
-const TEAL   = "#0E718A";
+const TEAL = "#0E718A";
 const TEAL_LIGHT = "#86B8C8";
-const SKY    = "#D8EEF5";
-const GREEN  = "#00A651";
+const SKY = "#D8EEF5";
+const GREEN = "#00A651";
 const ORANGE = "#F0A500";
-const RED    = "#D85A30";
+const RED = "#D85A30";
 
 const CHART_COLORS = [
     "#0B1F5E", "#0E718A", "#86B8C8", "#00A651",
@@ -55,13 +55,13 @@ const CHART_COLORS = [
 ];
 
 const MESES = [
-    "Enero","Febrero","Marzo","Abril","Mayo","Junio",
-    "Julio","Agosto","Septiembre","Octubre","Noviembre","Diciembre",
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ];
 
 const MESES_CORTOS = [
-    "enero","febrero","marzo","abril","mayo","junio",
-    "julio","agosto","septiembre","octubre","noviembre","diciembre",
+    "enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
 ];
 
 const ANIO_ACTUAL = String(new Date().getFullYear());
@@ -139,60 +139,60 @@ function mapearEncuestaServicio(item) {
     const fecha = parseFechaLocal(item.periodo || item.fecha_servicio);
     return {
         ...item,
-        id_encuesta:              numeroSeguro(item.id_encuesta),
-        id_servicio:              item.id_servicio || "",
-        id_muestra:               numeroSeguro(item.id_muestra),
-        tipo:                     item.tipo || "Sin tipo",
-        tipo_servicio:            item.tipo_servicio || "",
-        canal_envio:              item.canal_envio || "Sin canal",
-        estatus:                  item.estatus || "Sin estatus",
-        chasis:                   item.chasis || "",
-        modelo:                   item.modelo || "Sin modelo",
-        anio_vehiculo:            numeroSeguro(item.anio_vehiculo),
-        region:                   item.region || "Sin región",
-        zona:                     item.zona || "Sin zona",
-        estado:                   item.estado || "Sin estado",
-        codigo_concesionaria:     item.codigo_concesionaria || "",
-        concesionaria:            item.concesionaria || "Sin concesionaria",
-        id_asesor:                item.id_asesor || "Sin asesor",
-        asesor_nombre:            item.asesor_nombre || "",
+        id_encuesta: numeroSeguro(item.id_encuesta),
+        id_servicio: item.id_servicio || "",
+        id_muestra: numeroSeguro(item.id_muestra),
+        tipo: item.tipo || "Sin tipo",
+        tipo_servicio: item.tipo_servicio || "",
+        canal_envio: item.canal_envio || "Sin canal",
+        estatus: item.estatus || "Sin estatus",
+        chasis: item.chasis || "",
+        modelo: item.modelo || "Sin modelo",
+        anio_vehiculo: numeroSeguro(item.anio_vehiculo),
+        region: item.region || "Sin región",
+        zona: item.zona || "Sin zona",
+        estado: item.estado || "Sin estado",
+        codigo_concesionaria: item.codigo_concesionaria || "",
+        concesionaria: item.concesionaria || "Sin concesionaria",
+        id_asesor: item.id_asesor || "Sin asesor",
+        asesor_nombre: item.asesor_nombre || "",
         s1_confirma_concesionario: item.s1_confirma_concesionario || "",
         // Q1
-        q1_satisfaccion_general:  numeroSeguro(item.q1_satisfaccion_general),
+        q1_satisfaccion_general: numeroSeguro(item.q1_satisfaccion_general),
         q1_1_razones_calificacion: item.q1_1_razones_calificacion || "",
         // Q2 – dimensiones
-        q2_1_calidad_servicio:    numeroSeguro(item.q2_1_calidad_servicio),
-        q2_2_cita_servicio:       numeroSeguro(item.q2_2_cita_servicio),
-        q2_3_atendido_valorado:   numeroSeguro(item.q2_3_atendido_valorado),
-        q2_4_explicacion_info:    numeroSeguro(item.q2_4_explicacion_info),
-        q2_5_entrega:             numeroSeguro(item.q2_5_entrega),
+        q2_1_calidad_servicio: numeroSeguro(item.q2_1_calidad_servicio),
+        q2_2_cita_servicio: numeroSeguro(item.q2_2_cita_servicio),
+        q2_3_atendido_valorado: numeroSeguro(item.q2_3_atendido_valorado),
+        q2_4_explicacion_info: numeroSeguro(item.q2_4_explicacion_info),
+        q2_5_entrega: numeroSeguro(item.q2_5_entrega),
         q2_6_instalaciones_amenidades: numeroSeguro(item.q2_6_instalaciones_amenidades),
         // Sub-ítems Q2.1
         q2_1a_problema_no_resuelto: item.q2_1a_problema_no_resuelto || "",
-        q2_1b_sin_refacciones:      item.q2_1b_sin_refacciones || "",
-        q2_1c_condiciones_auto:     item.q2_1c_condiciones_auto || "",
-        q2_1d_tiempo_taller:        item.q2_1d_tiempo_taller || "",
+        q2_1b_sin_refacciones: item.q2_1b_sin_refacciones || "",
+        q2_1c_condiciones_auto: item.q2_1c_condiciones_auto || "",
+        q2_1d_tiempo_taller: item.q2_1d_tiempo_taller || "",
         // Q3, Q4
-        q3_recomendacion:         numeroSeguro(item.q3_recomendacion),
-        q4_comentarios_servicio:  item.q4_comentarios_servicio || "",
+        q3_recomendacion: numeroSeguro(item.q3_recomendacion),
+        q4_comentarios_servicio: item.q4_comentarios_servicio || "",
         // Producto
         p1_satisfaccion_producto: numeroSeguro(item.p1_satisfaccion_producto),
-        p1_1_comentarios_auto:    item.p1_1_comentarios_auto || "",
+        p1_1_comentarios_auto: item.p1_1_comentarios_auto || "",
         // Índice
         indice_satisfaccion_general: item.indice_satisfaccion_general ?? null,
         // Autorizaciones
         ot1_autoriza_compartir_datos: item.ot1_autoriza_compartir_datos || "",
-        q9_autoriza_seguimiento:      item.q9_autoriza_seguimiento || "",
-        q9a_autoriza_transferencia:   item.q9a_autoriza_transferencia || "",
-        q10_autoriza_publicacion:     item.q10_autoriza_publicacion || "",
+        q9_autoriza_seguimiento: item.q9_autoriza_seguimiento || "",
+        q9a_autoriza_transferencia: item.q9a_autoriza_transferencia || "",
+        q10_autoriza_publicacion: item.q10_autoriza_publicacion || "",
         // Fechas
-        fecha_servicio:           item.fecha_servicio || "",
+        fecha_servicio: item.fecha_servicio || "",
         fecha_registro_procesado: item.fecha_registro_procesado || "",
-        fecha_completo_encuesta:  item.fecha_completo_encuesta || "",
-        fecha_carga:              item.fecha_carga || "",
-        periodo:                  item.periodo || "",
-        anio:                     fecha ? fecha.getFullYear() : 0,
-        mes:                      fecha ? fecha.getMonth() + 1 : 0,
+        fecha_completo_encuesta: item.fecha_completo_encuesta || "",
+        fecha_carga: item.fecha_carga || "",
+        periodo: item.periodo || "",
+        anio: fecha ? fecha.getFullYear() : 0,
+        mes: fecha ? fecha.getMonth() + 1 : 0,
     };
 }
 
@@ -299,7 +299,7 @@ function SelectField({ label, value, onChange, children }) {
 }
 
 function StarRating({ value }) {
-    const score   = Math.max(0, Math.min(5, numeroSeguro(value)));
+    const score = Math.max(0, Math.min(5, numeroSeguro(value)));
     const percent = Math.max(0, Math.min(100, (score / 5) * 100));
     return (
         <div className="relative inline-block text-[38px] leading-none tracking-[2px]">
@@ -353,9 +353,9 @@ function RatingDistribution({ datos }) {
 function NpsBars({ promotores, neutrales, detractores }) {
     const total = promotores + neutrales + detractores || 1;
     const barras = [
-        { label: "Promotores",  value: promotores,  color: NAVY_2,      pct: porcentaje(promotores, total) },
-        { label: "Neutral",     value: neutrales,   color: TEAL_LIGHT,  pct: porcentaje(neutrales, total) },
-        { label: "Detractores", value: detractores, color: RED,         pct: porcentaje(detractores, total) },
+        { label: "Promotores", value: promotores, color: NAVY_2, pct: porcentaje(promotores, total) },
+        { label: "Neutral", value: neutrales, color: TEAL_LIGHT, pct: porcentaje(neutrales, total) },
+        { label: "Detractores", value: detractores, color: RED, pct: porcentaje(detractores, total) },
     ];
     return (
         <div className="space-y-5">
@@ -419,10 +419,9 @@ function VistaTabla({ datos }) {
                             {headers.map((h) => (
                                 <th
                                     key={h}
-                                    className={`px-4 py-3 font-medium ${
-                                        ["Satisfacción","Recomendación","Índice"].includes(h)
+                                    className={`px-4 py-3 font-medium ${["Satisfacción", "Recomendación", "Índice"].includes(h)
                                             ? "text-right" : ""
-                                    }`}
+                                        }`}
                                 >
                                     {h}
                                 </th>
@@ -433,9 +432,8 @@ function VistaTabla({ datos }) {
                         {datosTabla.map((item, index) => (
                             <tr
                                 key={`${item.id_encuesta}-${index}`}
-                                className={`border-t border-gray-100 transition hover:bg-blue-50/40 ${
-                                    index % 2 === 0 ? "bg-white" : "bg-gray-50/40"
-                                }`}
+                                className={`border-t border-gray-100 transition hover:bg-blue-50/40 ${index % 2 === 0 ? "bg-white" : "bg-gray-50/40"
+                                    }`}
                             >
                                 <td className="whitespace-nowrap px-4 py-3 font-bold text-gray-800">
                                     {item.id_encuesta || "—"}
@@ -501,30 +499,30 @@ function VistaTabla({ datos }) {
 
 // ── Vista Gráficas 
 function VistaGraficas({ datos }) {
-    const totalRegistros  = datos.length;
-    const completadas     = datos.filter(esEncuestaCompletada);
+    const totalRegistros = datos.length;
+    const completadas = datos.filter(esEncuestaCompletada);
     const totalCompletadas = completadas.length;
-    const tasaRespuesta   = porcentaje(totalCompletadas, totalRegistros);
+    const tasaRespuesta = porcentaje(totalCompletadas, totalRegistros);
 
     const satisfaccionPromedioRaw = promedioValores(completadas, "q1_satisfaccion_general");
-    const satisfaccionPromedio5   = normalizarEscalaCinco(satisfaccionPromedioRaw);
+    const satisfaccionPromedio5 = normalizarEscalaCinco(satisfaccionPromedioRaw);
 
     // NPS con q3_recomendacion (0-10)
-    const promotores  = completadas.filter((i) => i.q3_recomendacion >= 9).length;
-    const neutrales   = completadas.filter((i) => i.q3_recomendacion >= 7 && i.q3_recomendacion <= 8).length;
+    const promotores = completadas.filter((i) => i.q3_recomendacion >= 9).length;
+    const neutrales = completadas.filter((i) => i.q3_recomendacion >= 7 && i.q3_recomendacion <= 8).length;
     const detractores = completadas.filter((i) => i.q3_recomendacion > 0 && i.q3_recomendacion <= 6).length;
-    const totalNps    = promotores + neutrales + detractores;
-    const nps         = totalNps ? Math.round(((promotores - detractores) / totalNps) * 100) : 0;
+    const totalNps = promotores + neutrales + detractores;
+    const nps = totalNps ? Math.round(((promotores - detractores) / totalNps) * 100) : 0;
 
     const funnelData = [
-        { name: "Total registros recibidos", value: totalRegistros,   fill: "#0B4F6C" },
-        { name: "Tamaño de la muestra",      value: totalRegistros,   fill: "#11728A" },
+        { name: "Total registros recibidos", value: totalRegistros, fill: "#0B4F6C" },
+        { name: "Tamaño de la muestra", value: totalRegistros, fill: "#11728A" },
         {
             name: "Invitaciones enviadas",
             value: datos.filter((i) => i.canal_envio && i.canal_envio !== "Sin canal").length || totalRegistros,
             fill: "#86B8C8",
         },
-        { name: "Encuestas Completadas",     value: totalCompletadas, fill: "#C7E0E8" },
+        { name: "Encuestas Completadas", value: totalCompletadas, fill: "#C7E0E8" },
     ];
 
     const porMes = useMemo(() => {
@@ -632,14 +630,14 @@ function VistaGraficas({ datos }) {
     // Dimensiones propias de Servicio
     const dimensiones = useMemo(() => {
         const campos = [
-            ["Calidad Servicio",    "q2_1_calidad_servicio"],
-            ["Cita Servicio",       "q2_2_cita_servicio"],
-            ["Atendido/Valorado",   "q2_3_atendido_valorado"],
-            ["Explicación/Info",    "q2_4_explicacion_info"],
-            ["Entrega",             "q2_5_entrega"],
-            ["Instalaciones",       "q2_6_instalaciones_amenidades"],
-            ["Producto",            "p1_satisfaccion_producto"],
-            ["Recomendación",       "q3_recomendacion"],
+            ["Calidad Servicio", "q2_1_calidad_servicio"],
+            ["Cita Servicio", "q2_2_cita_servicio"],
+            ["Atendido/Valorado", "q2_3_atendido_valorado"],
+            ["Explicación/Info", "q2_4_explicacion_info"],
+            ["Entrega", "q2_5_entrega"],
+            ["Instalaciones", "q2_6_instalaciones_amenidades"],
+            ["Producto", "p1_satisfaccion_producto"],
+            ["Recomendación", "q3_recomendacion"],
         ];
         return campos.map(([name, campo]) => ({
             name,
@@ -665,7 +663,7 @@ function VistaGraficas({ datos }) {
                             </div>
                             <div className="mt-5">
                                 <p className="text-center text-2xl font-black text-gray-600">
-                                    Objetivo: 4.90
+                                    Objetivo: 4.72
                                 </p>
                                 <div className="mt-5 grid grid-cols-4 gap-2 text-center text-xs font-bold text-gray-600">
                                     <div>
@@ -855,7 +853,7 @@ function VistaGraficas({ datos }) {
                                 }
                             />
                             <Legend wrapperStyle={{ fontSize: 12 }} />
-                            <Bar yAxisId="left" dataKey="encuestas" name="Encuestas" fill={SKY} radius={[5,5,0,0]} />
+                            <Bar yAxisId="left" dataKey="encuestas" name="Encuestas" fill={SKY} radius={[5, 5, 0, 0]} />
                             <Line
                                 yAxisId="right"
                                 type="monotone"
@@ -932,7 +930,7 @@ function VistaGraficas({ datos }) {
                                 }
                             />
                             <Legend wrapperStyle={{ fontSize: 12 }} />
-                            <Bar yAxisId="left" dataKey="encuestas" name="Encuestas" fill={NAVY} radius={[5,5,0,0]} />
+                            <Bar yAxisId="left" dataKey="encuestas" name="Encuestas" fill={NAVY} radius={[5, 5, 0, 0]} />
                             <Line
                                 yAxisId="right"
                                 type="monotone"
@@ -969,7 +967,7 @@ function VistaGraficas({ datos }) {
                                 contentStyle={TooltipStyle}
                                 formatter={(value) => [numero(value), "Encuestas"]}
                             />
-                            <Bar dataKey="encuestas" name="Encuestas" fill={TEAL} radius={[5,5,0,0]} />
+                            <Bar dataKey="encuestas" name="Encuestas" fill={TEAL} radius={[5, 5, 0, 0]} />
                         </BarChart>
                     </ResponsiveContainer>
                 </ChartCard>
@@ -999,7 +997,7 @@ function VistaGraficas({ datos }) {
                             contentStyle={TooltipStyle}
                             formatter={(value) => [Number(value).toFixed(2), "Promedio"]}
                         />
-                        <Bar dataKey="promedio" name="Promedio" fill={GREEN} radius={[5,5,0,0]} />
+                        <Bar dataKey="promedio" name="Promedio" fill={GREEN} radius={[5, 5, 0, 0]} />
                     </BarChart>
                 </ResponsiveContainer>
             </ChartCard>
@@ -1009,29 +1007,29 @@ function VistaGraficas({ datos }) {
 
 // ── Componente principal ──────────────────────────────────────
 export default function JDPowerServicio() {
-    const [vista, setVista]                         = useState("graficas");
-    const [anio, setAnio]                           = useState(ANIO_ACTUAL);
-    const [mes, setMes]                             = useState("Todos");
-    const [estatus, setEstatus]                     = useState("Todos");
-    const [tipoServicio, setTipoServicio]           = useState("Todos");
+    const [vista, setVista] = useState("graficas");
+    const [anio, setAnio] = useState(ANIO_ACTUAL);
+    const [mes, setMes] = useState("Todos");
+    const [estatus, setEstatus] = useState("Todos");
+    const [tipoServicio, setTipoServicio] = useState("Todos");
     const [codigoConcesionaria, setCodigoConcesionaria] = useState("Todas");
-    const [asesor, setAsesor]                       = useState("Todos");
-    const [modelo, setModelo]                       = useState("Todos");
-    const [busqueda, setBusqueda]                   = useState("");
-    const [datosRaw, setDatosRaw]                   = useState([]);
-    const [opciones, setOpciones]                   = useState({
+    const [asesor, setAsesor] = useState("Todos");
+    const [modelo, setModelo] = useState("Todos");
+    const [busqueda, setBusqueda] = useState("");
+    const [datosRaw, setDatosRaw] = useState([]);
+    const [opciones, setOpciones] = useState({
         anios: [], anio_mes: [], meses_por_anio: {},
         tipos: [], tipos_servicio: [], canales_envio: [],
         estatuses: [], concesionarias: [], codigos_concesionaria: [],
         asesores: [], modelos: [], anios_vehiculo: [],
         regiones: [], zonas: [], estados: [],
     });
-    const [loading, setLoading]                     = useState(true);
-    const [loadingOpciones, setLoadingOpciones]     = useState(true);
-    const [error, setError]                         = useState(null);
-    const [refreshKey, setRefreshKey]               = useState(0);
-    const cacheRef                                  = useRef(new Map());
-const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
+    const [loading, setLoading] = useState(true);
+    const [loadingOpciones, setLoadingOpciones] = useState(true);
+    const [error, setError] = useState(null);
+    const [refreshKey, setRefreshKey] = useState(0);
+    const cacheRef = useRef(new Map());
+    const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
     const [cargandoResumenIA, setCargandoResumenIA] = useState(false);
     const [errorResumenIA, setErrorResumenIA] = useState(null);
     const [resumenIA, setResumenIA] = useState(null);
@@ -1071,21 +1069,21 @@ const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
                 setLoadingOpciones(true);
                 const data = await obtenerOpcionesJDPowerServicio({ signal: controller.signal });
                 setOpciones({
-                    anios:                  Array.isArray(data.anios) ? data.anios : [],
-                    anio_mes:               Array.isArray(data.anio_mes) ? data.anio_mes : [],
-                    meses_por_anio:         data.meses_por_anio && typeof data.meses_por_anio === "object" ? data.meses_por_anio : {},
-                    tipos:                  Array.isArray(data.tipos) ? data.tipos : [],
-                    tipos_servicio:         Array.isArray(data.tipos_servicio) ? data.tipos_servicio : [],
-                    canales_envio:          Array.isArray(data.canales_envio) ? data.canales_envio : [],
-                    estatuses:              Array.isArray(data.estatuses) ? data.estatuses : [],
-                    concesionarias:         Array.isArray(data.concesionarias) ? data.concesionarias : [],
-                    codigos_concesionaria:  Array.isArray(data.codigos_concesionaria) ? data.codigos_concesionaria : [],
-                    asesores:               Array.isArray(data.asesores) ? data.asesores : [],
-                    modelos:                Array.isArray(data.modelos) ? data.modelos : [],
-                    anios_vehiculo:         Array.isArray(data.anios_vehiculo) ? data.anios_vehiculo : [],
-                    regiones:               Array.isArray(data.regiones) ? data.regiones : [],
-                    zonas:                  Array.isArray(data.zonas) ? data.zonas : [],
-                    estados:                Array.isArray(data.estados) ? data.estados : [],
+                    anios: Array.isArray(data.anios) ? data.anios : [],
+                    anio_mes: Array.isArray(data.anio_mes) ? data.anio_mes : [],
+                    meses_por_anio: data.meses_por_anio && typeof data.meses_por_anio === "object" ? data.meses_por_anio : {},
+                    tipos: Array.isArray(data.tipos) ? data.tipos : [],
+                    tipos_servicio: Array.isArray(data.tipos_servicio) ? data.tipos_servicio : [],
+                    canales_envio: Array.isArray(data.canales_envio) ? data.canales_envio : [],
+                    estatuses: Array.isArray(data.estatuses) ? data.estatuses : [],
+                    concesionarias: Array.isArray(data.concesionarias) ? data.concesionarias : [],
+                    codigos_concesionaria: Array.isArray(data.codigos_concesionaria) ? data.codigos_concesionaria : [],
+                    asesores: Array.isArray(data.asesores) ? data.asesores : [],
+                    modelos: Array.isArray(data.modelos) ? data.modelos : [],
+                    anios_vehiculo: Array.isArray(data.anios_vehiculo) ? data.anios_vehiculo : [],
+                    regiones: Array.isArray(data.regiones) ? data.regiones : [],
+                    zonas: Array.isArray(data.zonas) ? data.zonas : [],
+                    estados: Array.isArray(data.estados) ? data.estados : [],
                 });
             } catch (err) {
                 if (err.name !== "AbortError") setError(err.message);
@@ -1101,8 +1099,8 @@ const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
     const cargarEncuestas = useCallback(async (filtros, signal) => {
         const cacheKey = JSON.stringify(filtros);
         if (cacheRef.current.has(cacheKey)) return cacheRef.current.get(cacheKey);
-        const data   = await obtenerEncuestasJDPowerServicio(filtros, { signal });
-        const lista  = Array.isArray(data) ? data : data.results ?? [];
+        const data = await obtenerEncuestasJDPowerServicio(filtros, { signal });
+        const lista = Array.isArray(data) ? data : data.results ?? [];
         const mapeado = lista.map(mapearEncuestaServicio);
         cacheRef.current.set(cacheKey, mapeado);
         return mapeado;
@@ -1173,13 +1171,13 @@ const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
     }, [datosRaw, busqueda]);
 
     const resumen = useMemo(() => {
-        const total      = datosFiltrados.length;
+        const total = datosFiltrados.length;
         const completadas = datosFiltrados.filter(esEncuestaCompletada);
-        const satisfaccion  = normalizarEscalaCinco(promedioValores(completadas, "q1_satisfaccion_general"));
-        const producto      = promedioValores(completadas, "p1_satisfaccion_producto");
+        const satisfaccion = normalizarEscalaCinco(promedioValores(completadas, "q1_satisfaccion_general"));
+        const producto = promedioValores(completadas, "p1_satisfaccion_producto");
         const recomendacion = promedioValores(completadas, "q3_recomendacion");
-        const indice        = promedioValores(completadas, "indice_satisfaccion_general");
-        const comentarios   = datosFiltrados.filter(
+        const indice = promedioValores(completadas, "indice_satisfaccion_general");
+        const comentarios = datosFiltrados.filter(
             (i) => i.q4_comentarios_servicio || i.q1_1_razones_calificacion || i.p1_1_comentarios_auto
         ).length;
         return { total, completadas: completadas.length, comentarios, satisfaccion, producto, recomendacion, indice };
@@ -1262,11 +1260,10 @@ const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
                         <button
                             key={item}
                             onClick={() => setVista(item)}
-                            className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold transition ${
-                                vista === item
+                            className={`flex items-center gap-2 rounded-lg border px-4 py-2 text-sm font-semibold transition ${vista === item
                                     ? "border-transparent text-white"
                                     : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-                            }`}
+                                }`}
                             style={vista === item ? { backgroundColor: NAVY } : {}}
                         >
                             {item === "tabla" ? (
@@ -1288,11 +1285,10 @@ const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
                         <button
                             key={item}
                             onClick={() => { setAnio(anio === String(item) ? "Todos" : String(item)); setMes("Todos"); }}
-                            className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${
-                                anio === String(item)
+                            className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${anio === String(item)
                                     ? "border-transparent text-white"
                                     : "border-gray-300 bg-white text-gray-600 hover:border-blue-300 hover:text-blue-600"
-                            }`}
+                                }`}
                             style={anio === String(item) ? { backgroundColor: NAVY } : {}}
                         >
                             {item}
@@ -1300,11 +1296,10 @@ const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
                     ))}
                     <button
                         onClick={() => { setAnio("Todos"); setMes("Todos"); }}
-                        className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${
-                            anio === "Todos"
+                        className={`rounded-full border px-4 py-1.5 text-sm font-semibold transition ${anio === "Todos"
                                 ? "border-transparent text-white"
                                 : "border-gray-300 bg-white text-gray-600 hover:border-blue-300"
-                        }`}
+                            }`}
                         style={anio === "Todos" ? { backgroundColor: NAVY } : {}}
                     >
                         Todos
@@ -1314,7 +1309,7 @@ const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
                 {/* Meses */}
                 <div className="flex flex-wrap items-center gap-1 border-b border-gray-200 px-4 py-3">
                     {MESES_CORTOS.map((item, index) => {
-                        const mesNumero  = index + 1;
+                        const mesNumero = index + 1;
                         const disponible = anio === "Todos" || mesesDisponibles.includes(mesNumero);
                         return (
                             <button
@@ -1323,13 +1318,12 @@ const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
                                     if (!disponible) return;
                                     setMes(mes === String(mesNumero) ? "Todos" : String(mesNumero));
                                 }}
-                                className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition ${
-                                    mes === String(mesNumero)
+                                className={`rounded-full border px-3 py-1.5 text-sm font-semibold transition ${mes === String(mesNumero)
                                         ? "border-transparent text-white"
                                         : disponible
-                                        ? "border-gray-200 bg-white text-gray-600 hover:border-blue-300 hover:bg-blue-50"
-                                        : "cursor-not-allowed border-gray-100 bg-gray-50 text-gray-300"
-                                }`}
+                                            ? "border-gray-200 bg-white text-gray-600 hover:border-blue-300 hover:bg-blue-50"
+                                            : "cursor-not-allowed border-gray-100 bg-gray-50 text-gray-300"
+                                    }`}
                                 style={mes === String(mesNumero) ? { backgroundColor: NAVY } : {}}
                             >
                                 {item}
@@ -1408,12 +1402,12 @@ const [mostrarResumenIA, setMostrarResumenIA] = useState(false);
 
             {/* Stat Cards */}
             <div className="grid grid-cols-2 gap-4 lg:grid-cols-6">
-                <StatCard label="Encuestas"     value={numero(resumen.total)}                sub="registros filtrados"   color="#378ADD" />
-                <StatCard label="Completadas"   value={numero(resumen.completadas)}          sub="encuestas respondidas" color="#1D9E75" />
-                <StatCard label="Q1 Satisfacción" value={resumen.satisfaccion.toFixed(2)}   sub="escala 5 estrellas"    color="#D85A30" />
-                <StatCard label="Recomendación" value={resumen.recomendacion.toFixed(2)}     sub="NPS servicio (Q3)"     color="#7F77DD" />
-                <StatCard label="Producto"      value={resumen.producto.toFixed(2)}          sub="satisfacción producto" color="#F0A500" />
-                <StatCard label="Comentarios"   value={numero(resumen.comentarios)}          sub="con texto capturado"   color="#D4537E" />
+                <StatCard label="Encuestas" value={numero(resumen.total)} sub="registros filtrados" color="#378ADD" />
+                <StatCard label="Completadas" value={numero(resumen.completadas)} sub="encuestas respondidas" color="#1D9E75" />
+                <StatCard label="Q1 Satisfacción" value={resumen.satisfaccion.toFixed(2)} sub="escala 5 estrellas" color="#D85A30" />
+                <StatCard label="Recomendación" value={resumen.recomendacion.toFixed(2)} sub="NPS servicio (Q3)" color="#7F77DD" />
+                <StatCard label="Producto" value={resumen.producto.toFixed(2)} sub="satisfacción producto" color="#F0A500" />
+                <StatCard label="Comentarios" value={numero(resumen.comentarios)} sub="con texto capturado" color="#D4537E" />
             </div>
 
             {/* Vista */}
