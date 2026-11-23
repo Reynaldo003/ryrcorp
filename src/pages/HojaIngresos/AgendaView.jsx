@@ -36,6 +36,11 @@ const ASESORES_POR_AGENCIA = {
     { id: 4, nombre: "Carlos Oliveros" },
     { id: 5, nombre: "Norma Angélica Reyes" },
   ],
+  "VW Tuxpan": [
+    { id: 6, nombre: "Michelle Cardona Zaleta" },
+    { id: 7, nombre: "Berenice Jimenez Gonzalez" },
+    { id: 8, nombre: "Brandon Alan Tovar Candia" },
+  ],
 };
 
 const ASESOR_PALETTE = [

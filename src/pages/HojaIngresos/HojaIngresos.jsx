@@ -113,6 +113,7 @@ const DEALERS = [
 const ASESORES_POR_DEALER = {
     "VW Cordoba": ["Yamil Tepole", "Iván Ramírez", "Verónica González"],
     "VW Orizaba": ["Carlos Oliveros", "Norma Angélica Reyes"],
+    "VW Tuxpan": ["Michelle Cardona Zaleta", "Berenice Jimenez Gonzalez", "Brandon Alan Tovar Candia"],
 };
 
 const MEDIOS_CONCERTACION = [
@@ -1320,7 +1321,7 @@ export default function HojaRegistros() {
                             </div>
 
                             <div className="flex items-center gap-1.5">
-                                {["VW Cordoba", "VW Orizaba", "VW Tuxtepec"].map((dealer) => (
+                                {["VW Cordoba", "VW Orizaba", "VW Tuxtepec", "VW Tuxpan"].map((dealer) => (
                                     <button
                                         key={dealer}
                                         type="button"
@@ -1927,7 +1928,7 @@ export default function HojaRegistros() {
 
                                         <span className="rounded-full bg-[#EFF4FB] px-3 py-1 text-xs font-semibold text-[#131E5C]">
                                             {(draft.evidencias?.length || 0) +
-                                            (draft.evidenciasNuevas?.length || 0)} archivos
+                                                (draft.evidenciasNuevas?.length || 0)} archivos
                                         </span>
                                     </div>
                                     {/* Área para arrastrar archivos */}
@@ -2045,58 +2046,58 @@ export default function HojaRegistros() {
                                                     className="flex items-center gap-2 rounded-xl border px-3 py-2"
                                                     style={{ borderColor: COLOR.line }}
                                                 >
-                                                {(
-                                                    evidencia.tipo_mime?.toLowerCase().startsWith("image/") ||
-                                                    /\.(jpg|jpeg|png|webp)$/i.test(evidencia.nombre_original || "")
-                                                ) && evidencia.url ? (
-                                                    <button
-                                                        type="button"
-                                                        title="Visualizar fotografía"
-                                                        onClick={(e) => {
-                                                            e.stopPropagation();
-                                                            setImagenVisualizada(evidencia);
-                                                        }}
-                                                        className="h-24 w-28 shrink-0 overflow-hidden rounded-xl border border-[#131E5C]/15 bg-slate-100"
-                                                    >
-                                                        <img
-                                                            src={evidencia.url}
-                                                            alt={evidencia.nombre_original || "Evidencia fotográfica"}
-                                                            loading="lazy"
-                                                            className="h-full w-full object-cover"
-                                                        />
-                                                    </button>
-                                                ) : (
-                                                    <div
-                                                        className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold"
-                                                        style={{
-                                                            background: COLOR.brandSoft,
-                                                            color: COLOR.brand,
-                                                        }}
-                                                    >
-                                                        PDF
-                                                    </div>
-                                                )}
-                                                <div className="min-w-0 flex-1">
-                                                    <a
-                                                        href={evidencia.url}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        className="block truncate text-[12px] font-semibold hover:underline"
-                                                        style={{ color: COLOR.ink }}
-                                                        onClick={(e) => e.stopPropagation()}
-                                                    >
-                                                        {evidencia.nombre_original || "Archivo"}
-                                                    </a>
+                                                    {(
+                                                        evidencia.tipo_mime?.toLowerCase().startsWith("image/") ||
+                                                        /\.(jpg|jpeg|png|webp)$/i.test(evidencia.nombre_original || "")
+                                                    ) && evidencia.url ? (
+                                                        <button
+                                                            type="button"
+                                                            title="Visualizar fotografía"
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                setImagenVisualizada(evidencia);
+                                                            }}
+                                                            className="h-24 w-28 shrink-0 overflow-hidden rounded-xl border border-[#131E5C]/15 bg-slate-100"
+                                                        >
+                                                            <img
+                                                                src={evidencia.url}
+                                                                alt={evidencia.nombre_original || "Evidencia fotográfica"}
+                                                                loading="lazy"
+                                                                className="h-full w-full object-cover"
+                                                            />
+                                                        </button>
+                                                    ) : (
+                                                        <div
+                                                            className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold"
+                                                            style={{
+                                                                background: COLOR.brandSoft,
+                                                                color: COLOR.brand,
+                                                            }}
+                                                        >
+                                                            PDF
+                                                        </div>
+                                                    )}
+                                                    <div className="min-w-0 flex-1">
+                                                        <a
+                                                            href={evidencia.url}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="block truncate text-[12px] font-semibold hover:underline"
+                                                            style={{ color: COLOR.ink }}
+                                                            onClick={(e) => e.stopPropagation()}
+                                                        >
+                                                            {evidencia.nombre_original || "Archivo"}
+                                                        </a>
 
-                                                    <div
-                                                        className="text-[11px]"
-                                                        style={{ color: COLOR.inkFaint }}
-                                                    >
-                                                        {Math.round((evidencia.tamanio || 0) / 1024)} KB
-                                                    </div>
+                                                        <div
+                                                            className="text-[11px]"
+                                                            style={{ color: COLOR.inkFaint }}
+                                                        >
+                                                            {Math.round((evidencia.tamanio || 0) / 1024)} KB
+                                                        </div>
 
-                                                    {/* Botones de acciones de la evidencia */}
-                                                    <div className="mt-2 flex flex-wrap gap-2">
+                                                        {/* Botones de acciones de la evidencia */}
+                                                        <div className="mt-2 flex flex-wrap gap-2">
                                                             <button
                                                                 type="button"
                                                                 onClick={(e) => {
@@ -2121,8 +2122,8 @@ export default function HojaRegistros() {
                                                                 <Download className="h-3.5 w-3.5" />
                                                                 Descargar
                                                             </button>
+                                                        </div>
                                                     </div>
-                                                </div>
                                                     <button
                                                         type="button"
                                                         title="Eliminar evidencia"
@@ -2301,7 +2302,7 @@ export default function HojaRegistros() {
                                 <X className="h-5 w-5" />
                             </button>
                         </div>
-                            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-white p-4">
+                        <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-white p-4">
                             {(
                                 imagenVisualizada.tipo_mime?.toLowerCase().startsWith("image/") ||
                                 /\.(jpg|jpeg|png|webp)$/i.test(imagenVisualizada.nombre_original || "")
@@ -2325,7 +2326,7 @@ export default function HojaRegistros() {
             )}
         </div >
     );
-    }
+}
 function PanelInspectorIA({ draft, analizandoIA, progresoIA, saving, onAnalizar, onVisualizar }) {
     const evidencias = draft?.evidencias || [];
     const resultados = draft?.analisisIA || [];
