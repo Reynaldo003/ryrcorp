@@ -60,6 +60,7 @@ import {
     AGENCIAS_DIGITALES,
 } from "../../config/asesoresGestionComercial";
 import MotivoDescalificacionPicker from "./MotivoDescalificacionPicker";
+import EvidenciasPerfilContacto from "./EvidenciasPerfilContacto";
 import NuevoProspectoModal from "./NuevoProspectoModal";
 import {
     ESTADOS_LABELS,
@@ -7383,7 +7384,6 @@ export default function DigitalesContacto() {
                                                     </div>
                                                 </div>
                                             </div>
-
                                             {/* Crédito y facturación: mismos campos que "Perfil comercial y financiero" en editar prospecto */}
                                             <div className="overflow-hidden rounded-2xl border border-[#131E5C]/10 bg-white shadow-sm">
                                                 <div className="flex items-center justify-between gap-3 px-4 py-3.5">
@@ -7604,7 +7604,11 @@ export default function DigitalesContacto() {
                                                     </label>
                                                 </div>
                                             </div>
-
+                                            <EvidenciasPerfilContacto
+                                                key={prospecto?.id || activeTel}
+                                                prospectoId={prospecto?.id}
+                                                numeroAsesor={numeroAsesorActivo}
+                                            />
                                             {/* Guardado: misma función original */}
                                             <div className="sticky bottom-0 z-10 -mx-1 flex flex-col gap-2 rounded-2xl border border-[#131E5C]/10 bg-white/95 p-3 shadow-[0_-8px_30px_rgba(15,23,42,0.06)] backdrop-blur">
                                                 <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-400">

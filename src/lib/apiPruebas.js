@@ -899,6 +899,35 @@ export const api = {
         )
       : rejectMissingId("Falta el ID del prospecto para generar el resumen."),
 
+  digitalesRevisarEvidencia: (
+    idProspecto,
+    idEvidencia,
+    payload = {},
+    numeroAsesor = "",
+  ) =>
+    idProspecto && idEvidencia
+      ? http(
+          `/digitales/api/prospectos/${encodeURIComponent(
+            idProspecto,
+          )}/evidencias/${encodeURIComponent(
+            idEvidencia,
+          )}/revision/${buildQuery(
+            withRequestContext({
+              numero_asesor: numeroAsesor,
+            }),
+          )}`,
+          {
+            method: "PATCH",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify(payload),
+          },
+        )
+      : rejectMissingId(
+          "Falta el ID del prospecto o de la evidencia.",
+        ),
+
   digitalesListEvidencias: (idProspecto, params = {}) =>
     idProspecto
       ? http(
