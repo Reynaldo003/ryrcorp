@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, FileText, Paperclip, RefreshCw, Save, UploadCloud } from "lucide-react";
+import { CheckCircle2, FileText, Paperclip, RefreshCw, Save, UploadCloud, Trash2, Image as ImageIcon, ExternalLink } from "lucide-react";
 import { api } from "../../lib/apiPruebas";
 
 const TIPOS = [
@@ -22,6 +22,41 @@ function valoresDe(evidencia) {
   };
 }
 
+function MiniaturaDocumento({ prospectoId, numeroAsesor, evidencia }) {
+  const [url, setUrl] = useState("");
+  const [error, setError] = useState("");
+  const tipo = (evidencia.mime_type || "").toLowerCase();
+  const imagen = tipo.startsWith("image/") || /\.(png|jpe?g)$/i.test(evidencia.nombre_original || "");
+  useEffect(() => {
+    let vivo = true;
+    let local = "";
+    setUrl("");
+    setError("");
+    api.digitalesArchivoEvidencia(prospectoId, evidencia.id, numeroAsesor)
+      .then(({ blob }) => {
+        if (!vivo) return;
+        local = URL.createObjectURL(blob);
+        setUrl(local);
+      })
+      .catch(() => vivo && setError("No se pudo cargar la vista previa."));
+    return () => { vivo = false; if (local) URL.revokeObjectURL(local); };
+  }, [prospectoId, numeroAsesor, evidencia.id]);
+  if (error) return <p className="text-xs text-amber-700">{error}</p>;
+  if (!url) return <p className="text-xs text-slate-500">Cargando vista previa...</p>;
+  return (
+    <div className="space-y-2">
+      <div className="relative h-44 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+        {imagen ? <img src={url} alt={`Vista previa de ${evidencia.nombre_original || "documento"}`} className="h-full w-full object-contain" /> :
+          <iframe title={`Vista previa de ${evidencia.nombre_original || "PDF"}`} src={`${url}#page=1&toolbar=0&navpanes=0&view=FitH`} className="pointer-events-none h-full w-full" />}
+      </div>
+      <button type="button" onClick={() => window.open(url, "_blank", "noopener,noreferrer")}
+        className="inline-flex items-center gap-1 text-xs font-bold text-[#1746D1] hover:underline">
+        <ExternalLink size={13}/> Ver documento completo
+      </button>
+    </div>
+  );
+}
+
 /** Evidencias compartidas con Prospectos; clasificación manual por asesor. */
 export default function EvidenciasPerfilContacto({ prospectoId, numeroAsesor = "" }) {
   const [evidencias, setEvidencias] = useState([]);
@@ -29,6 +64,7 @@ export default function EvidenciasPerfilContacto({ prospectoId, numeroAsesor = "
   const [cargando, setCargando] = useState(false);
   const [subiendo, setSubiendo] = useState(false);
   const [guardandoId, setGuardandoId] = useState(null);
+  const [eliminandoId, setEliminandoId] = useState(null);
   const [error, setError] = useState("");
   const [erroresPorId, setErroresPorId] = useState({});
   const [confirmadoId, setConfirmadoId] = useState(null);
@@ -97,12 +133,12 @@ export default function EvidenciasPerfilContacto({ prospectoId, numeroAsesor = "
     const archivos = Array.from(event.target.files || []);
     event.target.value = "";
     if (!archivos.length || !prospectoId || subiendo) return;
-    if (archivos.some((archivo) => archivo.type !== "application/pdf" || !archivo.name.toLowerCase().endsWith(".pdf"))) {
-      setError("Selecciona únicamente documentos PDF.");
+    if (archivos.some((archivo) => !["application/pdf", "image/jpeg", "image/png"].includes(archivo.type))) {
+      setError("Selecciona archivos PDF, JPG o PNG.");
       return;
     }
     if (archivos.some((archivo) => archivo.size > 10 * 1024 * 1024)) {
-      setError("Cada PDF debe pesar como máximo 10 MB.");
+      setError("Cada archivo debe pesar como máximo 10 MB.");
       return;
     }
     const formulario = new FormData();
@@ -116,6 +152,21 @@ export default function EvidenciasPerfilContacto({ prospectoId, numeroAsesor = "
       setError(err?.message || "No fue posible subir los archivos.");
     } finally {
       setSubiendo(false);
+    }
+  }
+
+  async function eliminarEvidencia(evidencia) {
+    if (!prospectoId || eliminandoId !== null) return;
+    if (!window.confirm(`¿Eliminar definitivamente ${evidencia.nombre_original || "esta evidencia"}?`)) return;
+    setEliminandoId(evidencia.id);
+    setError("");
+    try {
+      await api.digitalesDeleteEvidencia(prospectoId, evidencia.id, { numero_asesor: numeroAsesor });
+      await cargarEvidencias();
+    } catch (err) {
+      setError(err?.message || "No fue posible eliminar la evidencia.");
+    } finally {
+      setEliminandoId(null);
     }
   }
 
@@ -174,7 +225,7 @@ export default function EvidenciasPerfilContacto({ prospectoId, numeroAsesor = "
           <Paperclip size={17} className="text-[#1746D1]" />
           <div>
             <h3 className="text-sm font-black text-[#131E5C]">Evidencias del prospecto</h3>
-            <p className="text-[11px] text-slate-500">INE, domicilio e ingresos · documentos PDF</p>
+            <p className="text-[11px] text-slate-500">INE, domicilio e ingresos · PDF o imágenes</p>
           </div>
         </div>
         <button type="button" onClick={cargarEvidencias} disabled={cargando || guardandoId !== null || !prospectoId}
@@ -187,11 +238,11 @@ export default function EvidenciasPerfilContacto({ prospectoId, numeroAsesor = "
           Los archivos se guardan en el mismo expediente que aparece en <strong>Prospectos → Evidencias</strong>.
           La clasificación y la validación son realizadas por el asesor.
         </p>
-        <input ref={archivoRef} type="file" accept="application/pdf,.pdf" multiple className="hidden"
+        <input ref={archivoRef} type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" multiple className="hidden"
           onChange={subirArchivos} />
         <button type="button" disabled={!prospectoId || subiendo || cargando} onClick={() => archivoRef.current?.click()}
           className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#1746D1]/40 bg-blue-50 px-3 py-3 text-xs font-bold text-[#131E5C] hover:bg-blue-100 disabled:opacity-50">
-          <UploadCloud size={17} /> {subiendo ? "Subiendo PDF..." : "Agregar documentos PDF"}
+          <UploadCloud size={17} /> {subiendo ? "Subiendo archivos..." : "Agregar documentos o fotos"}
         </button>
         {error ? <p role="alert" className="text-xs text-red-700">{error}</p> : null}
         {cargando ? <p className="text-xs text-slate-500">Cargando evidencias...</p> : null}
@@ -214,11 +265,9 @@ export default function EvidenciasPerfilContacto({ prospectoId, numeroAsesor = "
                     {evidencia.revisado_por ? ` · Revisado por ${evidencia.revisado_por}` : ""}
                   </p>
                 </div>
-                {evidencia.archivo_url || evidencia.url ? (
-                  <a href={evidencia.archivo_url || evidencia.url} target="_blank" rel="noopener noreferrer"
-                    className="text-xs font-bold text-[#1746D1] hover:underline">Ver</a>
-                ) : null}
+
               </div>
+              <MiniaturaDocumento prospectoId={prospectoId} numeroAsesor={numeroAsesor} evidencia={evidencia} />
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className="space-y-1 text-[11px] font-semibold text-slate-600">
                   <span>Tipo de documento</span>
@@ -238,6 +287,13 @@ export default function EvidenciasPerfilContacto({ prospectoId, numeroAsesor = "
                     {ESTADOS.map((estado) => <option key={estado.value} value={estado.value}>{estado.label}</option>)}
                   </select>
                 </label>
+              </div>
+              <div className="flex justify-end">
+                <button type="button" onClick={() => eliminarEvidencia(evidencia)}
+                  disabled={eliminandoId !== null || guardandoId !== null}
+                  className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-50 disabled:opacity-40">
+                  <Trash2 size={13} /> {eliminandoId === evidencia.id ? "Eliminando..." : "Eliminar evidencia"}
+                </button>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-500">
