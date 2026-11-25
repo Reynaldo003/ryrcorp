@@ -45,9 +45,9 @@ function MiniaturaDocumento({ prospectoId, numeroAsesor, evidencia }) {
   if (!url) return <p className="text-xs text-slate-500">Cargando vista previa...</p>;
   return (
     <div className="space-y-2">
-      <div className="relative h-44 overflow-hidden rounded-lg border border-slate-200 bg-slate-100">
+      <div className="relative h-[360px] overflow-auto rounded-lg border border-slate-200 bg-slate-100">
         {imagen ? <img src={url} alt={`Vista previa de ${evidencia.nombre_original || "documento"}`} className="h-full w-full object-contain" /> :
-          <iframe title={`Vista previa de ${evidencia.nombre_original || "PDF"}`} src={`${url}#page=1&toolbar=0&navpanes=0&view=FitH`} className="pointer-events-none h-full w-full" />}
+          <iframe title={`Vista previa de ${evidencia.nombre_original || "PDF"}`} src={`${url}#page=1&view=FitH`} className="h-full w-full min-h-[340px]" />}
       </div>
       <button type="button" onClick={() => window.open(url, "_blank", "noopener,noreferrer")}
         className="inline-flex items-center gap-1 text-xs font-bold text-[#1746D1] hover:underline">
