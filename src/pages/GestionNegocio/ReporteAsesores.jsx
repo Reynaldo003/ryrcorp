@@ -12,6 +12,13 @@ const valorMetrica = (f,k,estado) => k === 'facturadas' && !estado?.disponible ?
 const normaliza = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 const csv = v => `"${(typeof v==='number'&&Number.isFinite(v)?String(v):String(v ?? '').replace(/^([=+\-@\t\r])/,"'$1")).replace(/"/g,'""')}"`;
 const dinero = n => n == null ? '—' : Number(n).toLocaleString('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2});
+// Dato histórico suministrado por el backend por VIN. Jamás calcular con fecha de hoy.
+const formatoDiasStock = r => {
+  const v = r?.dias_stock ?? r?.diasEnStock;
+  if (v === null || v === undefined || v === '') return '—';
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 ? `${n} días` : '—';
+};
 const pct = (n,d) => n==null || !(Number(d)>0) ? null : 100*Number(n)/Number(d);
 const resta = (a,b) => a==null || b==null ? null : Number(a)-Number(b);
 const CAMPOS_VN = [
@@ -397,9 +404,9 @@ function DetalleGraficoEnPagina({fila,metrica,valor,parametros}) {
     return ()=>{activo=false;};
   },[fila.id,metrica,parametros?.anio,parametros?.mes,parametros?.agencia,parametros?.desde,parametros?.hasta,reintento,cantidad,esEntrega]);
   const columnas=esEntrega
-    ? [['fecha','Fecha de entrega'],['cliente','Cliente'],['modelo','Modelo'],['vin','VIN'],['version','Versión'],['color','Color'],['tipo_venta','Tipo de venta']]
-    : [['fecha','Fecha de facturación'],['cliente','Cliente'],['modelo','Modelo'],['vin','VIN'],['serie','Serie'],['factura','Factura'],['condicion_pago','Condición de pago'],...(resultado?.finanzas_permitidas?[['importe','Importe de factura']]:[])];
-  const textoCelda=(r,k)=>k==='importe'?dinero(r[k]):k==='fecha'&&r[k]?String(r[k]).slice(0,10).split('-').reverse().join('/'):r[k]||'—';
+    ? [['fecha','Fecha de entrega'],['cliente','Cliente'],['modelo','Modelo'],['vin','VIN'],['dias_stock','Días en stock'],['version','Versión'],['color','Color'],['tipo_venta','Tipo de venta']]
+    : [['fecha','Fecha de facturación'],['cliente','Cliente'],['modelo','Modelo'],['vin','VIN'],['dias_stock','Días en stock'],['serie','Serie'],['factura','Factura'],['condicion_pago','Condición de pago'],...(resultado?.finanzas_permitidas?[['importe','Importe de factura']]:[])];
+  const textoCelda=(r,k)=>k==='dias_stock'?formatoDiasStock(r):k==='importe'?dinero(r[k]):k==='fecha'&&r[k]?String(r[k]).slice(0,10).split('-').reverse().join('/'):r[k]||'—';
   return <section aria-live="polite" className="rounded-lg bg-white overflow-hidden">
     {error ? <p role="alert" className="p-3 text-sm text-red-700">{error} <button type="button" className="underline" onClick={()=>setReintento(x=>x+1)}>Reintentar</button></p>
     : !resultado ? <p role="status" className="p-3 text-sm text-slate-600">Consultando {esEntrega?'entregas':'vehículos y facturas'}…</p>
@@ -516,8 +523,8 @@ function DetalleVentasDialog({detalle,cerrar}) {
       .catch(err=>{if(activo)setError(err?.message||'No se pudo consultar el detalle.');});
     return ()=>{activo=false;};
   },[detalle,intento]);
-  const columnas=[['fecha','Fecha de facturación'],['cliente','Cliente'],['modelo','Modelo'],['vin','VIN'],['serie','Serie'],['factura','Factura'],['condicion_pago','Condición de pago'],...(resultado?.finanzas_permitidas?[['importe','Importe de factura']]:[])];
-  const anchos={fecha:11,cliente:23,modelo:18,vin:20,serie:6,factura:7,condicion_pago:12,importe:13};
+  const columnas=[['fecha','Fecha de facturación'],['cliente','Cliente'],['modelo','Modelo'],['vin','VIN'],['dias_stock','Días en stock'],['serie','Serie'],['factura','Factura'],['condicion_pago','Condición de pago'],...(resultado?.finanzas_permitidas?[['importe','Importe de factura']]:[])];
+  const anchos={fecha:11,cliente:23,modelo:18,vin:20,dias_stock:10,serie:6,factura:7,condicion_pago:12,importe:13};
   return createPortal(<dialog ref={dialogo} aria-labelledby="titulo-detalle-ventas" onCancel={e=>{e.preventDefault();cerrar();}} className="fixed inset-0 m-auto w-[96vw] max-w-[1500px] max-h-[92dvh] rounded-xl border border-slate-200 bg-white p-0 text-[#001E50] shadow-xl backdrop:bg-slate-900/40 overflow-hidden overscroll-contain">
     <div className="flex max-h-[92dvh] flex-col overflow-hidden">
     <div className="shrink-0 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-white p-4">
@@ -528,7 +535,7 @@ function DetalleVentasDialog({detalle,cerrar}) {
       {error?<div role="alert" className="text-sm text-red-700">{error} <button type="button" onClick={()=>setIntento(n=>n+1)} className="underline">Reintentar</button></div>:!resultado?<p role="status" className="text-sm text-slate-600">Consultando ventas…</p>:<>
         <p className="text-sm font-semibold">{formato(resultado.total)} operaciones emitidas encontradas</p>
         {Number(resultado.total)!==Number(detalle.cantidad)&&<p role="status" className="rounded bg-amber-50 p-2 text-sm text-amber-800">La cantidad actual difiere del reporte. Actualiza el reporte para verificar los datos más recientes.</p>}
-        <div className="rounded-lg border border-slate-200"><table className="w-full table-fixed text-left text-xs sm:text-sm"><colgroup>{columnas.map(([k])=><col key={k} style={{width:`${100*anchos[k]/columnas.reduce((n,[c])=>n+anchos[c],0)}%`}}/>)}</colgroup><thead className="bg-[#001E50] text-white"><tr>{columnas.map(([k,l])=><th key={k} scope="col" className="px-2 py-2 whitespace-normal break-words">{l}</th>)}</tr></thead><tbody>{resultado.registros.map((r,i)=><tr key={i} className="border-b border-slate-100 even:bg-slate-50">{columnas.map(([k])=><td key={k} className="px-2 py-2 whitespace-normal [overflow-wrap:anywhere]">{k==='importe'?dinero(r[k]):k==='fecha'&&r[k]?String(r[k]).slice(0,10).split('-').reverse().join('/'):r[k]??'—'}</td>)}</tr>)}</tbody></table>{!resultado.registros.length&&<p className="p-4 text-sm text-slate-500">No hay operaciones para los filtros seleccionados.</p>}</div>
+        <div className="rounded-lg border border-slate-200"><table className="w-full table-fixed text-left text-xs sm:text-sm"><colgroup>{columnas.map(([k])=><col key={k} style={{width:`${100*anchos[k]/columnas.reduce((n,[c])=>n+anchos[c],0)}%`}}/>)}</colgroup><thead className="bg-[#001E50] text-white"><tr>{columnas.map(([k,l])=><th key={k} scope="col" className="px-2 py-2 whitespace-normal break-words">{l}</th>)}</tr></thead><tbody>{resultado.registros.map((r,i)=><tr key={i} className="border-b border-slate-100 even:bg-slate-50">{columnas.map(([k])=><td key={k} className="px-2 py-2 whitespace-normal [overflow-wrap:anywhere]">{k==='dias_stock'?formatoDiasStock(r):k==='importe'?dinero(r[k]):k==='fecha'&&r[k]?String(r[k]).slice(0,10).split('-').reverse().join('/'):r[k]??'—'}</td>)}</tr>)}</tbody></table>{!resultado.registros.length&&<p className="p-4 text-sm text-slate-500">No hay operaciones para los filtros seleccionados.</p>}</div>
         {resultado.finanzas_permitidas&&<p className="text-xs text-slate-500">Importe de factura según el registro original; no equivale necesariamente al indicador de ingresos de ventas.</p>}
       </>}
     </div>
