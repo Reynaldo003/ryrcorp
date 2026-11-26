@@ -5755,7 +5755,7 @@ export default function DigitalesContacto() {
         try {
             const respuesta = await api.get("/digitales/contacto/exportar-opciones/");
             const opciones = Array.isArray(respuesta?.opciones) ? respuesta.opciones : [];
-            setOpcionesExportacionContacto(opciones);
+            setOpcionesExportacionContacto(opciones.filter((o) => numerosDisponibles.includes(o.numero_asesor)));
             const elegida = opciones.find((o) => o.numero_asesor === numeroAsesorActivo) || opciones[0];
             setExportacionSeleccion(elegida ? `${elegida.numero_asesor}|${elegida.usuario_asignado || ""}` : "");
         } catch (error) {
@@ -7739,7 +7739,7 @@ export default function DigitalesContacto() {
                                 <option value="">Selecciona un asesor</option>
                                 {opcionesExportacionContacto.map((o) => (
                                     <option key={`${o.numero_asesor}|${o.usuario_asignado || ""}`} value={`${o.numero_asesor}|${o.usuario_asignado || ""}`}>
-                                        {o.label}
+                                        {obtenerEtiquetaLinea(o.numero_asesor)} · {formateaTelUi(o.numero_asesor)}
                                     </option>
                                 ))}
                             </select>
