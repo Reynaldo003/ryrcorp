@@ -793,6 +793,7 @@ async function http(path, opciones = {}) {
 export const api = {
   // Helpers genéricos
   get: (path) => http(path),
+  descargarPdfContacto: (path) => http(path, { responseType: "blob" }),
 
   post: (path, payload) =>
     http(path, {

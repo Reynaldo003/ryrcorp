@@ -2580,6 +2580,13 @@ export default function DigitalesContacto() {
     const nombreInputRef = useRef(null);
 
     // Modal de agendar cita
+    const [showExportacionContacto, setShowExportacionContacto] = useState(false);
+    const [opcionesExportacionContacto, setOpcionesExportacionContacto] = useState([]);
+    const [exportacionSeleccion, setExportacionSeleccion] = useState("");
+    const [exportacionDesde, setExportacionDesde] = useState("");
+    const [exportacionHasta, setExportacionHasta] = useState("");
+    const [exportacionCargando, setExportacionCargando] = useState(false);
+    const [exportacionError, setExportacionError] = useState("");
     const [showCitaModal, setShowCitaModal] = useState(false);
     const [savingCita, setSavingCita] = useState(false);
     const [showNuevoProspectoModal, setShowNuevoProspectoModal] = useState(false);
@@ -5737,6 +5744,55 @@ export default function DigitalesContacto() {
         return () => { alive = false; if (timer) window.clearTimeout(timer); };
     }, [isDirectChatMode]);
 
+    async function abrirExportacionContacto() {
+        setExportacionError("");
+        setShowExportacionContacto(true);
+        const hoy = new Date();
+        const diaLocal = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        const primerDia = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+        setExportacionDesde(diaLocal(primerDia));
+        setExportacionHasta(diaLocal(hoy));
+        try {
+            const respuesta = await api.get("/digitales/contacto/exportar-opciones/");
+            const opciones = Array.isArray(respuesta?.opciones) ? respuesta.opciones : [];
+            setOpcionesExportacionContacto(opciones);
+            const elegida = opciones.find((o) => o.numero_asesor === numeroAsesorActivo) || opciones[0];
+            setExportacionSeleccion(elegida ? `${elegida.numero_asesor}|${elegida.usuario_asignado || ""}` : "");
+        } catch (error) {
+            setExportacionError(error?.message || "No se pudieron cargar los asesores.");
+        }
+    }
+
+    async function descargarExportacionContacto(e) {
+        e.preventDefault();
+        if (exportacionCargando) return;
+        if (!exportacionSeleccion || !exportacionDesde || !exportacionHasta || exportacionDesde > exportacionHasta) {
+            setExportacionError("Selecciona asesor y fechas válidas.");
+            return;
+        }
+        setExportacionCargando(true);
+        setExportacionError("");
+        try {
+            const [numero_asesor, usuario_asignado = ""] = exportacionSeleccion.split("|");
+            const qs = new URLSearchParams({ numero_asesor, usuario_asignado, desde: exportacionDesde, hasta: exportacionHasta });
+            const resultado = await api.descargarPdfContacto(`/digitales/contacto/exportar-pdf/?${qs}`);
+            if (!resultado?.blob || resultado.blob.type.includes("json")) throw new Error("La respuesta no contiene un PDF.");
+            const url = URL.createObjectURL(resultado.blob);
+            const enlace = document.createElement("a");
+            enlace.href = url;
+            enlace.download = `Conversaciones_${numero_asesor}_${exportacionDesde}_${exportacionHasta}.pdf`;
+            document.body.appendChild(enlace);
+            enlace.click();
+            enlace.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 15000);
+            setShowExportacionContacto(false);
+        } catch (error) {
+            setExportacionError(error?.message || "No se pudo generar el PDF.");
+        } finally {
+            setExportacionCargando(false);
+        }
+    }
+
     const llamarProspecto = () => {
         if (!activeTel) { alert("Selecciona un chat primero"); return; }
         window.open(`https://wa.me/${activeTel}`, "_blank");
@@ -5842,6 +5898,11 @@ export default function DigitalesContacto() {
                                             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm font-extrabold text-[#131E5C] shadow-sm transition hover:border-[#1746D1]/40 hover:text-[#1746D1]"
                                             title="Volver" type="button">
                                             <ArrowLeft className="h-4 w-4" />Volver
+                                        </button>
+                                        <button type="button" onClick={abrirExportacionContacto}
+                                            className="inline-flex items-center gap-1 rounded-xl border border-[#1746D1]/30 bg-[#DBE7FF] px-2.5 py-1.5 text-xs font-extrabold text-[#1746D1] hover:bg-[#c9dcff]"
+                                            title="Exportar conversaciones por asesor y fechas">
+                                            <Download className="h-3.5 w-3.5" /> Exportar PDF
                                         </button>
                                         <button onClick={() => setChatSidebarCollapsed(true)}
                                             className="hidden h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#131E5C] shadow-sm transition hover:border-[#1746D1]/40 hover:text-[#1746D1] lg:inline-flex"
@@ -7663,6 +7724,48 @@ export default function DigitalesContacto() {
                     </button>
                 </div>
             ) : null}
+
+            {showExportacionContacto && (
+                <div className="fixed inset-0 z-[160] flex items-center justify-center bg-black/50 p-4" onMouseDown={() => !exportacionCargando && setShowExportacionContacto(false)}>
+                    <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+                        <div className="mb-4 flex items-center justify-between">
+                            <h2 className="text-base font-extrabold text-[#131E5C]">Exportar conversaciones a PDF</h2>
+                            <button type="button" onClick={() => setShowExportacionContacto(false)} disabled={exportacionCargando} aria-label="Cerrar"><X className="h-5 w-5" /></button>
+                        </div>
+                        <form onSubmit={descargarExportacionContacto} className="space-y-3">
+                            <label className="block text-xs font-bold text-[#131E5C]">Asesor / línea</label>
+                            <select required value={exportacionSeleccion} onChange={(e) => setExportacionSeleccion(e.target.value)}
+                                className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+                                <option value="">Selecciona un asesor</option>
+                                {opcionesExportacionContacto.map((o) => (
+                                    <option key={`${o.numero_asesor}|${o.usuario_asignado || ""}`} value={`${o.numero_asesor}|${o.usuario_asignado || ""}`}>
+                                        {o.label}
+                                    </option>
+                                ))}
+                            </select>
+                            <div className="grid grid-cols-2 gap-3">
+                                <label className="text-xs font-bold text-[#131E5C]">Desde
+                                    <input type="date" required value={exportacionDesde} onChange={(e) => setExportacionDesde(e.target.value)}
+                                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                                </label>
+                                <label className="text-xs font-bold text-[#131E5C]">Hasta
+                                    <input type="date" required value={exportacionHasta} onChange={(e) => setExportacionHasta(e.target.value)}
+                                        className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+                                </label>
+                            </div>
+                            <p className="text-xs text-slate-500">Se incluyen todos los mensajes guardados en ese periodo, agrupados por prospecto. Los archivos multimedia se describen en el PDF.</p>
+                            {exportacionError && <p role="alert" className="text-xs font-bold text-red-600">{exportacionError}</p>}
+                            <div className="flex justify-end gap-2 pt-2">
+                                <button type="button" onClick={() => setShowExportacionContacto(false)} disabled={exportacionCargando} className="rounded-xl border px-4 py-2 text-xs font-bold">Cancelar</button>
+                                <button type="submit" disabled={exportacionCargando || !exportacionSeleccion} className="inline-flex items-center gap-2 rounded-xl bg-[#1746D1] px-4 py-2 text-xs font-bold text-white disabled:opacity-50">
+                                    {exportacionCargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                                    {exportacionCargando ? "Generando PDF..." : "Descargar PDF"}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            )}
 
             {/* ── MODAL AGENDAR CITA ────────────────────────────────────────── */}
             <NuevoProspectoModal
