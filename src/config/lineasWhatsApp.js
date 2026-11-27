@@ -63,7 +63,7 @@ export const LINEAS_WHATSAPP = {
 
   522712837999: {
     key: "cordoba-usados",
-    asesor_digital: NOMBRES_ASESORES_DIGITALES.BIANCA_CHAVEZ_ALARCON,
+    asesor_digital: NOMBRES_ASESORES_DIGITALES.LUIS_ANGEL_BONILLA_QUEZADA,
     agencia: "VW Cordoba Usados",
     etiqueta: "Córdoba Usados",
     compartida: false,

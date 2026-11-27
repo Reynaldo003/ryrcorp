@@ -79,7 +79,11 @@ const TECNICOS_POR_DEALER = {
     ],
     "VW Poza Rica": [],
     "VW Tuxtepec": [],
-    "VW Tuxpan": [],
+    "VW Tuxpan": [
+        "JOSE GABRIEL MENDEZ GONZALEZ",
+        "DANIEL MORENO MAYA",
+        "BENJAMIN MORALES SOBERANES",
+    ],
 };
 
 const TODOS_TECNICOS_OFICIALES = Object.values(TECNICOS_POR_DEALER).flat();
