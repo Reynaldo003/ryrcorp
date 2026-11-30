@@ -42,8 +42,6 @@ import { FileDown } from "lucide-react";
 const BRAND_BLUE = "#131E5C";
 
 // ── WhatsApp API ──────────────────────────────────────────────
-const ACCESS_TOKEN = "EAAMHhf6nlX8BRsem3YmFgR7wKIEGwZByRLbsZApyZC3TMvgKfr4ARDcWNqeX5BUIcL699ZBQ1ayAk4NQzRvDIa7Ec3FjFZA51rSfodI96FoCWlHR2RypxcbOeseSUovfBtvmDqTs6DiU3hk1gyJnW9XLjuaF3te6UqH0M4ZBAhkxe8wzCBwk0ZCw0FcizAgnfDyilN3ZCeHqTMBhb7XKWkZAJhKTVZCNCKg1IUjEJj";
-const PHONE_NUMBER_ID = "1184628394729057";
 
 const DEALERS = [
     "VW Cordoba",
@@ -1081,15 +1079,16 @@ export default function TraficoPiso() {
                 const imgRes = await fetch(IMAGE_URL);
                 const blob = await imgRes.blob();
                 const form = new FormData();
-                form.append("messaging_product", "whatsapp");
+                form.append("modulo", "trafico_piso");
+                form.append("id_trafico", String(id));
                 form.append("type", blob.type || "image/jpeg");
                 form.append("file", blob, "encuesta.jpg");
 
                 const uploadRes = await fetch(
-                    `https://graph.facebook.com/v25.0/${PHONE_NUMBER_ID}/media`,
+                    `${BASE_URL}/api/whatsapp/encuestas/media/`,
                     {
                         method: "POST",
-                        headers: { Authorization: `Bearer ${ACCESS_TOKEN}` },
+                        headers: { Authorization: `Bearer ${getStoredToken() || ""}` },
                         body: form,
                     }
                 );
@@ -1140,14 +1139,14 @@ export default function TraficoPiso() {
             };
 
             const res = await fetch(
-                `https://graph.facebook.com/v25.0/${PHONE_NUMBER_ID}/messages`,
+                `${BASE_URL}/api/whatsapp/encuestas/enviar/`,
                 {
                     method: "POST",
                     headers: {
-                        Authorization: `Bearer ${ACCESS_TOKEN}`,
+                        Authorization: `Bearer ${getStoredToken() || ""}`,
                         "Content-Type": "application/json",
                     },
-                    body: JSON.stringify(payload),
+                    body: JSON.stringify({ ...payload, modulo: "trafico_piso", id_trafico: id }),
                 }
             );
 
