@@ -4,11 +4,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 // CONSTANTES
 // ─────────────────────────────────────────────────────────────────────────────
 const API_URL      = "https://crm.grupoautomotrizryr.com";
-const API_WHATSAPP = "https://graph.facebook.com/v25.0";
 
-const ACCESS_TOKEN    = 'EAAMHhf6nlX8BRsem3YmFgR7wKIEGwZByRLbsZApyZC3TMvgKfr4ARDcWNqeX5BUIcL699ZBQ1ayAk4NQzRvDIa7Ec3FjFZA51rSfodI96FoCWlHR2RypxcbOeseSUovfBtvmDqTs6DiU3hk1gyJnW9XLjuaF3te6UqH0M4ZBAhkxe8wzCBwk0ZCw0FcizAgnfDyilN3ZCeHqTMBhb7XKWkZAJhKTVZCNCKg1IUjEJj';
-const PHONE_NUMBER_ID = '1184628394729057';
-const WABA_ID         = '990790696655589';
 
 const POR_PAGINA = 15;
 
@@ -118,12 +114,12 @@ const uploadImageToMeta = async (imageUrl) => {
   if (!imgRes.ok) throw new Error('No se pudo descargar la imagen');
   const blob = await imgRes.blob();
   const form = new FormData();
-  form.append('messaging_product', 'whatsapp');
+  form.append('modulo', 'encuestas');
   form.append('type', blob.type || 'image/jpeg');
   form.append('file', blob, 'encuesta.jpg');
-  const res = await fetch(`${API_WHATSAPP}/${PHONE_NUMBER_ID}/media`, {
+  const res = await fetch(`${API_URL}/api/whatsapp/encuestas/media/`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${ACCESS_TOKEN}` },
+    headers: getAuthHeader(),
     body: form,
   });
   const data = await res.json();
@@ -401,10 +397,10 @@ const EncuestasWhats = () => {
       };
       if (components.length > 0) body.template.components = components;
 
-      const res  = await fetch(`${API_WHATSAPP}/${PHONE_NUMBER_ID}/messages`, {
+      const res  = await fetch(`${API_URL}/api/whatsapp/encuestas/enviar/`, {
         method:  'POST',
-        headers: { Authorization: `Bearer ${ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
-        body:    JSON.stringify(body),
+        headers: { ...getAuthHeader(), 'Content-Type': 'application/json' },
+        body:    JSON.stringify({ ...body, modulo: 'encuestas' }),
       });
       const data = await res.json();
 
