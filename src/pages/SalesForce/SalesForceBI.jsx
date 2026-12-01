@@ -499,6 +499,151 @@ function GraficaBarrasCanal({
     );
 }
 
+/* ==================== GRÁFICA DE BARRAS POR TIPO DE REGISTRO ==================== */
+
+function GraficaBarrasTipoRegistro({
+    datos,
+    modulo,
+    tipoRegistroSeleccionado,
+    onSeleccionarTipoRegistro,
+    onExportar,
+    exportando,
+}) {
+    const etiquetaModulo = modulo === "prospectos" ? "prospectos" : "procesos comerciales";
+
+    function seleccionarTipo(valor) {
+        if (!valor) return;
+        onSeleccionarTipoRegistro(
+            tipoRegistroSeleccionado === valor ? "" : valor
+        );
+    }
+
+    return (
+        <section className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+            <div>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div>
+                        <div className="inline-flex items-center gap-2 rounded-full bg-[#001E50] px-3.5 py-1 text-xs font-bold text-white">
+                            <BarChart3 className="h-3.5 w-3.5" />
+                            <span>{modulo === "prospectos" ? "Prospectos" : "Procesos comerciales"} por tipo de registro</span>
+                        </div>
+                        <p className="mt-1 text-[11px] font-medium text-slate-400">
+                            Distribución por periodo, concesionaria{modulo === "prospectos" ? " y canal" : ""}. Selecciona una barra para filtrar.
+                        </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                        {tipoRegistroSeleccionado && (
+                            <button
+                                type="button"
+                                onClick={() => onSeleccionarTipoRegistro("")}
+                                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1.5 text-[10px] font-bold text-slate-600 transition hover:bg-slate-100"
+                            >
+                                Quitar filtro
+                            </button>
+                        )}
+                        <button
+                            type="button"
+                            disabled={exportando || !datos.length}
+                            onClick={onExportar}
+                            title="Descargar gráfica como PNG"
+                            className="rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-[#001E50] transition hover:bg-slate-100 disabled:opacity-50"
+                        >
+                            <ImageDown className="h-3.5 w-3.5" />
+                        </button>
+                    </div>
+                </div>
+
+                {tipoRegistroSeleccionado && (
+                    <div className="mb-3 flex flex-wrap items-center gap-2 text-[10px] font-bold text-slate-500">
+                        <span>Filtro activo:</span>
+                        <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[#1677FF]">
+                            {tipoRegistroSeleccionado}
+                        </span>
+                    </div>
+                )}
+
+                {!datos.length ? (
+                    <div className="flex h-[260px] items-center justify-center text-xs font-medium text-slate-400">
+                        Sin datos de tipo de registro para los filtros seleccionados.
+                    </div>
+                ) : (
+                    <div className="h-[280px] w-full min-w-0">
+                        <ResponsiveContainer width="100%" height="100%">
+                            <BarChart
+                                data={datos}
+                                layout="vertical"
+                                margin={{ top: 5, right: 24, bottom: 5, left: 8 }}
+                            >
+                                <CartesianGrid
+                                    stroke="#E4E7F0"
+                                    strokeDasharray="3 3"
+                                    horizontal={false}
+                                />
+                                <XAxis
+                                    type="number"
+                                    allowDecimals={false}
+                                    tick={{ fontSize: 11, fill: "#64748B" }}
+                                />
+                                <YAxis
+                                    dataKey="nombre"
+                                    type="category"
+                                    width={235}
+                                    tick={{ fontSize: 10, fontWeight: 700, fill: "#1A1F3C" }}
+                                    tickFormatter={(valor) =>
+                                        String(valor).length > 34
+                                            ? `${String(valor).slice(0, 33)}…`
+                                            : valor
+                                    }
+                                />
+                                <Tooltip
+                                    contentStyle={TOOLTIP_STYLE}
+                                    formatter={(valor) => [
+                                        `${formatoValor(valor)} ${etiquetaModulo}`,
+                                        "Cantidad",
+                                    ]}
+                                />
+                                <Bar
+                                    dataKey="total"
+                                    name={modulo === "prospectos" ? "Prospectos" : "Procesos"}
+                                    radius={[0, 6, 6, 0]}
+                                    maxBarSize={26}
+                                    cursor="pointer"
+                                    onClick={(entrada) => {
+                                        const valor = entrada?.payload?.valor ?? entrada?.valor;
+                                        seleccionarTipo(valor);
+                                    }}
+                                >
+                                    {datos.map((entrada, index) => {
+                                        const seleccionado =
+                                            Boolean(tipoRegistroSeleccionado) &&
+                                            entrada.valor === tipoRegistroSeleccionado;
+                                        return (
+                                            <Cell
+                                                key={`tipo-${entrada.nombre}-${index}`}
+                                                fill={
+                                                    seleccionado
+                                                        ? "#001E50"
+                                                        : COLORES_BARRAS_CANAL[index % COLORES_BARRAS_CANAL.length]
+                                                }
+                                                opacity={
+                                                    tipoRegistroSeleccionado && !seleccionado
+                                                        ? 0.45
+                                                        : 1
+                                                }
+                                            />
+                                        );
+                                    })}
+                                </Bar>
+                            </BarChart>
+                        </ResponsiveContainer>
+                    </div>
+                )}
+            </div>
+        </section>
+    );
+}
+
 /* ==================== COMPONENTE VISUAL DEL FUNNEL DE PROSPECTOS ==================== */
 
 function FunnelProspectosCRM({
@@ -691,6 +836,7 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
 
     const funnelRef = useRef(null);
     const canalBarRef = useRef(null);
+    const tipoRegistroBarRef = useRef(null);
     const [exportandoKey, setExportandoKey] = useState(null);
 
     const filtrosBackend = {
@@ -807,6 +953,7 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
     const datosCanalDetallado = resumen?.canales?.detallado || [];
     const datosCanal3Grupos = resumen?.canales?.grupos || [];
     const conteoGruposCanal = resumen?.canales?.conteos || {};
+    const datosTipoRegistro = resumen?.tipos_registro || [];
 
     // Consultar las actividades bajo demanda y por ID exacto, nunca por texto parcial.
     const versionActividades = useRef(0);
@@ -1162,6 +1309,26 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
                                 exportando={exportandoKey === "canal"}
                             />
                         </div>
+                    </div>
+                )}
+
+                {/* DISTRIBUCIÓN POR TIPO DE REGISTRO: PROSPECTOS Y PROCESOS */}
+                {soportaTipoRegistro && !cargandoResumen && resumen && (
+                    <div ref={tipoRegistroBarRef}>
+                        <GraficaBarrasTipoRegistro
+                            datos={datosTipoRegistro}
+                            modulo={modulo}
+                            tipoRegistroSeleccionado={tipoRegistro}
+                            onSeleccionarTipoRegistro={aplicarTipoRegistro}
+                            onExportar={() =>
+                                exportarNodoPNG(
+                                    tipoRegistroBarRef,
+                                    "tipo-registro",
+                                    `${modulo}_por_tipo_de_registro`
+                                )
+                            }
+                            exportando={exportandoKey === "tipo-registro"}
+                        />
                     </div>
                 )}
 
