@@ -17,6 +17,14 @@ import {
     TrendingUp,
     Globe,
     GripVertical,
+    Package,
+    Boxes,
+    ShoppingCart,
+    AlertTriangle,
+    ClipboardList,
+    BadgeCheck,
+    Wrench,
+    Receipt,
 } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from "recharts";
 import { CATALOGO_CRM, COLOR_CONFIG, PALETA_AZULES } from "../config/catalogoModulos";
@@ -51,7 +59,7 @@ function KpiGrid({ kpis = [], columns = 4, alertTone = "blue", soft = false }) {
                             <span className="line-clamp-2">{kpi.label}</span>
                         </div>
 
-                        <div className={`mt-1 truncate font-black leading-tight text-[#001E50] ${kpi.label === "Valor Compra" ? "text-sm" : "text-base"}`}>{kpi.valor}</div>
+                        <div className={`mt-1 min-w-0 whitespace-normal break-words font-black leading-tight text-[#001E50] ${columns === 5 ? "text-[11px] sm:text-xs" : kpi.label === "Valor Compra" ? "text-sm" : "text-base"}`}>{kpi.valor}</div>
 
                         {kpi.sub && (
                             <div className="mt-1 line-clamp-2 text-[9px] font-semibold leading-tight text-slate-400">
@@ -1068,7 +1076,7 @@ function InventarioRenderer({ datos }) {
                             <BarChart data={datos.dimensiones.costoChart} margin={{ top: 10, right: 10, left: -5, bottom: 25 }}>
                                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
                                 <XAxis dataKey="name" interval={0} angle={-20} textAnchor="end" height={55} tick={{ fontSize: 8.5, fontWeight: "bold", fill: "#475569" }} tickFormatter={v => String(v).length > 14 ? `${String(v).slice(0, 12)}…` : v}/>
-                                <YAxis tick={{ fontSize: 10, fill: "#64748B" }} tickFormatter={(v) => `$${(v / 1000).toFixed(0)}k`} />
+                                <YAxis width={92} tick={{ fontSize: 8, fill: "#64748B" }} tickFormatter={formatoEjeMoneda} />
                                 <Tooltip content={<TooltipCostoFinanciero />} />
 
                                 <Bar dataKey="cantidad" radius={[6, 6, 0, 0]}>
@@ -1130,6 +1138,458 @@ function InventarioRenderer({ datos }) {
                     </ResponsiveContainer>
                 </div>
             )}
+        </div>
+    );
+}
+
+function formatoMonedaPartes(value) {
+    return new Intl.NumberFormat("es-MX", {
+        style: "currency",
+        currency: "MXN",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }).format(Number(value) || 0);
+}
+
+function formatoEjeMoneda(value) {
+    return `$${new Intl.NumberFormat("es-MX", { maximumFractionDigits: 0 }).format(Number(value) || 0)}`;
+}
+
+function formatoNumeroPanel(value) {
+    return new Intl.NumberFormat("es-MX", { maximumFractionDigits: 0 }).format(Number(value) || 0);
+}
+
+function PartesTabs({ activa, onChange, opciones }) {
+    return (
+        <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-100 pb-2 text-xs">
+            {opciones.map(({ id, label, icon: Icon }) => (
+                <button
+                    key={id}
+                    type="button"
+                    onClick={() => onChange(id)}
+                    className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1 font-bold transition ${
+                        activa === id
+                            ? "bg-[#001E50] text-white shadow-sm"
+                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                    }`}
+                >
+                    {Icon && <Icon className="h-3.5 w-3.5" />}
+                    {label}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+function PartesBarChart({ titulo, datos = [], color = "#1677FF" }) {
+    if (!datos.length) {
+        return (
+            <div className="flex min-h-[250px] items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 text-center text-xs italic text-slate-400">
+                No hay información para mostrar en el periodo seleccionado.
+            </div>
+        );
+    }
+
+    return (
+        <div className="space-y-2 rounded-xl border border-slate-100 bg-white p-2.5">
+            <div className="px-1 text-[11px] font-bold text-slate-500">{titulo}</div>
+            <div className="h-[250px] w-full pt-1">
+                <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={datos} margin={{ top: 8, right: 8, left: 2, bottom: 48 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                        <XAxis
+                            dataKey="name"
+                            interval={0}
+                            angle={-24}
+                            textAnchor="end"
+                            height={65}
+                            tick={{ fontSize: 8.5, fill: "#475569" }}
+                            tickFormatter={(value) => String(value).length > 18 ? `${String(value).slice(0, 16)}…` : value}
+                        />
+                        <YAxis
+                            width={92}
+                            tick={{ fontSize: 8, fill: "#64748B" }}
+                            tickFormatter={formatoEjeMoneda}
+                        />
+                        <Tooltip
+                            formatter={(value) => [formatoMonedaPartes(value), "Importe"]}
+                            labelFormatter={(label) => label}
+                            contentStyle={{ borderRadius: "10px", fontSize: "11px", fontWeight: "bold" }}
+                        />
+                        <Bar dataKey="valor" fill={color} radius={[5, 5, 0, 0]} maxBarSize={44} />
+                    </BarChart>
+                </ResponsiveContainer>
+            </div>
+        </div>
+    );
+}
+
+function PartesObsolescenciaRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("capa");
+    if (!datos?.dimensiones) return null;
+
+    const opciones = [
+        { id: "capa", label: "Por capa", icon: Layers },
+        { id: "grupo", label: "Por grupo", icon: Boxes },
+        { id: "antiguedad", label: "Antigüedad", icon: CalendarClock },
+    ];
+
+    const vistas = {
+        capa: { titulo: "Valor de inventario por capa de obsolescencia", datos: datos.dimensiones.porCapa },
+        grupo: { titulo: "Valor de inventario por grupo de refacciones", datos: datos.dimensiones.porGrupo },
+        antiguedad: { titulo: "Valor de inventario por antigüedad", datos: datos.dimensiones.porAntiguedad },
+    };
+
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-blue-200/80 bg-blue-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-[#001E50]">
+                    <Package className="h-3.5 w-3.5 text-[#1677FF]" />
+                    Inventario de refacciones
+                </span>
+                <span className="rounded-md border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                    Fecha de referencia
+                </span>
+            </div>
+
+            <KpiGrid kpis={datos.kpis} columns={5} alertTone="red" />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <PartesBarChart
+                titulo={vistas[vistaActiva].titulo}
+                datos={vistas[vistaActiva].datos}
+                color="#1677FF"
+            />
+        </div>
+    );
+}
+
+function PartesCompraRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("agencias");
+    if (!datos?.dimensiones) return null;
+
+    const opciones = [
+        { id: "agencias", label: "Agencias", icon: Building2 },
+        { id: "proveedores", label: "Proveedores", icon: ShoppingCart },
+    ];
+
+    const esAgencias = vistaActiva === "agencias";
+    const datosGrafica = esAgencias ? datos.dimensiones.agencias : datos.dimensiones.proveedores;
+
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-blue-200/80 bg-blue-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-[#001E50]">
+                    <ShoppingCart className="h-3.5 w-3.5 text-[#1677FF]" />
+                    Compras de refacciones
+                </span>
+                <span className="rounded-md border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                    Por fecha de entrada
+                </span>
+            </div>
+
+            <KpiGrid kpis={datos.kpis} columns={5} />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <PartesBarChart
+                titulo={esAgencias ? "Importe de compras por agencia" : "Importe de compras por proveedor"}
+                datos={datosGrafica}
+                color={esAgencias ? "#1677FF" : "#0F766E"}
+            />
+        </div>
+    );
+}
+
+function PartesVentaRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("lineas");
+    if (!datos?.dimensiones) return null;
+
+    const opciones = [
+        { id: "lineas", label: "Líneas", icon: Package },
+        { id: "clientes", label: "Clientes", icon: Users },
+    ];
+
+    const esLineas = vistaActiva === "lineas";
+    const datosGrafica = esLineas ? datos.dimensiones.lineas : datos.dimensiones.clientes;
+
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-blue-200/80 bg-blue-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-[#001E50]">
+                    <BadgeDollarSign className="h-3.5 w-3.5 text-[#1677FF]" />
+                    Ventas de refacciones
+                </span>
+                <span className="rounded-md border border-blue-200 bg-white px-2 py-0.5 text-[10px] font-bold text-blue-700">
+                    Por fecha de emisión
+                </span>
+            </div>
+
+            <KpiGrid kpis={datos.kpis} columns={5} />
+
+            {datos.nota && (
+                <div className="flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50/80 p-2 text-[10px] font-semibold text-amber-900">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>{datos.nota}</span>
+                </div>
+            )}
+
+            {!datos.esAnual && (
+                <>
+                    <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+                    <PartesBarChart
+                        titulo={esLineas ? "Ventas por línea de producto" : "Ventas por cliente"}
+                        datos={datosGrafica}
+                        color={esLineas ? "#1677FF" : "#0F766E"}
+                    />
+                </>
+            )}
+        </div>
+    );
+}
+
+function ServicioBarChart({ titulo, datos = [], color = "#155E75", formato = "numero", etiqueta = "Órdenes" }) {
+    if (!datos.length) {
+        return (
+            <div className="flex min-h-[250px] items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 px-4 text-center text-xs italic text-slate-400">
+                No hay información para mostrar en el periodo seleccionado.
+            </div>
+        );
+    }
+
+    const esMoneda = formato === "moneda";
+    const formatearValor = esMoneda
+        ? (value) => formatoMonedaPartes(value)
+        : (value) => formatoNumeroPanel(value);
+
+    return (
+        <div className="space-y-2 rounded-xl border border-slate-100 bg-white p-2.5">
+            <div className="px-1 text-[11px] font-bold text-slate-500">{titulo}</div>
+            <div className="h-[250px] w-full pt-1">
+                <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={datos} margin={{ top: 8, right: 8, left: 2, bottom: 48 }}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                        <XAxis
+                            dataKey="name"
+                            interval={0}
+                            angle={-24}
+                            textAnchor="end"
+                            height={65}
+                            tick={{ fontSize: 8.5, fill: "#475569" }}
+                            tickFormatter={(value) => String(value).length > 18 ? `${String(value).slice(0, 16)}…` : value}
+                        />
+                        <YAxis
+                            width={esMoneda ? 92 : 58}
+                            tick={{ fontSize: 8, fill: "#64748B" }}
+                            tickFormatter={esMoneda ? formatoEjeMoneda : formatoNumeroPanel}
+                            allowDecimals={false}
+                        />
+                        <Tooltip
+                            formatter={(value) => [formatearValor(value), esMoneda ? "Importe" : etiqueta]}
+                            labelFormatter={(label) => label}
+                            contentStyle={{ borderRadius: "10px", fontSize: "11px", fontWeight: "bold" }}
+                        />
+                        <Bar dataKey="valor" fill={color} radius={[5, 5, 0, 0]} maxBarSize={44} />
+                    </BarChart>
+                </ResponsiveContainer>
+            </div>
+        </div>
+    );
+}
+
+function ServicioPresupuestosRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("estatus");
+    if (!datos?.dimensiones) return null;
+    const opciones = [
+        { id: "estatus", label: "Estatus", icon: ClipboardList },
+        { id: "agencias", label: "Agencias", icon: Building2 },
+        { id: "asesores", label: "Asesores", icon: Users },
+    ];
+    const vistas = {
+        estatus: { titulo: "Monto presupuestado por estatus", datos: datos.dimensiones.estatus },
+        agencias: { titulo: "Monto presupuestado por agencia", datos: datos.dimensiones.agencias },
+        asesores: { titulo: "Monto presupuestado por asesor", datos: datos.dimensiones.asesores },
+    };
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-cyan-200/80 bg-cyan-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-[#155E75]"><ClipboardList className="h-3.5 w-3.5" />Presupuestos de servicio</span>
+                <span className="rounded-md border border-cyan-200 bg-white px-2 py-0.5 text-[10px] font-bold text-cyan-800">Por fecha de emisión</span>
+            </div>
+            <KpiGrid kpis={datos.kpis} columns={5} />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <ServicioBarChart titulo={vistas[vistaActiva].titulo} datos={vistas[vistaActiva].datos} formato="moneda" />
+        </div>
+    );
+}
+
+function ServicioGotaRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("agencias");
+    if (!datos?.dimensiones) return null;
+    const opciones = [
+        { id: "agencias", label: "Agencias", icon: Building2 },
+        { id: "tipos", label: "Tipo OS", icon: Wrench },
+        { id: "subtipos", label: "Subtipo", icon: ClipboardList },
+        { id: "antiguedad", label: "Antigüedad", icon: CalendarClock },
+    ];
+    const vistas = {
+        agencias: { titulo: "Monto de órdenes por agencia", datos: datos.dimensiones.agencias, formato: "moneda" },
+        tipos: { titulo: "Órdenes por tipo de servicio", datos: datos.dimensiones.tipos, formato: "numero" },
+        subtipos: { titulo: "Órdenes por subtipo", datos: datos.dimensiones.subtipos, formato: "numero" },
+        antiguedad: { titulo: "Órdenes por antigüedad en taller", datos: datos.dimensiones.antiguedad, formato: "numero" },
+    };
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-cyan-200/80 bg-cyan-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-[#155E75]"><Wrench className="h-3.5 w-3.5" />GOTA · Órdenes de taller</span>
+                <span className="rounded-md border border-cyan-200 bg-white px-2 py-0.5 text-[10px] font-bold text-cyan-800">Por fecha de apertura</span>
+            </div>
+            <KpiGrid kpis={datos.kpis} columns={5} />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <ServicioBarChart titulo={vistas[vistaActiva].titulo} datos={vistas[vistaActiva].datos} formato={vistas[vistaActiva].formato} />
+        </div>
+    );
+}
+
+function ServicioOrdenesFacturadasRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("agencias");
+    if (!datos?.dimensiones) return null;
+    const opciones = [
+        { id: "agencias", label: "Agencias", icon: Building2 },
+        { id: "tipos", label: "Tipo OS", icon: Wrench },
+        { id: "situaciones", label: "Situación", icon: ClipboardList },
+        { id: "garantias", label: "Garantía", icon: BadgeCheck },
+    ];
+    const vistas = {
+        agencias: { titulo: "Importe facturado por agencia", datos: datos.dimensiones.agencias, formato: "moneda" },
+        tipos: { titulo: "Órdenes facturadas por tipo", datos: datos.dimensiones.tipos, formato: "numero" },
+        situaciones: { titulo: "Órdenes facturadas por situación", datos: datos.dimensiones.situaciones, formato: "numero" },
+        garantias: { titulo: "Órdenes facturadas por garantía", datos: datos.dimensiones.garantias, formato: "numero" },
+    };
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-cyan-200/80 bg-cyan-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-[#155E75]"><Receipt className="h-3.5 w-3.5" />Órdenes facturadas</span>
+                <span className="rounded-md border border-cyan-200 bg-white px-2 py-0.5 text-[10px] font-bold text-cyan-800">Por fecha de cierre</span>
+            </div>
+            <KpiGrid kpis={datos.kpis} columns={5} />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <ServicioBarChart titulo={vistas[vistaActiva].titulo} datos={vistas[vistaActiva].datos} formato={vistas[vistaActiva].formato} />
+        </div>
+    );
+}
+
+function AutosUsadosAvaluosRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("etapas");
+    if (!datos?.dimensiones) return null;
+    const opciones = [
+        { id: "etapas", label: "Etapas", icon: ClipboardList },
+        { id: "agencias", label: "Agencias", icon: Building2 },
+        { id: "asesores", label: "Asesores", icon: Users },
+        { id: "marcas", label: "Marcas", icon: Car },
+        { id: "tiposToma", label: "Tipo de toma", icon: Package },
+    ];
+    const vistas = {
+        etapas: { titulo: "Avalúos por etapa del proceso", datos: datos.dimensiones.etapas },
+        agencias: { titulo: "Avalúos por agencia", datos: datos.dimensiones.agencias },
+        asesores: { titulo: "Avalúos por asesor", datos: datos.dimensiones.asesores },
+        marcas: { titulo: "Avalúos por marca", datos: datos.dimensiones.marcas },
+        tiposToma: { titulo: "Avalúos por tipo de toma", datos: datos.dimensiones.tiposToma },
+    };
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-indigo-900"><Car className="h-3.5 w-3.5" />Avalúos de autos usados</span>
+                <span className="rounded-md border border-indigo-200 bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-700">Por fecha de avalúo</span>
+            </div>
+            <KpiGrid kpis={datos.kpis} columns={4} />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <ServicioBarChart titulo={vistas[vistaActiva].titulo} datos={vistas[vistaActiva].datos} color="#3730A3" etiqueta="Avalúos" />
+        </div>
+    );
+}
+
+function AutosUsadosValuacionesRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("asesores");
+    if (!datos?.dimensiones) return null;
+    const opciones = [
+        { id: "asesores", label: "Asesores", icon: Users },
+        { id: "etapas", label: "Etapas", icon: ClipboardList },
+        { id: "tiposToma", label: "Tipo de toma", icon: Package },
+        { id: "marcas", label: "Marcas", icon: Car },
+    ];
+    const vistas = {
+        asesores: { titulo: "Valuaciones por asesor", datos: datos.dimensiones.asesores },
+        etapas: { titulo: "Valuaciones por etapa", datos: datos.dimensiones.etapas },
+        tiposToma: { titulo: "Valuaciones por tipo de toma", datos: datos.dimensiones.tiposToma },
+        marcas: { titulo: "Valuaciones por marca", datos: datos.dimensiones.marcas },
+    };
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-indigo-900"><BadgeCheck className="h-3.5 w-3.5" />Seguimiento de valuaciones</span>
+                <span className="rounded-md border border-indigo-200 bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-700">Por fecha de avalúo</span>
+            </div>
+            <KpiGrid kpis={datos.kpis} columns={4} />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <ServicioBarChart titulo={vistas[vistaActiva].titulo} datos={vistas[vistaActiva].datos} color="#3730A3" etiqueta="Valuaciones" />
+        </div>
+    );
+}
+
+function AutosUsadosInventarioRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("antiguedad");
+    if (!datos?.dimensiones) return null;
+    const opciones = [
+        { id: "antiguedad", label: "Antigüedad", icon: CalendarClock },
+        { id: "agencias", label: "Agencias", icon: Building2 },
+        { id: "estatus", label: "Estatus", icon: ClipboardList },
+        { id: "modelos", label: "Modelos", icon: Car },
+        { id: "origen", label: "Origen", icon: Package },
+    ];
+    const vistas = {
+        antiguedad: { titulo: "Vehículos por antigüedad en inventario", datos: datos.dimensiones.antiguedad },
+        agencias: { titulo: "Inventario por agencia", datos: datos.dimensiones.agencias },
+        estatus: { titulo: "Inventario por estatus", datos: datos.dimensiones.estatus },
+        modelos: { titulo: "Inventario por familia / modelo", datos: datos.dimensiones.modelos },
+        origen: { titulo: "Vehículos nacionales e importados", datos: datos.dimensiones.origen },
+    };
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-indigo-900"><Car className="h-3.5 w-3.5" />Inventario de autos usados</span>
+                <span className="rounded-md border border-indigo-200 bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-700">Corte actual · no afecta periodo</span>
+            </div>
+            <KpiGrid kpis={datos.kpis} columns={5} />
+            {datos.nota && <p className="text-[10px] font-semibold text-slate-500">{datos.nota}</p>}
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <ServicioBarChart titulo={vistas[vistaActiva].titulo} datos={vistas[vistaActiva].datos} color="#3730A3" etiqueta="Vehículos" />
+        </div>
+    );
+}
+
+function AutosUsadosVentasRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("meses");
+    if (!datos?.dimensiones) return null;
+    const opciones = [
+        { id: "meses", label: "Ingresos por mes", icon: CalendarDays },
+        { id: "asesores", label: "Asesores", icon: Users },
+        { id: "familias", label: "Modelos", icon: Car },
+        { id: "condicionesPago", label: "Condición de pago", icon: WalletCards },
+    ];
+    const vistas = {
+        meses: { titulo: "Ingresos por mes de emisión", datos: datos.dimensiones.meses, formato: "moneda", etiqueta: "Ingresos" },
+        asesores: { titulo: "Unidades vendidas por asesor", datos: datos.dimensiones.asesores, formato: "numero", etiqueta: "Unidades" },
+        familias: { titulo: "Unidades vendidas por modelo", datos: datos.dimensiones.familias, formato: "numero", etiqueta: "Unidades" },
+        condicionesPago: { titulo: "Ventas por condición de pago", datos: datos.dimensiones.condicionesPago, formato: "numero", etiqueta: "Unidades" },
+    };
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-indigo-900"><BadgeDollarSign className="h-3.5 w-3.5" />Ventas de autos usados</span>
+                <span className="rounded-md border border-indigo-200 bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-700">Por fecha de emisión</span>
+            </div>
+            <KpiGrid kpis={datos.kpis} columns={5} />
+            {datos.nota && <p className="text-[10px] font-semibold text-slate-500">{datos.nota}</p>}
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <ServicioBarChart titulo={vistas[vistaActiva].titulo} datos={vistas[vistaActiva].datos} color="#3730A3" formato={vistas[vistaActiva].formato} etiqueta={vistas[vistaActiva].etiqueta} />
         </div>
     );
 }
@@ -1445,10 +1905,30 @@ function TarjetaPanel({ panel, filtros, onCambiarModulo, onCambiarSubmodulo, onE
                     <ComercialEntregasRenderer datos={datos} />
                 ) : datos?.tipo === "comercial_campanas_meta" ? (
                     <ComercialCampanasMetaRenderer datos={datos} />
+                ) : datos?.tipo === "usados_avaluos" ? (
+                    <AutosUsadosAvaluosRenderer datos={datos} />
+                ) : datos?.tipo === "usados_valuaciones" ? (
+                    <AutosUsadosValuacionesRenderer datos={datos} />
+                ) : datos?.tipo === "usados_inventario" ? (
+                    <AutosUsadosInventarioRenderer datos={datos} />
+                ) : datos?.tipo === "usados_ventas" ? (
+                    <AutosUsadosVentasRenderer datos={datos} />
                 ) : datos?.tipo === "autos_nuevos" ? (
                     <AutosNuevosRenderer datos={datos} />
                 ) : datos?.tipo === "inventario" ? (
                     <InventarioRenderer datos={datos} />
+                ) : datos?.tipo === "partes_obsolescencia" ? (
+                    <PartesObsolescenciaRenderer datos={datos} />
+                ) : datos?.tipo === "partes_compra" ? (
+                    <PartesCompraRenderer datos={datos} />
+                ) : datos?.tipo === "partes_venta" ? (
+                    <PartesVentaRenderer datos={datos} />
+                ) : datos?.tipo === "servicio_presupuestos" ? (
+                    <ServicioPresupuestosRenderer datos={datos} />
+                ) : datos?.tipo === "servicio_gota" ? (
+                    <ServicioGotaRenderer datos={datos} />
+                ) : datos?.tipo === "servicio_ordenes_facturadas" ? (
+                    <ServicioOrdenesFacturadasRenderer datos={datos} />
                 ) : datos?.tipo === "embudo" ? (
                     <EmbudoRenderer datos={datos} />
                 ) : null}

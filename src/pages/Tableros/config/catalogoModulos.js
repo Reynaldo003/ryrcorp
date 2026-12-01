@@ -121,8 +121,11 @@ export const CATALOGO_CRM = [
                 nombre: "Partes",
                 icon: ArchiveX,
                 color: "amber",
-                disponible: false,
+                disponible: true,
                 submodulos: [
+                    { id: "partes_obsolescencia", nombre: "Obsolescencia de Refacciones" },
+                    { id: "partes_compra_refacciones", nombre: "Compra de Refacciones" },
+                    { id: "partes_venta_refacciones", nombre: "Venta de Refacciones" },
                 ],
             },
             {
@@ -130,8 +133,11 @@ export const CATALOGO_CRM = [
                 nombre: "Servicio",
                 icon: Wrench,
                 color: "cyan",
-                disponible: false,
+                disponible: true,
                 submodulos: [
+                    { id: "servicio_presupuestos", nombre: "Presupuestos de Servicio" },
+                    { id: "servicio_gota", nombre: "GOTA - Órdenes de Taller" },
+                    { id: "servicio_ordenes_facturadas", nombre: "Órdenes Facturadas" },
                 ],
             },
             {
@@ -139,8 +145,12 @@ export const CATALOGO_CRM = [
                 nombre: "Autos Usados",
                 icon: Car,
                 color: "indigo",
-                disponible: false,
+                disponible: true,
                 submodulos: [
+                    { id: "usados_avaluos", nombre: "Avalúos" },
+                    { id: "usados_valuaciones", nombre: "Valuaciones" },
+                    { id: "usados_inventario", nombre: "Inventario de Usados" },
+                    { id: "usados_ventas", nombre: "Ventas de Usados" },
                 ],
             },
         ],
