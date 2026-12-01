@@ -242,9 +242,10 @@ export async function generarReporteVentas(config = {}, {
         nr_nota: reportFilters.nr_nota,
         producto_servicio: reportFilters.producto_servicio,
         venta_digital: reportFilters.venta_digital,
-        // El backend aplica antes de paginar el mismo criterio del dashboard:
-        // únicamente operaciones emitidas (Situacao = E).
-        solo_vendidas: condicionUso === "N" ? "1" : "",
+        // Mismo criterio del dashboard para nuevos y usados: operaciones E
+        // y deduplicación exacta en PostgreSQL, antes de contar y paginar.
+        solo_vendidas: "1",
+        sin_duplicados: "1",
         fecha_desde: buscarVIN ? "" : reportFilters.fecha_desde,
         fecha_hasta: buscarVIN ? "" : reportFilters.fecha_hasta,
     };

@@ -3,12 +3,46 @@
 import { api } from "../../../lib/apiPruebas";
 import { apiTraficoPiso } from "../../../lib/apiTraficoPiso";
 import { apiInventario } from "../../../lib/apiInventario";
-import { getVentasVNDashboard } from "../../../lib/apiVentasVN";
+import { apiAvaluos } from "../../../lib/apiAvaluos";
+import { getVentasVNDashboard, getVentasVNFilterOptions } from "../../../lib/apiVentasVN";
 import { apiCitas } from "../../../lib/apiCitas";
 import { apiPruebaManejo } from "../../../lib/apiPruebaManejo";
 import { apiCredito } from "../../../lib/apiCredito";
 import { apiEntregas } from "../../../lib/apiEntregas";
-import { Globe, FileText, CreditCard, Car, HandCoins, CalendarDays, AlertCircle, BadgeDollarSign, Users } from "lucide-react";
+import {
+    getRefaccionesObsolescenciaDashboard,
+    getOpcionesRefaccionesObsolescencia,
+} from "../../../lib/apiRefaccionesObsolescencia";
+import { getCompraRefTipificada, getCompraRefOpciones } from "../../../lib/apiCompraRef";
+import {
+    getVentaRefFacturas,
+    getVentaRefOpciones,
+    getVentaRefAnalisis,
+} from "../../../lib/apiVentaRef";
+import { getPresupuestosDashboard, getOpcionesPresupuestos } from "../../../lib/apiPresupuestos";
+import { getGotaDashboard, getGotaOpciones } from "../../../lib/apiGota";
+import { getOrdenesFacturadas, getOrdenesFacturadasOpciones } from "../../../lib/apiOrdenesFacturadas";
+import {
+    Globe,
+    FileText,
+    CreditCard,
+    Car,
+    HandCoins,
+    CalendarDays,
+    AlertCircle,
+    BadgeDollarSign,
+    BadgeCheck,
+    WalletCards,
+    Users,
+    Package,
+    Boxes,
+    ShoppingCart,
+    Receipt,
+    Percent,
+    Wrench,
+    Building2,
+    CalendarClock,
+} from "lucide-react";
 
 const MODELOS_COMERCIALES = ["E-CRAFTER", "CRAFTER", "AMAROK", "TRANSPORTER", "CADDY"];
 const ESTATUS_EXCLUIDOS = ["V", "O", "C", "D", "P", "T"];
@@ -729,6 +763,696 @@ async function cargarCampanasMetaTablero({ anio, mes, agencia }) {
 }
 
 /* =========================
+   PARTES: NORMALIZACIÓN Y CONSULTAS
+========================= */
+
+const CACHE_OPCIONES_AGENCIAS_PARTES = new Map();
+
+function numeroPartes(valor) {
+    const numero = Number(valor);
+    return Number.isFinite(numero) ? numero : 0;
+}
+
+function formatoNumeroPartes(valor, decimales = 0) {
+    return numeroPartes(valor).toLocaleString("es-MX", {
+        minimumFractionDigits: decimales,
+        maximumFractionDigits: decimales,
+    });
+}
+
+function formatoMonedaCompleta(valor) {
+    return new Intl.NumberFormat("es-MX", {
+        style: "currency",
+        currency: "MXN",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+    }).format(numeroPartes(valor));
+}
+
+function construirPeriodoPartes(filtros = {}) {
+    const anio = String(filtros.anio || new Date().getFullYear());
+    const meses = Array.isArray(filtros.meses) ? filtros.meses : [];
+    const mesSeleccionado = Number(meses[0]);
+    const esAnual = (
+        meses.length === 0 ||
+        meses.includes("anual") ||
+        meses.length === 12 ||
+        !Number.isInteger(mesSeleccionado) ||
+        mesSeleccionado < 1 ||
+        mesSeleccionado > 12
+    );
+    const pad = (valor) => String(valor).padStart(2, "0");
+
+    if (esAnual) {
+        return {
+            anio,
+            esAnual: true,
+            fecha_desde: `${anio}-01-01`,
+            fecha_hasta: `${anio}-12-31`,
+        };
+    }
+
+    const ultimoDia = new Date(Number(anio), mesSeleccionado, 0).getDate();
+    return {
+        anio,
+        esAnual: false,
+        fecha_desde: `${anio}-${pad(mesSeleccionado)}-01`,
+        fecha_hasta: `${anio}-${pad(mesSeleccionado)}-${pad(ultimoDia)}`,
+    };
+}
+
+function claveAgenciaPartes(valor) {
+    return normalizarTexto(valor).replace(/^vw\s*/i, "").trim();
+}
+
+async function obtenerOpcionesAgenciasPartes(clave, cargarOpciones) {
+    if (!CACHE_OPCIONES_AGENCIAS_PARTES.has(clave)) {
+        const promesa = cargarOpciones()
+            .then((respuesta) => Array.isArray(respuesta?.agencias) ? respuesta.agencias : [])
+            .catch((error) => {
+                CACHE_OPCIONES_AGENCIAS_PARTES.delete(clave);
+                console.warn(`No fue posible obtener las agencias de ${clave}:`, error);
+                return [];
+            });
+        CACHE_OPCIONES_AGENCIAS_PARTES.set(clave, promesa);
+    }
+
+    return CACHE_OPCIONES_AGENCIAS_PARTES.get(clave);
+}
+
+async function resolverAgenciaPartes(agencia, clave, cargarOpciones) {
+    if (!agencia || claveAgenciaPartes(agencia).startsWith("todas")) return "";
+
+    const opciones = await obtenerOpcionesAgenciasPartes(clave, cargarOpciones);
+    const buscada = claveAgenciaPartes(agencia);
+    const coincidencia = opciones.find((opcion) => claveAgenciaPartes(opcion) === buscada);
+
+    if (coincidencia) return coincidencia;
+
+    const agenciasConocidas = {
+        cordoba: "Vw Cordoba",
+        orizaba: "Vw Orizaba",
+        "poza rica": "Vw Poza Rica",
+        tuxpan: "Vw Tuxpan",
+        tuxtepec: "Vw Tuxtepec",
+    };
+
+    return agenciasConocidas[buscada] || String(agencia).trim();
+}
+
+async function cargarPartesObsolescencia(filtros, periodo) {
+    const agencia = await resolverAgenciaPartes(
+        filtros.agencia,
+        "obsolescencia",
+        getOpcionesRefaccionesObsolescencia,
+    );
+
+    const respuesta = await getRefaccionesObsolescenciaDashboard({
+        fecha_desde: periodo.fecha_desde,
+        fecha_hasta: periodo.fecha_hasta,
+        ...(agencia ? { agencia } : {}),
+    });
+
+    const totales = respuesta?.totales || {};
+    const graficas = respuesta?.graficas || {};
+
+    return {
+        tipo: "partes_obsolescencia",
+        kpis: [
+            {
+                label: "Valor de Inventario",
+                valor: formatoMonedaCompleta(totales.valor_inventario),
+                sub: `${formatoNumeroPartes(totales.existencia)} piezas físicas`,
+                icon: Package,
+            },
+            {
+                label: "Valor Obsoleto",
+                valor: formatoMonedaCompleta(totales.valor_obsoleto),
+                sub: `${formatoNumeroPartes(totales.porcentaje_obsolescencia, 1)}% del inventario`,
+                icon: AlertCircle,
+                alert: true,
+            },
+            {
+                label: "Valor Reservado",
+                valor: formatoMonedaCompleta(totales.valor_reservado),
+                sub: `${formatoNumeroPartes(totales.reservada)} piezas reservadas`,
+                icon: Boxes,
+            },
+            {
+                label: "Disponible",
+                valor: formatoMonedaCompleta(totales.valor_disponible),
+                sub: `${formatoNumeroPartes(totales.disponible)} piezas disponibles`,
+                icon: Package,
+            },
+            {
+                label: "Prom. sin Movimiento",
+                valor: `${formatoNumeroPartes(totales.promedio_dias_movimiento, 0)} días`,
+                sub: `${formatoNumeroPartes(totales.productos)} productos`,
+                icon: CalendarClock,
+            },
+        ],
+        dimensiones: {
+            porCapa: (graficas.por_capa || []).map((item) => ({
+                name: item.capa_obsolescencia || "Sin capa",
+                valor: numeroPartes(item.valor_inventario),
+                productos: numeroPartes(item.productos),
+            })),
+            porGrupo: (graficas.por_grupo || []).map((item) => ({
+                name: item.grupo_principal || "Sin grupo",
+                valor: numeroPartes(item.valor_inventario),
+                productos: numeroPartes(item.productos),
+            })),
+            porAntiguedad: (graficas.por_antiguedad || []).map((item) => ({
+                name: item.rango || "Sin dato",
+                valor: numeroPartes(item.valor_inventario),
+                productos: numeroPartes(item.productos),
+            })),
+        },
+    };
+}
+
+async function cargarPartesCompra(filtros, periodo) {
+    const agencia = await resolverAgenciaPartes(
+        filtros.agencia,
+        "compra",
+        getCompraRefOpciones,
+    );
+
+    const respuesta = await getCompraRefTipificada({
+        fecha_desde: periodo.fecha_desde,
+        fecha_hasta: periodo.fecha_hasta,
+        page: 1,
+        page_size: 1,
+        ...(agencia ? { agencia } : {}),
+    });
+
+    const metricas = respuesta?.metricas || {};
+    const analisis = respuesta?.analisis || {};
+    const total = numeroPartes(metricas.total);
+    const vwMexico = analisis.vw_mexico || {};
+    const autopart = analisis.autopart || {};
+    const porcentaje = (valor) => total > 0
+        ? `${((numeroPartes(valor) / total) * 100).toFixed(1)}% del total`
+        : "0.0% del total";
+
+    return {
+        tipo: "partes_compra",
+        kpis: [
+            {
+                label: "Facturación Total",
+                valor: formatoMonedaCompleta(total),
+                sub: `${formatoNumeroPartes(metricas.registros)} facturas`,
+                icon: ShoppingCart,
+            },
+            {
+                label: "Subtotal",
+                valor: formatoMonedaCompleta(metricas.subtotal),
+                sub: "Antes de impuestos",
+                icon: Receipt,
+            },
+            {
+                label: "Piezas Registradas",
+                valor: formatoNumeroPartes(metricas.cantidad_total, 2),
+                sub: "Cantidad acumulada",
+                icon: Package,
+            },
+            {
+                label: "Volkswagen de México",
+                valor: formatoMonedaCompleta(vwMexico.total),
+                sub: `${porcentaje(vwMexico.total)} · ${formatoNumeroPartes(vwMexico.facturas)} facturas`,
+                icon: Building2,
+            },
+            {
+                label: "Autopart (AP)",
+                valor: formatoMonedaCompleta(autopart.total),
+                sub: `${porcentaje(autopart.total)} · ${formatoNumeroPartes(autopart.facturas)} facturas · ${formatoNumeroPartes(autopart.cantidad, 2)} pzs.`,
+                icon: Wrench,
+            },
+        ],
+        dimensiones: {
+            agencias: (analisis.agencias || []).map((item) => ({
+                name: item.type || "Sin agencia",
+                valor: numeroPartes(item.total),
+                facturas: numeroPartes(item.facturas),
+            })),
+            proveedores: (analisis.proveedores || []).map((item) => ({
+                name: item.nombre || "Sin proveedor",
+                valor: numeroPartes(item.total),
+                facturas: numeroPartes(item.facturas),
+            })).slice(0, 8),
+        },
+    };
+}
+
+async function cargarPartesVenta(filtros, periodo) {
+    const agencia = await resolverAgenciaPartes(
+        filtros.agencia,
+        "venta",
+        getVentaRefOpciones,
+    );
+
+    const parametros = {
+        fecha_desde: periodo.fecha_desde,
+        fecha_hasta: periodo.fecha_hasta,
+        page: 1,
+        page_size: 1,
+        ...(agencia ? { agencia } : {}),
+    };
+
+    const respuesta = await getVentaRefFacturas(parametros);
+    const metricas = respuesta?.metricas || {};
+    let analisis = { lineas: [], clientes: [] };
+    let errorAnalisis = "";
+
+    if (!periodo.esAnual) {
+        try {
+            analisis = await getVentaRefAnalisis(parametros);
+        } catch (error) {
+            errorAnalisis = error?.message || "No fue posible cargar las gráficas de ventas.";
+        }
+    }
+
+    return {
+        tipo: "partes_venta",
+        esAnual: periodo.esAnual,
+        nota: periodo.esAnual
+            ? "Las gráficas de ventas están limitadas a periodos mensuales de hasta 32 días. Selecciona un mes para consultarlas."
+            : errorAnalisis,
+        kpis: [
+            {
+                label: "Venta Neta",
+                valor: formatoMonedaCompleta(metricas.venta_neta),
+                sub: "Valor de refacciones",
+                icon: BadgeDollarSign,
+            },
+            {
+                label: "Costo de Venta",
+                valor: formatoMonedaCompleta(metricas.costo_registrado),
+                sub: "Costo registrado",
+                icon: Receipt,
+            },
+            {
+                label: "Utilidad Bruta",
+                valor: formatoMonedaCompleta(metricas.utilidad_bruta),
+                sub: "Venta neta menos costo",
+                icon: HandCoins,
+            },
+            {
+                label: "Margen Bruto",
+                valor: `${formatoNumeroPartes(metricas.margen_utilidad, 2)}%`,
+                sub: "Utilidad sobre venta neta",
+                icon: Percent,
+            },
+            {
+                label: "Facturas",
+                valor: formatoNumeroPartes(metricas.facturas),
+                sub: `${formatoNumeroPartes(metricas.cantidad_total, 2)} piezas · ${formatoNumeroPartes(metricas.partidas)} partidas`,
+                icon: FileText,
+            },
+        ],
+        dimensiones: {
+            lineas: (analisis.lineas || []).map((item) => ({
+                name: item.nombre || "Sin línea",
+                valor: numeroPartes(item.ventas),
+                piezas: numeroPartes(item.piezas),
+                items: numeroPartes(item.items),
+                utilidad: numeroPartes(item.utilidad_bruta),
+                margen: numeroPartes(item.margen_bruto),
+            })),
+            clientes: (analisis.clientes || []).map((item) => ({
+                name: item.nombre || "Sin cliente",
+                valor: numeroPartes(item.ventas),
+                piezas: numeroPartes(item.piezas),
+                items: numeroPartes(item.items),
+                utilidad: numeroPartes(item.utilidad_bruta),
+                margen: numeroPartes(item.margen_bruto),
+            })),
+        },
+    };
+}
+
+/* =========================
+   SERVICIO: NORMALIZACIÓN Y CONSULTAS
+========================= */
+
+const CACHE_OPCIONES_AGENCIAS_SERVICIO = new Map();
+
+function formatoNumeroServicio(valor, decimales = 0) {
+    return numeroPartes(valor).toLocaleString("es-MX", {
+        minimumFractionDigits: decimales,
+        maximumFractionDigits: decimales,
+    });
+}
+
+function claveAgenciaServicio(valor) {
+    return normalizarTexto(valor).replace(/^vw\s*/i, "").trim();
+}
+
+async function resolverAgenciaServicio(agencia, clave, cargarOpciones, campo = "agencias") {
+    if (!agencia || claveAgenciaServicio(agencia).startsWith("todas")) return "";
+
+    if (!CACHE_OPCIONES_AGENCIAS_SERVICIO.has(clave)) {
+        const promesa = cargarOpciones()
+            .then((respuesta) => Array.isArray(respuesta?.[campo]) ? respuesta[campo] : [])
+            .catch((error) => {
+                CACHE_OPCIONES_AGENCIAS_SERVICIO.delete(clave);
+                console.warn(`No fue posible obtener las agencias de ${clave}:`, error);
+                return [];
+            });
+        CACHE_OPCIONES_AGENCIAS_SERVICIO.set(clave, promesa);
+    }
+
+    const opciones = await CACHE_OPCIONES_AGENCIAS_SERVICIO.get(clave);
+    const buscada = claveAgenciaServicio(agencia);
+    const coincidencia = opciones.find((opcion) => claveAgenciaServicio(opcion) === buscada);
+    if (coincidencia) return coincidencia;
+
+    const agenciasConocidas = {
+        cordoba: "Vw Cordoba",
+        orizaba: "Vw Orizaba",
+        "poza rica": "Vw Poza Rica",
+        tuxpan: "Vw Tuxpan",
+        tuxtepec: "Vw Tuxtepec",
+    };
+    return agenciasConocidas[buscada] || String(agencia).trim();
+}
+
+function agruparPorEtiqueta(items = [], campoEtiqueta, campoValor, nombreValor = "valor") {
+    const mapa = new Map();
+    items.forEach((item) => {
+        const etiqueta = String(item?.[campoEtiqueta] ?? "").trim() || "Sin clasificación";
+        mapa.set(etiqueta, (mapa.get(etiqueta) || 0) + numeroPartes(item?.[campoValor]));
+    });
+    return [...mapa.entries()]
+        .map(([name, valor]) => ({ name, [nombreValor]: valor, valor }))
+        .sort((a, b) => b.valor - a.valor);
+}
+
+async function cargarServicioPresupuestos(filtros, periodo) {
+    const agencia = await resolverAgenciaServicio(
+        filtros.agencia,
+        "presupuestos",
+        getOpcionesPresupuestos,
+        "agencias",
+    );
+    const respuesta = await getPresupuestosDashboard({
+        fecha_desde: periodo.fecha_desde,
+        fecha_hasta: periodo.fecha_hasta,
+        ...(agencia ? { agencia } : {}),
+    });
+    const totales = respuesta?.totales || {};
+    const refacciones = respuesta?.refacciones || {};
+    const graficas = respuesta?.graficas || {};
+
+    return {
+        tipo: "servicio_presupuestos",
+        kpis: [
+            { label: "Presupuestos", valor: formatoNumeroServicio(totales.presupuestos), sub: `${formatoNumeroServicio(totales.registros)} registros`, icon: FileText },
+            { label: "Monto total", valor: formatoMonedaCompleta(totales.monto_total), sub: "Importe presupuestado", icon: BadgeDollarSign },
+            { label: "Mano de obra", valor: formatoMonedaCompleta(totales.monto_mano_obra), sub: "Importe de servicios", icon: Wrench },
+            { label: "Refacciones", valor: formatoMonedaCompleta(totales.monto_productos), sub: `${formatoNumeroServicio(refacciones.cantidad_refacciones, 2)} piezas`, icon: Package },
+            { label: "Con refacciones", valor: formatoNumeroServicio(refacciones.presupuestos_con_refacciones), sub: `${formatoNumeroServicio(refacciones.lineas_refaccion)} líneas`, icon: Boxes },
+        ],
+        dimensiones: {
+            estatus: (graficas.por_estatus || []).map((item) => ({ name: item.estatus || "Sin estatus", valor: numeroPartes(item.monto_total), cantidad: numeroPartes(item.presupuestos) })),
+            agencias: (graficas.por_agencia || []).map((item) => ({ name: item.agencia || "Sin agencia", valor: numeroPartes(item.monto_total), cantidad: numeroPartes(item.presupuestos) })),
+            asesores: (graficas.por_asesor || []).map((item) => ({ name: item.nm_funcionario || "Sin asesor", valor: numeroPartes(item.monto_total), cantidad: numeroPartes(item.presupuestos) })),
+        },
+    };
+}
+
+async function cargarServicioGota(filtros, periodo) {
+    const agencia = await resolverAgenciaServicio(
+        filtros.agencia,
+        "gota",
+        getGotaOpciones,
+        "agencia",
+    );
+    const respuesta = await getGotaDashboard({
+        fecha_desde: periodo.fecha_desde,
+        fecha_hasta: periodo.fecha_hasta,
+        ...(agencia ? { agencia } : {}),
+    });
+    const totales = respuesta?.totales || {};
+    const graficas = respuesta?.graficas || {};
+
+    return {
+        tipo: "servicio_gota",
+        kpis: [
+            { label: "Órdenes en taller", valor: formatoNumeroServicio(totales.ordenes), sub: `${formatoNumeroServicio(totales.ordenes_unicas)} OS únicas`, icon: Wrench },
+            { label: "Monto total", valor: formatoMonedaCompleta(totales.monto_total), sub: "Importe registrado", icon: BadgeDollarSign },
+            { label: "Días promedio", valor: formatoNumeroServicio(totales.dias_promedio, 1), sub: "Permanencia en taller", icon: CalendarDays },
+            { label: "Permanencia máxima", valor: `${formatoNumeroServicio(totales.dias_maximo)} días`, sub: "Mayor antigüedad registrada", icon: CalendarClock },
+            { label: "Agencias", valor: formatoNumeroServicio(totales.agencias), sub: "Con órdenes en el periodo", icon: Building2 },
+        ],
+        dimensiones: {
+            agencias: (graficas.por_agencia || []).map((item) => ({ name: item.agencia || "Sin agencia", valor: numeroPartes(item.monto_total), cantidad: numeroPartes(item.ordenes) })),
+            tipos: (graficas.por_tipo || []).map((item) => ({ name: item.tp_os || "Sin tipo", valor: numeroPartes(item.ordenes) })),
+            subtipos: (graficas.por_subtipo || []).map((item) => ({ name: item.subtipo_os || "Sin subtipo", valor: numeroPartes(item.ordenes) })),
+            antiguedad: agruparPorEtiqueta(graficas.por_antiguedad || [], "rango", "ordenes"),
+        },
+    };
+}
+
+async function cargarServicioOrdenesFacturadas(filtros, periodo) {
+    const agencia = await resolverAgenciaServicio(
+        filtros.agencia,
+        "ordenes_facturadas",
+        getOrdenesFacturadasOpciones,
+        "agencias",
+    );
+    // El endpoint calcula métricas y gráficas sobre todo el conjunto filtrado;
+    // page_size=1 evita descargar registros que el tablero no necesita.
+    const respuesta = await getOrdenesFacturadas({
+        fecha_desde: periodo.fecha_desde,
+        fecha_hasta: periodo.fecha_hasta,
+        page: 1,
+        page_size: 1,
+        ...(agencia ? { agencia } : {}),
+    });
+    const metricas = respuesta?.metricas || {};
+    const graficas = respuesta?.graficas || {};
+
+    return {
+        tipo: "servicio_ordenes_facturadas",
+        kpis: [
+            { label: "Órdenes facturadas", valor: formatoNumeroServicio(metricas.ordenes), sub: `${formatoNumeroServicio(metricas.requisiciones)} requisiciones · ${formatoNumeroServicio(metricas.partidas)} partidas`, icon: FileText },
+            { label: "Refacciones", valor: formatoMonedaCompleta(metricas.valor_productos), sub: "Importe de productos", icon: Package },
+            { label: "Mano de obra", valor: formatoMonedaCompleta(metricas.mano_obra), sub: "Importe facturado", icon: Wrench },
+            { label: "Refacciones + MO", valor: formatoMonedaCompleta(metricas.refacciones_mano_obra), sub: "Importe combinado", icon: BadgeDollarSign },
+            { label: "Descuentos", valor: formatoMonedaCompleta(metricas.descuentos), sub: "Descuentos registrados", icon: Percent },
+        ],
+        dimensiones: {
+            agencias: (graficas.por_agencia || []).map((item) => ({ name: item.agencia || "Sin agencia", valor: numeroPartes(item.total), cantidad: numeroPartes(item.ordenes) })),
+            tipos: (graficas.por_tipo_os || []).map((item) => ({ name: item.tipo || "Sin tipo", valor: numeroPartes(item.ordenes) })),
+            situaciones: (graficas.por_situacion || []).map((item) => ({ name: item.situacion || "Sin situación", valor: numeroPartes(item.ordenes) })),
+            garantias: (graficas.por_garantia || []).map((item) => ({ name: item.garantia || "Sin dato", valor: numeroPartes(item.ordenes) })),
+        },
+    };
+}
+
+/* =========================
+   AUTOS USADOS: FUENTES Y AGREGACIONES
+========================= */
+
+function numeroUsados(valor) {
+    if (valor === null || valor === undefined || valor === "") return 0;
+    const limpio = String(valor).replace(/[$,\s]/g, "");
+    const numero = Number(limpio);
+    return Number.isFinite(numero) ? numero : 0;
+}
+
+function agruparUsados(registros = [], obtenerEtiqueta, limite = 10) {
+    const mapa = new Map();
+    for (const registro of registros) {
+        const bruto = obtenerEtiqueta(registro);
+        const nombre = String(bruto ?? "").trim() || "Sin dato";
+        mapa.set(nombre, (mapa.get(nombre) || 0) + 1);
+    }
+    return Array.from(mapa.entries())
+        .map(([name, valor]) => ({ name, valor }))
+        .sort((a, b) => b.valor - a.valor)
+        .slice(0, limite);
+}
+
+function porcentajeUsados(valor, total) {
+    return total > 0 ? Number(((valor / total) * 100).toFixed(1)) : 0;
+}
+
+async function cargarRegistrosAvaluos(filtros, periodo) {
+    const agencia = filtros.agencia && !["Todas", "Todas las agencias"].includes(filtros.agencia)
+        ? normalizaAgenciaGrupo(filtros.agencia)
+        : "";
+
+    return apiAvaluos.listAll({
+        page_size: 100,
+        desde: periodo.fecha_desde,
+        hasta: periodo.fecha_hasta,
+        ...(agencia ? { agencia } : {}),
+    });
+}
+
+async function cargarUsadosAvaluos(filtros, periodo) {
+    const registros = await cargarRegistrosAvaluos(filtros, periodo);
+    const total = registros.length;
+    const cerrados = registros.filter((item) => /cerrad|concluid|aceptad|finaliz/i.test(String(item?.etapa_proceso || ""))).length;
+    const totalOferta = registros.reduce((suma, item) => suma + numeroUsados(item?.oferta_economica), 0);
+    const totalEstimado = registros.reduce((suma, item) => suma + numeroUsados(item?.costo_estimado), 0);
+
+    return {
+        tipo: "usados_avaluos",
+        kpis: [
+            { label: "Avalúos registrados", valor: formatoNumeroPartes(total), sub: "Registros del periodo", icon: Car },
+            { label: "Cerrados", valor: formatoNumeroPartes(cerrados), sub: `${porcentajeUsados(cerrados, total)}% del total`, icon: BadgeCheck },
+            { label: "Oferta económica", valor: formatoMonedaCompleta(totalOferta), sub: "Suma de ofertas registradas", icon: BadgeDollarSign },
+            { label: "Costo estimado", valor: formatoMonedaCompleta(totalEstimado), sub: "Suma de costos estimados", icon: WalletCards },
+        ],
+        dimensiones: {
+            etapas: agruparUsados(registros, (item) => item?.etapa_proceso),
+            agencias: agruparUsados(registros, (item) => item?.agencia),
+            asesores: agruparUsados(registros, (item) => item?.asesor_ventas),
+            marcas: agruparUsados(registros, (item) => item?.marca_auto),
+            tiposToma: agruparUsados(registros, (item) => item?.tipo_toma),
+        },
+        resumen: { total, cerrados, totalOferta, totalEstimado },
+    };
+}
+
+async function cargarUsadosValuaciones(filtros, periodo) {
+    const registros = await cargarRegistrosAvaluos(filtros, periodo);
+    const total = registros.length;
+    const cerrados = registros.filter((item) => /cerrad|concluid|aceptad|finaliz/i.test(String(item?.etapa_proceso || ""))).length;
+    const diasPeriodo = periodo.esAnual
+        ? (new Date(Number(periodo.anio), 1, 29).getMonth() === 1 ? 366 : 365)
+        : new Date(Number(periodo.anio), Number(periodo.mes) || 1, 0).getDate();
+    const promedioDiario = diasPeriodo > 0 ? total / diasPeriodo : 0;
+
+    return {
+        tipo: "usados_valuaciones",
+        kpis: [
+            { label: "Valuaciones", valor: formatoNumeroPartes(total), sub: periodo.esAnual ? `Acumulado ${periodo.anio}` : `Periodo ${periodo.mes}/${periodo.anio}`, icon: FileText },
+            { label: "Cerradas", valor: formatoNumeroPartes(cerrados), sub: `${porcentajeUsados(cerrados, total)}% de valuaciones`, icon: BadgeCheck },
+            { label: "Promedio diario", valor: formatoNumeroPartes(promedioDiario, 1), sub: "Valuaciones por día calendario", icon: CalendarDays },
+            { label: "No cerradas", valor: formatoNumeroPartes(Math.max(total - cerrados, 0)), sub: "Registros sin etapa de cierre", icon: CalendarClock },
+        ],
+        dimensiones: {
+            asesores: agruparUsados(registros, (item) => item?.asesor_ventas),
+            etapas: agruparUsados(registros, (item) => item?.etapa_proceso),
+            tiposToma: agruparUsados(registros, (item) => item?.tipo_toma),
+            marcas: agruparUsados(registros, (item) => item?.marca_auto),
+        },
+        resumen: { total, cerrados, promedioDiario },
+    };
+}
+
+async function cargarUsadosInventario(filtros) {
+    const filtrosDisponibles = await apiInventario.getFiltros();
+    const agencias = Array.isArray(filtrosDisponibles?.agencias) ? filtrosDisponibles.agencias : [];
+    const agenciaSeleccionada = filtros.agencia && !["Todas", "Todas las agencias"].includes(filtros.agencia)
+        ? filtros.agencia
+        : "";
+    const agenciaEncontrada = agenciaSeleccionada
+        ? agencias.find((item) => coincideAgencia(item?.nombre || item?.agenciaNombre || item?.codigo, agenciaSeleccionada))
+        : null;
+
+    const respuesta = await apiInventario.getDashboard({
+        condicion: "U",
+        ...(agenciaEncontrada?.codigo ? { agencia: agenciaEncontrada.codigo } : {}),
+    });
+
+    const vehiculos = Array.isArray(respuesta?.vehiculos) ? respuesta.vehiculos : [];
+    const diasValidos = vehiculos
+        .map((item) => item?.diasEnStock)
+        .filter((valor) => valor !== null && valor !== undefined && valor !== "")
+        .map((valor) => Number(valor))
+        .filter((dias) => Number.isFinite(dias) && dias >= 0);
+    const promedioDias = diasValidos.length
+        ? diasValidos.reduce((suma, dias) => suma + dias, 0) / diasValidos.length
+        : 0;
+    const fueraGracia = diasValidos.filter((dias) => dias > 30).length;
+    const total = vehiculos.length;
+
+    const antiguedad = (respuesta?.antiguedad || []).map((item) => ({
+        name: item.rango || "Sin rango",
+        valor: numeroUsados(item.total),
+        cantidad: numeroUsados(item.total),
+        porcentaje: porcentajeUsados(item.total, total),
+    }));
+
+    return {
+        tipo: "usados_inventario",
+        nota: "Inventario de usados con corte actual. El filtro global de año y mes no modifica las existencias.",
+        kpis: [
+            { label: "Unidades en stock", valor: formatoNumeroPartes(total), sub: "Vehículos usados disponibles", icon: Car },
+            { label: "Valor de inventario", valor: formatoMonedaCompleta(respuesta?.costoTotal), sub: "Valor de compra registrado", icon: BadgeDollarSign },
+            { label: "Antigüedad promedio", valor: `${formatoNumeroPartes(promedioDias, 1)} días`, sub: "Días en inventario", icon: CalendarClock },
+            { label: "Más de 30 días", valor: formatoNumeroPartes(fueraGracia), sub: "Fuera del periodo de gracia", icon: AlertCircle },
+            { label: "Familias / modelos", valor: formatoNumeroPartes((respuesta?.porMarca || []).length), sub: "En inventario", icon: Package },
+        ],
+        dimensiones: {
+            agencias: (respuesta?.porAgencia || []).map((item) => ({ name: item.agenciaNombre || item.agencia || "Sin agencia", valor: numeroUsados(item.total) })),
+            estatus: (respuesta?.porEstatus || []).map((item) => ({ name: item.estatusNombre || item.estatus || "Sin estatus", valor: numeroUsados(item.total) })),
+            modelos: (respuesta?.porMarca || []).map((item) => ({ name: item.familia || item.marca || "Sin modelo", valor: numeroUsados(item.total) })).sort((a, b) => b.valor - a.valor).slice(0, 10),
+            antiguedad,
+            origen: (respuesta?.nacionalImportado || []).map((item) => ({ name: item.tipoNombre || item.tipo || "Sin dato", valor: numeroUsados(item.total) })),
+        },
+        resumen: { total, costoTotal: numeroUsados(respuesta?.costoTotal), promedioDias, fueraGracia },
+    };
+}
+
+async function cargarUsadosVentas(filtros, periodo, agenciaLimpia) {
+    let agenciaAPI = "";
+    if (agenciaLimpia) {
+        try {
+            const opciones = await getVentasVNFilterOptions({ cond_uso: "U", column: "agencia" });
+            const valores = Array.isArray(opciones?.values) ? opciones.values : [];
+            agenciaAPI = valores.find((valor) => coincideAgencia(valor, agenciaLimpia)) || "";
+        } catch (error) {
+            console.warn("No fue posible resolver la agencia de Ventas de Usados:", error);
+        }
+        if (!agenciaAPI) agenciaAPI = agenciaLimpia;
+    }
+
+    const respuesta = await getVentasVNDashboard({
+        cond_uso: "U",
+        fecha_desde: periodo.fecha_desde,
+        fecha_hasta: periodo.fecha_hasta,
+        ...(agenciaAPI ? { agencia: agenciaAPI } : {}),
+    });
+
+    const totales = respuesta?.totales || {};
+    const graficas = respuesta?.graficas || {};
+    const unidades = numeroUsados(totales.unidades_vendidas);
+    const ingresos = numeroUsados(totales.ingresos);
+    const costo = numeroUsados(totales.costo);
+    const utilidad = ingresos - costo;
+    const margen = ingresos > 0 ? (utilidad / ingresos) * 100 : 0;
+
+    return {
+        tipo: "usados_ventas",
+        nota: "Se consideran ventas emitidas (situación E), agrupadas por fecha de emisión.",
+        kpis: [
+            { label: "Unidades vendidas", valor: formatoNumeroPartes(unidades), sub: `${formatoNumeroPartes(totales.ventas_digitales)} ventas digitales`, icon: Car },
+            { label: "Ingresos", valor: formatoMonedaCompleta(ingresos), sub: "Ingresos de ventas emitidas", icon: BadgeDollarSign },
+            { label: "Costo", valor: formatoMonedaCompleta(costo), sub: "Costo registrado", icon: WalletCards },
+            { label: "Utilidad estimada", valor: formatoMonedaCompleta(utilidad), sub: "Ingresos menos costo", icon: TrendingUp, alert: utilidad < 0 },
+            { label: "Margen", valor: `${formatoNumeroPartes(margen, 2)}%`, sub: "Utilidad sobre ingresos", icon: Percent },
+        ],
+        dimensiones: {
+            meses: (graficas.por_mes || []).map((item) => ({
+                name: item.periodo || `${item.mes || ""}/${item.anio || ""}`,
+                valor: numeroUsados(item.ingresos),
+                cantidad: numeroUsados(item.unidades_vendidas),
+            })),
+            asesores: (graficas.por_asesor || []).map((item) => ({ name: item.asesor || "Sin asesor", valor: numeroUsados(item.unidades_vendidas) })).sort((a, b) => b.valor - a.valor).slice(0, 10),
+            familias: (graficas.por_familia || []).map((item) => ({ name: item.familia || "Sin familia", valor: numeroUsados(item.unidades_vendidas) })).sort((a, b) => b.valor - a.valor).slice(0, 10),
+            condicionesPago: (graficas.por_condicion_pago || []).map((item) => ({ name: item.condicion_pago || "Sin condición", valor: numeroUsados(item.unidades_vendidas) })).sort((a, b) => b.valor - a.valor).slice(0, 10),
+        },
+        resumen: { unidades, ingresos, costo, utilidad, margen, ventasDigitales: numeroUsados(totales.ventas_digitales) },
+    };
+}
+
+/* =========================
    SERVICIO PRINCIPAL
 ========================= */
 
@@ -744,6 +1468,59 @@ export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {})
     const esTodas = !filtros.agencia || filtros.agencia === "Todas las agencias" || filtros.agencia === "Todas";
     const agenciaSeleccionada = esTodas ? "" : filtros.agencia;
     const agenciaLimpia = agenciaSeleccionada ? agenciaSeleccionada.replace(/^VW\s+/i, "").trim() : "";
+
+    if (moduloId === "usados") {
+        const periodoUsados = {
+            anio: String(anio),
+            esAnual,
+            mes: mesNum,
+            fecha_desde: mesStart,
+            fecha_hasta: mesEnd,
+        };
+
+        if (submoduloId === "usados_avaluos") {
+            return cargarUsadosAvaluos(filtros, periodoUsados);
+        }
+        if (submoduloId === "usados_valuaciones") {
+            return cargarUsadosValuaciones(filtros, periodoUsados);
+        }
+        if (submoduloId === "usados_inventario") {
+            return cargarUsadosInventario(filtros);
+        }
+        if (submoduloId === "usados_ventas") {
+            return cargarUsadosVentas(filtros, periodoUsados, agenciaLimpia);
+        }
+    }
+
+    if (moduloId === "servicio") {
+        const periodoServicio = construirPeriodoPartes(filtros);
+
+        if (submoduloId === "servicio_presupuestos") {
+            return cargarServicioPresupuestos(filtros, periodoServicio);
+        }
+        if (submoduloId === "servicio_gota") {
+            return cargarServicioGota(filtros, periodoServicio);
+        }
+        if (submoduloId === "servicio_ordenes_facturadas") {
+            return cargarServicioOrdenesFacturadas(filtros, periodoServicio);
+        }
+    }
+
+    if (moduloId === "partes") {
+        const periodoPartes = construirPeriodoPartes(filtros);
+
+        if (submoduloId === "partes_obsolescencia") {
+            return cargarPartesObsolescencia(filtros, periodoPartes);
+        }
+
+        if (submoduloId === "partes_compra_refacciones") {
+            return cargarPartesCompra(filtros, periodoPartes);
+        }
+
+        if (submoduloId === "partes_venta_refacciones") {
+            return cargarPartesVenta(filtros, periodoPartes);
+        }
+    }
 
     /* =========================
        PROSPECTOS DIGITALES
