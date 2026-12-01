@@ -573,7 +573,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
             </div>
 
             <div className="max-h-[62vh] overflow-auto overscroll-contain" role="region" aria-label="Tabla de vehículos de retención" tabIndex={0}>
-                <table className="min-w-full table-fixed text-sm">                    
+                <table className="min-w-full table-fixed text-sm">
                     <colgroup>
                         <col className="w-[8%]" />
                         <col className="w-[17%]" />
@@ -596,7 +596,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Vehículo</div>
-                            </th>                            
+                            </th>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">
                                     Tipo de OS
@@ -700,7 +700,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                                         {item.marca} {item.modelo_nombre}
                                     </div>
                                     <div className="truncate text-xs text-slate-400">{item.vin || "—"}</div>
-                                </td>                                
+                                </td>
                                 <td className="border-b border-r border-slate-100 px-3 py-2.5 text-xs font-semibold text-slate-600 whitespace-nowrap">
                                     {item.tipo_orden || "—"}
                                 </td>
@@ -1617,171 +1617,171 @@ function VistaGraficas({ datos, segmento, onAbrirDetalle }) {
             {/* Columnas independientes: cada tarjeta conserva su altura natural y no deja paneles estirados. */}
             <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
                 <div className="min-w-0 space-y-4">
-                {/* Dealer: dona y desglose en una misma tarjeta */}
-                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <EncabezadoGrafica icono={CarFront} titulo="Vehículos por dealer" descripcion="Distribución por concesionario" dato={`${numero(totalDealer)} vehículos`} />
-                    {totalDealer > 0 ? (
-                        <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-100 bg-white p-2 sm:grid-cols-2">
-                            <ReactECharts option={opcionPorDealer} style={{ height: 255, width: "100%" }} notMerge onEvents={interaccionDonas.dealer} />
-                            <div className="space-y-3">
-                                {porDealer.map((item, index) => {
-                                    const pct = totalDealer ? 100 * item.vehiculos / totalDealer : 0;
-                                    const color = COLORES_DEALER[index % COLORES_DEALER.length];
-                                    return (
-                                        <button key={item.name} type="button" aria-expanded={dealerExpandido === item.name} onClick={() => setDealerExpandido((actual) => actual === item.name ? "" : item.name)} className={`w-full rounded-xl border px-3 py-3 text-left transition hover:border-blue-300 hover:bg-blue-50 ${dealerExpandido === item.name ? "border-blue-300 bg-blue-50" : "border-slate-100 bg-slate-50/80"}`}>
-                                            <div className="flex items-center justify-between gap-2">
-                                                <div className="flex min-w-0 items-center gap-2 text-xs font-extrabold text-[#071D49]">
-                                                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-                                                    <span className="truncate" title={item.name}>{item.name}</span>
+                    {/* Dealer: dona y desglose en una misma tarjeta */}
+                    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <EncabezadoGrafica icono={CarFront} titulo="Vehículos por dealer" descripcion="Distribución por concesionario" dato={`${numero(totalDealer)} vehículos`} />
+                        {totalDealer > 0 ? (
+                            <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-100 bg-white p-2 sm:grid-cols-2">
+                                <ReactECharts option={opcionPorDealer} style={{ height: 255, width: "100%" }} notMerge onEvents={interaccionDonas.dealer} />
+                                <div className="space-y-3">
+                                    {porDealer.map((item, index) => {
+                                        const pct = totalDealer ? 100 * item.vehiculos / totalDealer : 0;
+                                        const color = COLORES_DEALER[index % COLORES_DEALER.length];
+                                        return (
+                                            <button key={item.name} type="button" aria-expanded={dealerExpandido === item.name} onClick={() => setDealerExpandido((actual) => actual === item.name ? "" : item.name)} className={`w-full rounded-xl border px-3 py-3 text-left transition hover:border-blue-300 hover:bg-blue-50 ${dealerExpandido === item.name ? "border-blue-300 bg-blue-50" : "border-slate-100 bg-slate-50/80"}`}>
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex min-w-0 items-center gap-2 text-xs font-extrabold text-[#071D49]">
+                                                        <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                                                        <span className="truncate" title={item.name}>{item.name}</span>
+                                                    </div>
+                                                    <span className="text-sm font-black text-[#071D49]">{pct.toFixed(1)}%</span>
                                                 </div>
-                                                <span className="text-sm font-black text-[#071D49]">{pct.toFixed(1)}%</span>
+                                                <div className="mt-1 text-xs font-medium text-slate-500">{numero(item.vehiculos)} vehículos</div>
+                                                <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+                                                    <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
+                                                </div>
+                                                <div className="mt-2 text-[10px] font-semibold text-blue-700">{dealerExpandido === item.name ? "Ocultar vehículos ↑" : "Ver vehículos y modelos ↓"}</div>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                                {dealerExpandido ? <div className="sm:col-span-2"><FichaVehiculosGrafica titulo={`Agencia · ${dealerExpandido}`} registros={gruposDealer} onCerrar={() => setDealerExpandido("")} onAbrirDetalle={onAbrirDetalle} /></div> : null}
+                            </div>
+                        ) : (
+                            <div className="flex h-[240px] items-center justify-center text-sm text-slate-400">Sin vehículos para mostrar</div>
+                        )}
+                    </section>
+
+                    {/* Modelos -> versiones -> VIN: despliegue similar al Inventario de Gestión de Negocio */}
+                    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <EncabezadoGrafica icono={CarFront} titulo="Modelos y versiones" descripcion="Haz clic en un modelo para desplegar sus versiones y vehículos" dato={`${familias.length} familias`} />
+                        <div className="mb-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3">
+                            <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                            <input value={busquedaModelo} onChange={(e) => setBusquedaModelo(e.target.value)} placeholder="Buscar modelo o versión..." className="h-9 min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none" />
+                            {busquedaModelo ? <button type="button" onClick={() => setBusquedaModelo("")} aria-label="Limpiar búsqueda"><X className="h-3.5 w-3.5 text-slate-500" /></button> : null}
+                        </div>
+                        <div className="max-h-[475px] space-y-2 overflow-y-auto pr-1">
+                            {familiasVisibles.length === 0 ? <p className="py-8 text-center text-xs text-slate-500">Sin modelos coincidentes</p> : null}
+                            {familiasVisibles.map((grupo, indice) => {
+                                const abierto = modeloExpandido === grupo.nombre;
+                                const proporcion = totalGraficas ? 100 * grupo.registros.length / totalGraficas : 0;
+                                const versiones = [...grupo.versiones.entries()].sort((a, b) => b[1].length - a[1].length);
+                                return (
+                                    <div key={grupo.nombre} className={`overflow-hidden rounded-xl border transition ${abierto ? "border-blue-300 bg-blue-50/40" : "border-slate-200 bg-slate-50/50"}`}>
+                                        <button type="button" aria-expanded={abierto} onClick={() => { setModeloExpandido(abierto ? "" : grupo.nombre); setVersionExpandida(""); }} className="w-full px-3 py-3 text-left hover:bg-blue-50">
+                                            <div className="flex items-center gap-2">
+                                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#071D49] text-white">{abierto ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</span>
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-extrabold text-[#071D49]">
+                                                        <span className="truncate" title={grupo.nombre}>{grupo.nombre}</span>
+                                                        <span className="shrink-0">{numero(grupo.registros.length)} vehículos · {proporcion.toFixed(1)}%</span>
+                                                    </div>
+                                                    <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
+                                                        <div className="h-full rounded-full bg-gradient-to-r from-[#071D49] to-[#1682F4]" style={{ width: `${proporcion}%` }} />
+                                                    </div>
+                                                </div>
                                             </div>
-                                            <div className="mt-1 text-xs font-medium text-slate-500">{numero(item.vehiculos)} vehículos</div>
-                                            <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
-                                                <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
+                                            <div className="mt-1 pl-9 text-[10px] font-medium text-slate-500">{versiones.length} {versiones.length === 1 ? "versión registrada" : "versiones registradas"}</div>
+                                        </button>
+                                        {abierto ? (
+                                            <div className="space-y-2 border-t border-blue-100 bg-white p-2 sm:p-3">
+                                                {versiones.map(([version, vehiculos]) => {
+                                                    const llave = `${grupo.nombre}::${version}`;
+                                                    const ver = versionExpandida === llave;
+                                                    return (
+                                                        <div key={version} className="rounded-lg border border-slate-200 bg-slate-50/70">
+                                                            <button type="button" aria-expanded={ver} onClick={() => setVersionExpandida(ver ? "" : llave)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-blue-50">
+                                                                {ver ? <ChevronDown className="h-4 w-4 shrink-0 text-blue-700" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />}
+                                                                <span className="min-w-0 flex-1 text-[11px] font-bold text-slate-700" title={version}>{version}</span>
+                                                                <span className="shrink-0 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">{numero(vehiculos.length)} veh.</span>
+                                                            </button>
+                                                            {ver ? <div className="px-2 pb-2"><FichaVehiculosGrafica titulo={`${grupo.nombre} · ${version}`} registros={vehiculos} onCerrar={() => setVersionExpandida("")} onAbrirDetalle={onAbrirDetalle} /></div> : null}
+                                                        </div>
+                                                    );
+                                                })}
                                             </div>
-                                            <div className="mt-2 text-[10px] font-semibold text-blue-700">{dealerExpandido === item.name ? "Ocultar vehículos ↑" : "Ver vehículos y modelos ↓"}</div>
+                                        ) : null}
+                                    </div>
+                                );
+                            })}
+                        </div>
+                    </section>
+
+                </div>
+                <div className="min-w-0 space-y-4">
+                    {/* Segmento: dona y lista con las proporciones */}
+                    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <EncabezadoGrafica icono={Car} titulo="Distribución por segmento de retención" descripcion="Retenidos (0–12), en riesgo (13–18) y desertores (+18 meses)" dato={`${numero(totalSegmentos)} vehículos`} />
+                        <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-100 bg-white p-2 sm:grid-cols-2">
+                            <ReactECharts option={opcionPorSegmento} style={{ height: 255, width: "100%" }} notMerge onEvents={interaccionDonas.segmento} />
+                            <div className="space-y-2">
+                                {porSegmento.map((item, index) => {
+                                    const pct = totalSegmentos ? item.value / totalSegmentos * 100 : 0;
+                                    const color = SEGMENTO_COLORS[index % SEGMENTO_COLORS.length];
+                                    return (
+                                        <button key={item.name} type="button" aria-expanded={segmentoExpandido === item.name} onClick={() => setSegmentoExpandido((actual) => actual === item.name ? "" : item.name)} className={`w-full rounded-lg border px-3 py-2.5 text-left transition hover:border-blue-300 ${segmentoExpandido === item.name ? "border-blue-300 bg-blue-50" : "border-slate-100 bg-slate-50/80"}`}>
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-slate-700">
+                                                    <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+                                                    <span className="truncate">{item.name}</span>
+                                                </div>
+                                                <span className="text-xs font-extrabold text-[#071D49]">{pct.toFixed(1)}%</span>
+                                            </div>
+                                            <div className="mt-1 text-[11px] text-slate-500">{numero(item.value)} vehículos · ver detalle</div>
                                         </button>
                                     );
                                 })}
                             </div>
-                            {dealerExpandido ? <div className="sm:col-span-2"><FichaVehiculosGrafica titulo={`Agencia · ${dealerExpandido}`} registros={gruposDealer} onCerrar={() => setDealerExpandido("")} onAbrirDetalle={onAbrirDetalle} /></div> : null}
+                            {segmentoExpandido ? <div className="sm:col-span-2"><FichaVehiculosGrafica titulo={`Segmento · ${segmentoExpandido}`} registros={gruposSegmento} onCerrar={() => setSegmentoExpandido("")} onAbrirDetalle={onAbrirDetalle} /></div> : null}
                         </div>
-                    ) : (
-                        <div className="flex h-[240px] items-center justify-center text-sm text-slate-400">Sin vehículos para mostrar</div>
-                    )}
-                </section>
+                    </section>
 
-                {/* Modelos -> versiones -> VIN: despliegue similar al Inventario de Gestión de Negocio */}
-                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <EncabezadoGrafica icono={CarFront} titulo="Modelos y versiones" descripcion="Haz clic en un modelo para desplegar sus versiones y vehículos" dato={`${familias.length} familias`} />
-                    <div className="mb-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3">
-                        <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                        <input value={busquedaModelo} onChange={(e) => setBusquedaModelo(e.target.value)} placeholder="Buscar modelo o versión..." className="h-9 min-w-0 flex-1 bg-transparent text-xs text-slate-700 outline-none" />
-                        {busquedaModelo ? <button type="button" onClick={() => setBusquedaModelo("")} aria-label="Limpiar búsqueda"><X className="h-3.5 w-3.5 text-slate-500" /></button> : null}
-                    </div>
-                    <div className="max-h-[475px] space-y-2 overflow-y-auto pr-1">
-                        {familiasVisibles.length === 0 ? <p className="py-8 text-center text-xs text-slate-500">Sin modelos coincidentes</p> : null}
-                        {familiasVisibles.map((grupo, indice) => {
-                            const abierto = modeloExpandido === grupo.nombre;
-                            const proporcion = totalGraficas ? 100 * grupo.registros.length / totalGraficas : 0;
-                            const versiones = [...grupo.versiones.entries()].sort((a, b) => b[1].length - a[1].length);
-                            return (
-                                <div key={grupo.nombre} className={`overflow-hidden rounded-xl border transition ${abierto ? "border-blue-300 bg-blue-50/40" : "border-slate-200 bg-slate-50/50"}`}>
-                                    <button type="button" aria-expanded={abierto} onClick={() => { setModeloExpandido(abierto ? "" : grupo.nombre); setVersionExpandida(""); }} className="w-full px-3 py-3 text-left hover:bg-blue-50">
-                                        <div className="flex items-center gap-2">
-                                            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#071D49] text-white">{abierto ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}</span>
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex flex-wrap items-center justify-between gap-1 text-xs font-extrabold text-[#071D49]">
-                                                    <span className="truncate" title={grupo.nombre}>{grupo.nombre}</span>
-                                                    <span className="shrink-0">{numero(grupo.registros.length)} vehículos · {proporcion.toFixed(1)}%</span>
-                                                </div>
-                                                <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200">
-                                                    <div className="h-full rounded-full bg-gradient-to-r from-[#071D49] to-[#1682F4]" style={{ width: `${proporcion}%` }} />
-                                                </div>
+                    {/* Estado: dona y porcentaje por actividad */}
+                    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+                        <EncabezadoGrafica icono={Activity} titulo="Ventanas de inactividad" descripcion="Meses completos desde la última orden de servicio" dato={`${numero(totalEstados)} vehículos`} />
+                        <div className="rounded-xl border border-slate-100 bg-white p-2">
+                            <ReactECharts option={opcionPorEstado} style={{ height: 185 }} notMerge onEvents={interaccionDonas.estado} />
+                            <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                {porEstado.map((item) => {
+                                    const pct = totalEstados ? 100 * item.value / totalEstados : 0;
+                                    const esActivo = item.name === CATEGORIAS_RETENCION[0];
+                                    const color = ESTADO_COLORS[item.name] || "#94a3b8";
+                                    const Icon = esActivo ? CheckCircle2 : XCircle;
+                                    return (
+                                        <button key={item.name} type="button" aria-expanded={estadoExpandido === item.name} onClick={() => setEstadoExpandido((actual) => actual === item.name ? "" : item.name)} className="rounded-xl border border-slate-100 p-3 text-left transition hover:border-blue-300" style={{ backgroundColor: `${color}0d` }}>
+                                            <div className="flex items-center gap-2 text-xs font-bold uppercase text-slate-600">
+                                                <Icon className="h-4 w-4" style={{ color }} />{item.name}
                                             </div>
-                                        </div>
-                                        <div className="mt-1 pl-9 text-[10px] font-medium text-slate-500">{versiones.length} {versiones.length === 1 ? "versión registrada" : "versiones registradas"}</div>
-                                    </button>
-                                    {abierto ? (
-                                        <div className="space-y-2 border-t border-blue-100 bg-white p-2 sm:p-3">
-                                            {versiones.map(([version, vehiculos]) => {
-                                                const llave = `${grupo.nombre}::${version}`;
-                                                const ver = versionExpandida === llave;
-                                                return (
-                                                    <div key={version} className="rounded-lg border border-slate-200 bg-slate-50/70">
-                                                        <button type="button" aria-expanded={ver} onClick={() => setVersionExpandida(ver ? "" : llave)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-blue-50">
-                                                            {ver ? <ChevronDown className="h-4 w-4 shrink-0 text-blue-700" /> : <ChevronRight className="h-4 w-4 shrink-0 text-slate-500" />}
-                                                            <span className="min-w-0 flex-1 text-[11px] font-bold text-slate-700" title={version}>{version}</span>
-                                                            <span className="shrink-0 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800">{numero(vehiculos.length)} veh.</span>
-                                                        </button>
-                                                        {ver ? <div className="px-2 pb-2"><FichaVehiculosGrafica titulo={`${grupo.nombre} · ${version}`} registros={vehiculos} onCerrar={() => setVersionExpandida("")} onAbrirDetalle={onAbrirDetalle} /></div> : null}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    ) : null}
-                                </div>
-                            );
-                        })}
-                    </div>
-                </section>
+                                            <div className="mt-2 text-2xl font-black" style={{ color }}>{pct.toFixed(1)}%</div>
+                                            <div className="text-xs font-medium text-slate-500">{numero(item.value)} vehículos · ver detalle</div>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                            {estadoExpandido ? <FichaVehiculosGrafica titulo={`Estado · ${estadoExpandido}`} registros={gruposEstado} onCerrar={() => setEstadoExpandido("")} onAbrirDetalle={onAbrirDetalle} /> : null}
+                        </div>
+                    </section>
 
-                </div>
-                <div className="min-w-0 space-y-4">
-                {/* Segmento: dona y lista con las proporciones */}
-                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <EncabezadoGrafica icono={Car} titulo="Distribución por segmento de retención" descripcion="Retenidos (0–12), en riesgo (13–18) y desertores (+18 meses)" dato={`${numero(totalSegmentos)} vehículos`} />
-                    <div className="grid grid-cols-1 items-center gap-3 rounded-xl border border-slate-100 bg-white p-2 sm:grid-cols-2">
-                        <ReactECharts option={opcionPorSegmento} style={{ height: 255, width: "100%" }} notMerge onEvents={interaccionDonas.segmento} />
-                        <div className="space-y-2">
-                            {porSegmento.map((item, index) => {
-                                const pct = totalSegmentos ? item.value / totalSegmentos * 100 : 0;
-                                const color = SEGMENTO_COLORS[index % SEGMENTO_COLORS.length];
+                    {/* Ranking de marcas con desglose interactivo */}
+                    <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-2">
+                        <EncabezadoGrafica icono={BarChart3} titulo="Vehículos por marca" descripcion="Selecciona una marca para revisar sus modelos y vehículos" dato={`${porMarca.length} marcas`} />
+                        <div className="max-h-[355px] space-y-2 overflow-y-auto rounded-xl border border-slate-100 bg-white p-3">
+                            {porMarca.map((item, index) => {
+                                const pct = totalGraficas ? 100 * item.value / totalGraficas : 0;
+                                const activo = marcaExpandida === item.name;
                                 return (
-                                    <button key={item.name} type="button" aria-expanded={segmentoExpandido === item.name} onClick={() => setSegmentoExpandido((actual) => actual === item.name ? "" : item.name)} className={`w-full rounded-lg border px-3 py-2.5 text-left transition hover:border-blue-300 ${segmentoExpandido === item.name ? "border-blue-300 bg-blue-50" : "border-slate-100 bg-slate-50/80"}`}>
-                                        <div className="flex items-center justify-between gap-2">
-                                            <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-slate-700">
-                                                <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-                                                <span className="truncate">{item.name}</span>
-                                            </div>
-                                            <span className="text-xs font-extrabold text-[#071D49]">{pct.toFixed(1)}%</span>
+                                    <button key={item.name} type="button" aria-expanded={activo} onClick={() => setMarcaExpandida((anterior) => anterior === item.name ? "" : item.name)} className={`w-full rounded-lg border px-3 py-2 text-left transition hover:bg-blue-50 ${activo ? "border-blue-300 bg-blue-50" : "border-slate-100"}`}>
+                                        <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#071D49]">
+                                            <span><span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#071D49] text-[10px] text-white">{index + 1}</span>{item.name}</span>
+                                            <span className="shrink-0">{numero(item.value)} veh. · {pct.toFixed(1)}%</span>
                                         </div>
-                                        <div className="mt-1 text-[11px] text-slate-500">{numero(item.value)} vehículos · ver detalle</div>
+                                        <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-gradient-to-r from-[#071D49] to-[#1682F4]" style={{ width: `${pct}%` }} /></div>
                                     </button>
                                 );
                             })}
                         </div>
-                        {segmentoExpandido ? <div className="sm:col-span-2"><FichaVehiculosGrafica titulo={`Segmento · ${segmentoExpandido}`} registros={gruposSegmento} onCerrar={() => setSegmentoExpandido("")} onAbrirDetalle={onAbrirDetalle} /></div> : null}
-                    </div>
-                </section>
-
-                {/* Estado: dona y porcentaje por actividad */}
-                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-                    <EncabezadoGrafica icono={Activity} titulo="Ventanas de inactividad" descripcion="Meses completos desde la última orden de servicio" dato={`${numero(totalEstados)} vehículos`} />
-                    <div className="rounded-xl border border-slate-100 bg-white p-2">
-                        <ReactECharts option={opcionPorEstado} style={{ height: 185 }} notMerge onEvents={interaccionDonas.estado} />
-                        <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            {porEstado.map((item) => {
-                                const pct = totalEstados ? 100 * item.value / totalEstados : 0;
-                                const esActivo = item.name === CATEGORIAS_RETENCION[0];
-                                const color = ESTADO_COLORS[item.name] || "#94a3b8";
-                                const Icon = esActivo ? CheckCircle2 : XCircle;
-                                return (
-                                    <button key={item.name} type="button" aria-expanded={estadoExpandido === item.name} onClick={() => setEstadoExpandido((actual) => actual === item.name ? "" : item.name)} className="rounded-xl border border-slate-100 p-3 text-left transition hover:border-blue-300" style={{ backgroundColor: `${color}0d` }}>
-                                        <div className="flex items-center gap-2 text-xs font-bold uppercase text-slate-600">
-                                            <Icon className="h-4 w-4" style={{ color }} />{item.name}
-                                        </div>
-                                        <div className="mt-2 text-2xl font-black" style={{ color }}>{pct.toFixed(1)}%</div>
-                                        <div className="text-xs font-medium text-slate-500">{numero(item.value)} vehículos · ver detalle</div>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        {estadoExpandido ? <FichaVehiculosGrafica titulo={`Estado · ${estadoExpandido}`} registros={gruposEstado} onCerrar={() => setEstadoExpandido("")} onAbrirDetalle={onAbrirDetalle} /> : null}
-                    </div>
-                </section>
-
-                {/* Ranking de marcas con desglose interactivo */}
-                <section className="min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm xl:col-span-2">
-                    <EncabezadoGrafica icono={BarChart3} titulo="Vehículos por marca" descripcion="Selecciona una marca para revisar sus modelos y vehículos" dato={`${porMarca.length} marcas`} />
-                    <div className="max-h-[355px] space-y-2 overflow-y-auto rounded-xl border border-slate-100 bg-white p-3">
-                        {porMarca.map((item, index) => {
-                            const pct = totalGraficas ? 100 * item.value / totalGraficas : 0;
-                            const activo = marcaExpandida === item.name;
-                            return (
-                                <button key={item.name} type="button" aria-expanded={activo} onClick={() => setMarcaExpandida((anterior) => anterior === item.name ? "" : item.name)} className={`w-full rounded-lg border px-3 py-2 text-left transition hover:bg-blue-50 ${activo ? "border-blue-300 bg-blue-50" : "border-slate-100"}`}>
-                                    <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#071D49]">
-                                        <span><span className="mr-2 inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#071D49] text-[10px] text-white">{index + 1}</span>{item.name}</span>
-                                        <span className="shrink-0">{numero(item.value)} veh. · {pct.toFixed(1)}%</span>
-                                    </div>
-                                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-slate-200"><div className="h-full rounded-full bg-gradient-to-r from-[#071D49] to-[#1682F4]" style={{ width: `${pct}%` }} /></div>
-                                </button>
-                            );
-                        })}
-                    </div>
-                    {marcaExpandida ? <FichaVehiculosGrafica titulo={`Marca · ${marcaExpandida}`} registros={gruposMarca} onCerrar={() => setMarcaExpandida("")} onAbrirDetalle={onAbrirDetalle} /> : null}
-                </section>
+                        {marcaExpandida ? <FichaVehiculosGrafica titulo={`Marca · ${marcaExpandida}`} registros={gruposMarca} onCerrar={() => setMarcaExpandida("")} onAbrirDetalle={onAbrirDetalle} /> : null}
+                    </section>
                 </div>
             </div>
             <div className="mt-4">
@@ -2145,22 +2145,22 @@ function InfoItem({ icon: Icon, label, value }) {
         </div>
     );
 }
-    const formatearNumeroKPI = (valor) =>
+const formatearNumeroKPI = (valor) =>
     Number(valor || 0).toLocaleString("es-MX");
 
-    const formatearMonedaKPI = (valor) =>
+const formatearMonedaKPI = (valor) =>
     Number(valor || 0).toLocaleString("es-MX", {
         style: "currency",
         currency: "MXN",
         maximumFractionDigits: 0,
     });
 
-    const porcentajeSeguro = (parte, total) => {
+const porcentajeSeguro = (parte, total) => {
     const p = total ? (Number(parte || 0) / Number(total || 0)) * 100 : 0;
     return Number.isFinite(p) ? p : 0;
-    };
+};
 
-    const estilosKPI = {
+const estilosKPI = {
     blue: {
         pill: "bg-blue-950 text-white",
         iconWrap: "bg-blue-50 text-blue-600 border border-blue-100",
@@ -2201,113 +2201,113 @@ function InfoItem({ icon: Icon, label, value }) {
         ring: "bg-cyan-100",
         text: "text-cyan-700",
     },
-    };
+};
 
-    // KPI compactos: se mantiene intacta la información y lógica de los indicadores.
-    function TarjetaKPI({
-        titulo, valor, subtitulo, detalle1Label, detalle1Valor,
-        detalle2Label, detalle2Valor, progreso = 0, icono,
-        color = "blue", moneda = false,
-    }) {
-        const tema = estilosKPI[color] || estilosKPI.blue;
-        const porcentaje = Math.max(0, Math.min(100, Number(progreso) || 0));
+// KPI compactos: se mantiene intacta la información y lógica de los indicadores.
+function TarjetaKPI({
+    titulo, valor, subtitulo, detalle1Label, detalle1Valor,
+    detalle2Label, detalle2Valor, progreso = 0, icono,
+    color = "blue", moneda = false,
+}) {
+    const tema = estilosKPI[color] || estilosKPI.blue;
+    const porcentaje = Math.max(0, Math.min(100, Number(progreso) || 0));
 
-        return (
-            <div className={`relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br ${tema.soft} p-3 shadow-[0_4px_16px_rgba(15,23,42,0.05)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}>
-                <div className="pointer-events-none absolute -right-7 -top-8 h-20 w-20 rounded-full bg-slate-100/70" />
-                <div className="relative z-10 flex items-center justify-between gap-2">
-                    <span className={`inline-flex min-w-0 items-center rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${tema.pill}`}>
-                        {titulo}
-                    </span>
-                    <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${tema.iconWrap}`}>
-                        {icono}
-                    </div>
-                </div>
-
-                <div className="relative z-10 mt-2 min-w-0">
-                    <div className="break-words text-[clamp(1.25rem,1.55vw,1.8rem)] font-bold leading-tight tracking-tight text-slate-800">
-                        {moneda ? formatearMonedaKPI(valor) : formatearNumeroKPI(valor)}
-                    </div>
-                    <p className="mt-1 text-[10px] font-medium uppercase leading-tight tracking-wide text-slate-400">
-                        {subtitulo}
-                    </p>
-                </div>
-
-                <div className="relative z-10 mt-auto pt-3">
-                    <div className="grid min-w-0 grid-cols-2 gap-1.5">
-                        <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5">
-                            <p className="truncate text-[9px] uppercase text-slate-400" title={detalle1Label}>{detalle1Label}</p>
-                            <p className="truncate text-xs font-semibold text-slate-700" title={String(detalle1Valor)}>{detalle1Valor}</p>
-                        </div>
-                        <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5">
-                            <p className="truncate text-[9px] uppercase text-slate-400" title={detalle2Label}>{detalle2Label}</p>
-                            <p className="truncate text-xs font-semibold text-slate-700" title={String(detalle2Valor)}>{detalle2Valor}</p>
-                        </div>
-                    </div>
-                    <div className="mt-2 flex items-center justify-between gap-2 text-[10px] font-medium text-slate-400">
-                        <span>{moneda ? "Retención" : "Participación"}</span>
-                        <span>{porcentaje.toFixed(1)}%</span>
-                    </div>
-                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
-                        <div
-                            className={`h-full rounded-full ${tema.accent} transition-all duration-300`}
-                            style={{ width: `${porcentaje}%` }}
-                        />
-                    </div>
+    return (
+        <div className={`relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br ${tema.soft} p-3 shadow-[0_4px_16px_rgba(15,23,42,0.05)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md`}>
+            <div className="pointer-events-none absolute -right-7 -top-8 h-20 w-20 rounded-full bg-slate-100/70" />
+            <div className="relative z-10 flex items-center justify-between gap-2">
+                <span className={`inline-flex min-w-0 items-center rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide ${tema.pill}`}>
+                    {titulo}
+                </span>
+                <div className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${tema.iconWrap}`}>
+                    {icono}
                 </div>
             </div>
-        );
-    }
 
-    function TarjetaRetorno({ porcentaje = 0, activos = 0, total = 0 }) {
-        const safeValue = Math.max(0, Math.min(100, Number(porcentaje) || 0));
-        const angle = Math.PI * (1 - safeValue / 100);
-        const cx = 110;
-        const cy = 112;
-        const r = 72;
-        const needleX = cx + r * Math.cos(angle);
-        const needleY = cy - r * Math.sin(angle);
+            <div className="relative z-10 mt-2 min-w-0">
+                <div className="break-words text-[clamp(1.25rem,1.55vw,1.8rem)] font-bold leading-tight tracking-tight text-slate-800">
+                    {moneda ? formatearMonedaKPI(valor) : formatearNumeroKPI(valor)}
+                </div>
+                <p className="mt-1 text-[10px] font-medium uppercase leading-tight tracking-wide text-slate-400">
+                    {subtitulo}
+                </p>
+            </div>
 
-        return (
-            <div className="relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-cyan-50 to-white p-3 shadow-[0_4px_16px_rgba(15,23,42,0.05)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
-                <div className="pointer-events-none absolute -right-7 -top-8 h-20 w-20 rounded-full bg-slate-100/70" />
-                <div className="relative z-10 flex items-center justify-between gap-2">
-                    <span className="inline-flex rounded-full bg-blue-950 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
-                        Retención
-                    </span>
-                    <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-cyan-100 bg-cyan-50 text-cyan-600">
-                        <Gauge className="h-4 w-4" />
+            <div className="relative z-10 mt-auto pt-3">
+                <div className="grid min-w-0 grid-cols-2 gap-1.5">
+                    <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5">
+                        <p className="truncate text-[9px] uppercase text-slate-400" title={detalle1Label}>{detalle1Label}</p>
+                        <p className="truncate text-xs font-semibold text-slate-700" title={String(detalle1Valor)}>{detalle1Valor}</p>
+                    </div>
+                    <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5">
+                        <p className="truncate text-[9px] uppercase text-slate-400" title={detalle2Label}>{detalle2Label}</p>
+                        <p className="truncate text-xs font-semibold text-slate-700" title={String(detalle2Valor)}>{detalle2Valor}</p>
                     </div>
                 </div>
-
-                <div className="relative z-10 mt-0.5 flex items-center justify-center">
-                    <svg viewBox="0 0 220 145" className="h-[91px] w-full max-w-[190px]" role="img" aria-label={`Retención de servicio: ${safeValue.toFixed(1)}%`}>
-                        <path d="M22 112 A88 88 0 0 1 198 112" fill="none" stroke="#E8EEF6" strokeWidth="16" strokeLinecap="round" />
-                        <path d="M22 112 A88 88 0 0 1 198 112" fill="none" stroke="#36BAEE" strokeWidth="16" strokeLinecap="round" pathLength="100" strokeDasharray={`${safeValue} 100`} />
-                        <line x1={cx} y1={cy} x2={needleX} y2={needleY} stroke="#0879E8" strokeWidth="4" strokeLinecap="round" />
-                        <circle cx={cx} cy={cy} r="10" fill="white" stroke="#0879E8" strokeWidth="4" />
-                        <text x="16" y="126" fill="#8091AD" fontSize="10">0</text>
-                        <text x="110" y="18" textAnchor="middle" fill="#8091AD" fontSize="10">50</text>
-                        <text x="198" y="126" textAnchor="middle" fill="#8091AD" fontSize="10">100</text>
-                    </svg>
+                <div className="mt-2 flex items-center justify-between gap-2 text-[10px] font-medium text-slate-400">
+                    <span>{moneda ? "Retención" : "Participación"}</span>
+                    <span>{porcentaje.toFixed(1)}%</span>
                 </div>
-                <div className="relative z-10 -mt-1 text-center">
-                    <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-400">Retención de servicio</p>
-                    <div className="mt-0.5 text-[26px] font-bold leading-none text-slate-800">{safeValue.toFixed(1)}%</div>
-                </div>
-                <div className="relative z-10 mt-auto grid grid-cols-2 gap-1.5 pt-2">
-                    <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5 text-center">
-                        <p className="text-[9px] uppercase text-slate-400">Activos</p>
-                        <p className="text-xs font-semibold text-slate-700">{formatearNumeroKPI(activos)}</p>
-                    </div>
-                    <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5 text-center">
-                        <p className="text-[9px] uppercase text-slate-400">Total</p>
-                        <p className="text-xs font-semibold text-slate-700">{formatearNumeroKPI(total)}</p>
-                    </div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-slate-100">
+                    <div
+                        className={`h-full rounded-full ${tema.accent} transition-all duration-300`}
+                        style={{ width: `${porcentaje}%` }}
+                    />
                 </div>
             </div>
-        );
-    }
+        </div>
+    );
+}
+
+function TarjetaRetorno({ porcentaje = 0, activos = 0, total = 0 }) {
+    const safeValue = Math.max(0, Math.min(100, Number(porcentaje) || 0));
+    const angle = Math.PI * (1 - safeValue / 100);
+    const cx = 110;
+    const cy = 112;
+    const r = 72;
+    const needleX = cx + r * Math.cos(angle);
+    const needleY = cy - r * Math.sin(angle);
+
+    return (
+        <div className="relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-gradient-to-br from-cyan-50 to-white p-3 shadow-[0_4px_16px_rgba(15,23,42,0.05)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+            <div className="pointer-events-none absolute -right-7 -top-8 h-20 w-20 rounded-full bg-slate-100/70" />
+            <div className="relative z-10 flex items-center justify-between gap-2">
+                <span className="inline-flex rounded-full bg-blue-950 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wide text-white">
+                    Retención
+                </span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-cyan-100 bg-cyan-50 text-cyan-600">
+                    <Gauge className="h-4 w-4" />
+                </div>
+            </div>
+
+            <div className="relative z-10 mt-0.5 flex items-center justify-center">
+                <svg viewBox="0 0 220 145" className="h-[91px] w-full max-w-[190px]" role="img" aria-label={`Retención de servicio: ${safeValue.toFixed(1)}%`}>
+                    <path d="M22 112 A88 88 0 0 1 198 112" fill="none" stroke="#E8EEF6" strokeWidth="16" strokeLinecap="round" />
+                    <path d="M22 112 A88 88 0 0 1 198 112" fill="none" stroke="#36BAEE" strokeWidth="16" strokeLinecap="round" pathLength="100" strokeDasharray={`${safeValue} 100`} />
+                    <line x1={cx} y1={cy} x2={needleX} y2={needleY} stroke="#0879E8" strokeWidth="4" strokeLinecap="round" />
+                    <circle cx={cx} cy={cy} r="10" fill="white" stroke="#0879E8" strokeWidth="4" />
+                    <text x="16" y="126" fill="#8091AD" fontSize="10">0</text>
+                    <text x="110" y="18" textAnchor="middle" fill="#8091AD" fontSize="10">50</text>
+                    <text x="198" y="126" textAnchor="middle" fill="#8091AD" fontSize="10">100</text>
+                </svg>
+            </div>
+            <div className="relative z-10 -mt-1 text-center">
+                <p className="text-[9px] font-semibold uppercase tracking-wide text-slate-400">Retención de servicio</p>
+                <div className="mt-0.5 text-[26px] font-bold leading-none text-slate-800">{safeValue.toFixed(1)}%</div>
+            </div>
+            <div className="relative z-10 mt-auto grid grid-cols-2 gap-1.5 pt-2">
+                <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5 text-center">
+                    <p className="text-[9px] uppercase text-slate-400">Activos</p>
+                    <p className="text-xs font-semibold text-slate-700">{formatearNumeroKPI(activos)}</p>
+                </div>
+                <div className="min-w-0 rounded-xl border border-slate-100 bg-white/80 px-2 py-1.5 text-center">
+                    <p className="text-[9px] uppercase text-slate-400">Total</p>
+                    <p className="text-xs font-semibold text-slate-700">{formatearNumeroKPI(total)}</p>
+                </div>
+            </div>
+        </div>
+    );
+}
 
 export default function RetencionNoVentas() {
     const { user, ready } = useAuth();
@@ -3373,68 +3373,66 @@ export default function RetencionNoVentas() {
                     activos={activosKpi}
                     total={totalVehiculosKpi}
                 />
-                </div>
-                {/* BARRA PRINCIPAL DE FILTROS - ESTILO CITAS */}
-                <div className="flex w-full flex-wrap items-center gap-4 rounded-2xl bg-[#071D49] px-4 py-3 shadow-md">
+            </div>
+            {/* BARRA PRINCIPAL DE FILTROS - ESTILO CITAS */}
+            <div className="flex w-full flex-wrap items-center gap-4 rounded-2xl bg-[#071D49] px-4 py-3 shadow-md">
 
-                    {/* Concesionarios */}
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
-                            Concesionarios:
-                        </span>
+                {/* Concesionarios */}
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
+                        Concesionarios:
+                    </span>
 
-                        {[
-                            { label: "Todas las agencias", value: "Todos" },
-                            ...DEALERS_RETENCION.map((item) => ({
-                                label: item === "Vw Cordoba" ? "VW Córdoba" : "VW Orizaba",
-                                value: item,
-                            })),
-                        ].map((opcion) => (
-                            <button
-                                key={opcion.value}
-                                type="button"
-                                onClick={() => setAgencia(opcion.value)}
-                                className={`whitespace-nowrap rounded-full px-3 py-2 text-[11px] font-bold transition ${
-                                    agencia === opcion.value
-                                        ? "bg-white text-[#071D49] shadow-sm"
-                                        : "bg-white/10 text-white hover:bg-white/20"
+                    {[
+                        { label: "Todas las agencias", value: "Todos" },
+                        ...DEALERS_RETENCION.map((item) => ({
+                            label: item === "Vw Cordoba" ? "VW Córdoba" : "VW Orizaba",
+                            value: item,
+                        })),
+                    ].map((opcion) => (
+                        <button
+                            key={opcion.value}
+                            type="button"
+                            onClick={() => setAgencia(opcion.value)}
+                            className={`whitespace-nowrap rounded-full px-3 py-2 text-[11px] font-bold transition ${agencia === opcion.value
+                                    ? "bg-white text-[#071D49] shadow-sm"
+                                    : "bg-white/10 text-white hover:bg-white/20"
                                 }`}
-                            >
-                                {opcion.label}
-                            </button>
-                        ))}
-                    </div>
-
-                    <div className="hidden h-10 w-px bg-white/20 xl:block" />
-
-                    {/* Segmentos: ocupa el espacio sobrante en la barra */}
-                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                        <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
-                            Segmento de retención:
-                        </span>
-
-                        {[
-                            { label: "Todos", value: "Todos" },
-                            ...CATEGORIAS_RETENCION.map((item) => ({ label: item, value: item })),
-                        ].map((opcion) => (
-                            <button
-                                key={opcion.value}
-                                type="button"
-                                onClick={() => setSegmento(opcion.value)}
-                                className={`min-w-[85px] flex-1 whitespace-nowrap rounded-full px-4 py-2 text-center text-[11px] font-bold transition ${
-                                    segmento === opcion.value
-                                        ? "bg-white text-[#071D49] shadow-sm"
-                                        : "bg-white/10 text-white hover:bg-white/20"
-                                }`}
-                            >
-                                {opcion.label}
-                            </button>
-                        ))}
-                    </div>
-
-                    <div className="hidden h-10 w-px bg-white/20 xl:block" />
-
+                        >
+                            {opcion.label}
+                        </button>
+                    ))}
                 </div>
+
+                <div className="hidden h-10 w-px bg-white/20 xl:block" />
+
+                {/* Segmentos: ocupa el espacio sobrante en la barra */}
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                    <span className="text-[10px] font-bold uppercase tracking-wide text-blue-200">
+                        Segmento de retención:
+                    </span>
+
+                    {[
+                        { label: "Todos", value: "Todos" },
+                        ...CATEGORIAS_RETENCION.map((item) => ({ label: item, value: item })),
+                    ].map((opcion) => (
+                        <button
+                            key={opcion.value}
+                            type="button"
+                            onClick={() => setSegmento(opcion.value)}
+                            className={`min-w-[85px] flex-1 whitespace-nowrap rounded-full px-4 py-2 text-center text-[11px] font-bold transition ${segmento === opcion.value
+                                    ? "bg-white text-[#071D49] shadow-sm"
+                                    : "bg-white/10 text-white hover:bg-white/20"
+                                }`}
+                        >
+                            {opcion.label}
+                        </button>
+                    ))}
+                </div>
+
+                <div className="hidden h-10 w-px bg-white/20 xl:block" />
+
+            </div>
             {/* FILTROS */}
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
 
