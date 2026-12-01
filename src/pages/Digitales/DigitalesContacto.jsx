@@ -2599,6 +2599,9 @@ export default function DigitalesContacto() {
     const [recontactoConfirmacionMeta, setRecontactoConfirmacionMeta] = useState(false);
     const [recontactoMetaCargando, setRecontactoMetaCargando] = useState(false);
     const [recontactoMeta, setRecontactoMeta] = useState(null);
+    const [recontactoConsentFuente, setRecontactoConsentFuente] = useState("");
+    const [recontactoConsentReferencia, setRecontactoConsentReferencia] = useState("");
+    const [recontactoConsentConfirmado, setRecontactoConsentConfirmado] = useState(false);
 
     const [showCitaModal, setShowCitaModal] = useState(false);
     const [savingCita, setSavingCita] = useState(false);
@@ -5832,8 +5835,10 @@ export default function DigitalesContacto() {
         }
     }
 
-    function abrirRecontactoIA(e) {
+    async function abrirRecontactoIA(e) {
         e.stopPropagation();
+        const telefonoActual = activeTel;
+        const lineaActual = numeroAsesorActivo;
         setRecontactoPropuesta(null);
         setRecontactoError("");
         setRecontactoObjetivo("general");
@@ -5842,61 +5847,69 @@ export default function DigitalesContacto() {
         setRecontactoPlantillaEditada("");
         setRecontactoConfirmacionMeta(false);
         setRecontactoMeta(null);
+        setRecontactoConsentFuente("");
+        setRecontactoConsentReferencia("");
+        setRecontactoConsentConfirmado(false);
         setShowRecontactoIA(true);
+        setRecontactoCargando(true);
+        try {
+            const response = await api.get(`/digitales/contacto/recontacto-ia/solicitud/?telefono=${encodeURIComponent(telefonoActual)}&numero_asesor=${encodeURIComponent(lineaActual)}`);
+            const data = response?.data?.ok !== undefined ? response.data : response;
+            const s = data?.solicitud;
+            if (s) {
+                if (["ENVIADO", "CANCELADA", "RECHAZADA", "ERROR", "REVISION_MANUAL"].includes(s.estado)) {
+                    // No bloqueamos un nuevo borrador por solicitudes cerradas.
+                    setRecontactoPropuesta(null);
+                    setRecontactoMeta(null);
+                } else {
+                    setRecontactoPropuesta({ resumen:s.resumen, tema:s.tema, objetivo:s.objetivo, mensajes_analizados:"—" });
+                    setRecontactoMensajeEditado(s.mensaje || "");
+                    setRecontactoPlantillaEditada(s.plantilla || "");
+                    setRecontactoMeta({ name:s.name, status:s.meta_estado || s.status, estado:s.estado,
+                        id:s.meta_id, error:s.error, wa_message_id:s.wa_message_id });
+                }
+            }
+        } catch (error) {
+            setRecontactoError(error?.response?.data?.error || "No se pudo recuperar el seguimiento guardado.");
+        } finally { setRecontactoCargando(false); }
     }
 
     async function enviarRecontactoAMeta() {
         if (!recontactoPropuesta || !numeroAsesorActivo || recontactoMetaCargando || recontactoMeta) return;
-        const texto = String(recontactoPlantillaEditada || "").trim();
-        if (!texto.includes("{{1}}") || !texto.includes("{{2}}")) {
-            setRecontactoError("La plantilla debe contener las variables {{1}} y {{2}}.");
-            return;
-        }
-        if (texto.length > 1024) {
-            setRecontactoError("La plantilla no debe superar 1024 caracteres.");
-            return;
+        const texto=String(recontactoPlantillaEditada || "").trim();
+        if (!texto.includes("{{1}}") || !texto.includes("{{2}}") || texto.length>1024) {
+            setRecontactoError("La plantilla debe incluir {{1}} y {{2}}, con máximo 1024 caracteres.");return;
         }
         setRecontactoConfirmacionMeta(false);
         setRecontactoError("");
         setRecontactoMetaCargando(true);
         try {
-            const nombre = `recontacto_ia_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-            // Muestras ficticias: no enviar datos reales del prospecto a Meta al crear la plantilla.
-            const valoresEjemplo = ["María", "un vehículo Volkswagen"];
-            const response = await api.post("/digitales/mensajes/plantillas/admin/", {
-                numero_asesor: numeroAsesorActivo,
-                name: nombre,
-                language: "es_MX",
-                category: "MARKETING",
-                allow_category_change: false,
-                components: [{ type: "BODY", text: texto, example: { body_text: [valoresEjemplo] } }],
+            const response=await api.post("/digitales/contacto/recontacto-ia/solicitud/",{
+                telefono:activeTel,numero_asesor:numeroAsesorActivo,plantilla:texto,
+                objetivo:recontactoObjetivo,tema:recontactoPropuesta.tema,
+                resumen:recontactoPropuesta.resumen,mensaje:recontactoMensajeEditado,
+                autoenvio_solicitado:true,
             });
-            const data = response?.data?.ok !== undefined ? response.data : response;
-            if (!data?.ok) throw new Error(data?.error || "Meta no aceptó la solicitud.");
-            setRecontactoMeta({ name: nombre, status: String(data?.meta?.status || "PENDING").toUpperCase(), id: data?.meta?.id || "" });
+            const data=response?.data?.ok!==undefined?response.data:response;
+            if (!data?.ok) throw new Error(data?.error || "No se pudo registrar en Meta.");
+            const s=data.solicitud;
+            setRecontactoMeta({name:s.name,status:s.status,estado:s.estado,id:s.meta_id,error:s.error,wa_message_id:s.wa_message_id});
         } catch (error) {
-            setRecontactoError(error?.response?.data?.error || error?.message || "No se pudo registrar la plantilla en Meta.");
-        } finally {
-            setRecontactoMetaCargando(false);
-        }
+            setRecontactoError(error?.response?.data?.error || error?.message || "Error registrando plantilla.");
+        } finally {setRecontactoMetaCargando(false);}
     }
 
     async function consultarEstadoRecontacto() {
-        if (!recontactoMeta?.name || recontactoMetaCargando) return;
-        setRecontactoMetaCargando(true);
-        setRecontactoError("");
+        if (!activeTel || recontactoMetaCargando) return;
+        setRecontactoMetaCargando(true);setRecontactoError("");
         try {
-            const response = await api.get(`/digitales/mensajes/plantillas/admin/?numero_asesor=${encodeURIComponent(numeroAsesorActivo)}`);
-            const data = response?.data?.ok !== undefined ? response.data : response;
-            if (!data?.ok) throw new Error(data?.error || "No se pudo consultar Meta.");
-            const found = (data.items || []).find((item) => String(item.name || item.key || "") === recontactoMeta.name);
-            if (!found) throw new Error("Meta todavía no devuelve esta plantilla. Consulta nuevamente en unos minutos.");
-            setRecontactoMeta((prev) => ({ ...prev, status: String(found.status || "PENDING").toUpperCase(), id: found.id || prev.id }));
-        } catch (error) {
-            setRecontactoError(error?.response?.data?.error || error?.message || "No se pudo consultar el estado.");
-        } finally {
-            setRecontactoMetaCargando(false);
-        }
+            const response=await api.get(`/digitales/contacto/recontacto-ia/solicitud/?telefono=${encodeURIComponent(activeTel)}&numero_asesor=${encodeURIComponent(numeroAsesorActivo)}`);
+            const data=response?.data?.ok!==undefined?response.data:response;
+            if (!data?.ok || !data.solicitud) throw new Error("Seguimiento no disponible.");
+            const s=data.solicitud;
+            setRecontactoMeta({name:s.name,status:s.meta_estado || s.status,estado:s.estado,id:s.meta_id,error:s.error,wa_message_id:s.wa_message_id});
+        } catch(error){setRecontactoError(error?.response?.data?.error || error?.message || "No se pudo consultar.");}
+        finally{setRecontactoMetaCargando(false);}
     }
 
     const llamarProspecto = () => {
@@ -7895,7 +7908,7 @@ export default function DigitalesContacto() {
                             </button>
                         </div>
                         <p className="mb-3 text-sm text-slate-600">La IA analizará los mensajes guardados de <b>{activeChat?.nombre || "este prospecto"}</b> para preparar una propuesta de seguimiento. No se enviará nada.</p>
-                        {!recontactoPropuesta && (
+                        {!recontactoPropuesta && !recontactoCargando && (
                             <div className="mb-4 space-y-3">
                                 <label className="block text-xs font-bold text-[#131E5C]">
                                     ¿Qué tipo de recontacto quieres generar?
@@ -7919,7 +7932,7 @@ export default function DigitalesContacto() {
                                 </label>
                             </div>
                         )}
-                        {!recontactoPropuesta && (
+                        {!recontactoPropuesta && !recontactoCargando && (
                             <button type="button" onClick={generarRecontactoIA} disabled={recontactoCargando}
                                 className="inline-flex items-center gap-2 rounded-xl bg-[#1746D1] px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
                                 {recontactoCargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
@@ -7955,7 +7968,7 @@ export default function DigitalesContacto() {
                                     <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
                                         <p className="font-extrabold">Plantilla registrada en Meta</p>
                                         <p className="break-all text-xs">{recontactoMeta.name}</p>
-                                        <p className="mt-1 text-xs">Estado: <b>{recontactoMeta.status}</b>. La aprobación depende de Meta. No se ha enviado al prospecto.</p>
+                                        <p className="mt-1 text-xs">Meta: <b>{recontactoMeta.status}</b> · Seguimiento: <b>{recontactoMeta.estado}</b>. {recontactoMeta.estado === "ENVIADO" ? "WhatsApp aceptó el envío; entrega pendiente de confirmación." : "El servidor consultará la aprobación; el envío automático requiere que esté habilitado en backend."} {recontactoMeta.error || ""}</p>
                                         <button type="button" onClick={consultarEstadoRecontacto} disabled={recontactoMetaCargando}
                                             className="mt-2 rounded-lg border border-blue-300 bg-white px-3 py-1.5 text-xs font-bold disabled:opacity-50">
                                             {recontactoMetaCargando ? "Consultando..." : "Consultar estado en Meta"}
@@ -7974,14 +7987,7 @@ export default function DigitalesContacto() {
                                             <button type="button" onClick={() => { setRecontactoPropuesta(null); setRecontactoConfirmacionMeta(false); setRecontactoError(""); }} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold">Cambiar objetivo</button>
                                             <button type="button" onClick={generarRecontactoIA} disabled={recontactoCargando} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold disabled:opacity-50">Regenerar</button>
                                             <button type="button"
-                                                onClick={() => {
-                                                    if (!recontactoPlantillaEditada.trim() || !recontactoPlantillaEditada.includes("{{1}}") || !recontactoPlantillaEditada.includes("{{2}}")) {
-                                                        setRecontactoError("Para Meta, conserva las variables {{1}} (nombre) y {{2}} (tema).");
-                                                        return;
-                                                    }
-                                                    setRecontactoError("");
-                                                    setRecontactoConfirmacionMeta(true);
-                                                }}
+                                                onClick={enviarRecontactoAMeta}
                                                 disabled={recontactoMetaCargando || !recontactoPlantillaEditada.trim()}
                                                 className="rounded-xl bg-[#1746D1] px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
                                                 {recontactoMetaCargando ? "Enviando a Meta..." : "Enviar a revisión en Meta"}
@@ -7991,41 +7997,6 @@ export default function DigitalesContacto() {
                                 </div>
                             </div>
                         )}
-                    </div>
-                </div>
-            )}
-
-            {showRecontactoIA && recontactoConfirmacionMeta && !recontactoMeta && (
-                <div className="fixed inset-0 z-[190] flex items-center justify-center bg-[#0F172A]/60 px-4 py-6"
-                    onMouseDown={() => !recontactoMetaCargando && setRecontactoConfirmacionMeta(false)}>
-                    <div role="dialog" aria-modal="true" aria-label="Confirmar revisión en Meta"
-                        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-                        onMouseDown={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-between bg-[#131E5C] px-5 py-4 text-white">
-                            <div className="flex items-center gap-2 font-extrabold">
-                                <LayoutTemplate className="h-5 w-5" /> Revisar antes de enviar a Meta
-                            </div>
-                            <button type="button" aria-label="Cerrar confirmación" disabled={recontactoMetaCargando}
-                                onClick={() => setRecontactoConfirmacionMeta(false)}
-                                className="rounded-lg p-1 hover:bg-white/15 disabled:opacity-50"><X className="h-5 w-5" /></button>
-                        </div>
-                        <div className="space-y-3 px-5 py-4">
-                            <p className="text-sm text-slate-700">Registrarás esta plantilla como <b>MARKETING</b> para revisión de Meta. Todavía <b>no se enviará ningún mensaje al prospecto</b>.</p>
-                            <div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-200 bg-slate-50 p-3 text-sm text-[#131E5C]">
-                                {recontactoPlantillaEditada}
-                            </div>
-                            <p className="text-xs text-slate-500">Verifica el contenido y los permisos de seguimiento. Meta decidirá si la aprueba; puede rechazarla o reclasificarla.</p>
-                        </div>
-                        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-4">
-                            <button type="button" disabled={recontactoMetaCargando}
-                                onClick={() => setRecontactoConfirmacionMeta(false)}
-                                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-[#131E5C] disabled:opacity-50">Volver a editar</button>
-                            <button type="button" disabled={recontactoMetaCargando} onClick={enviarRecontactoAMeta}
-                                className="inline-flex items-center gap-2 rounded-xl bg-[#1746D1] px-4 py-2 text-sm font-bold text-white hover:bg-[#123AB0] disabled:opacity-50">
-                                {recontactoMetaCargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <LayoutTemplate className="h-4 w-4" />}
-                                {recontactoMetaCargando ? "Enviando..." : "Confirmar y enviar a Meta"}
-                            </button>
-                        </div>
                     </div>
                 </div>
             )}
