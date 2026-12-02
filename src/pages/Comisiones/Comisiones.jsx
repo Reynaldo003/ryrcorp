@@ -106,21 +106,22 @@ export default function Comisiones() {
     const timer = window.setTimeout(() => {
       setDatosApi(current => ({ ...current, operaciones: [], cargando: true, error: null }));
       comisionesService.cargarWorkspace(params, { completar }).then(operaciones => {
-      if (!activo) return;
-      setDatosApi(current => ({ ...current, operaciones: operaciones.results || [], asesores: operaciones.asesores || [], kpis: operaciones.kpis, totalOperaciones: operaciones.count, partial: Boolean(operaciones.partial), cargando: false, requestKey }));
-      const primera = (operaciones.results || [])[0];
-      if (params.vista === "calculadora") {
-        setAsesorId(params.asesor ? (MODO_MOCK ? params.asesor : `${params.agencia_asesor}|${params.asesor}`) : primera?.asesorId ?? null);
-      }
-      setOperacionId(current => operaciones.results?.some(item => item.id === current) || (params.vista === "calculadora" && pinnedOperationRef.current === current) ? current : primera?.id ?? null);
-      const lastPage = pageInfo(operaciones.count, params.page, params.page_size).pages;
-      if (params.page > lastPage) {
-        setTableState(current => ({ ...current, page: lastPage }));
-      }
+        if (!activo) return;
+        setDatosApi(current => ({ ...current, operaciones: operaciones.results || [], asesores: operaciones.asesores || [], kpis: operaciones.kpis, totalOperaciones: operaciones.count, partial: Boolean(operaciones.partial), cargando: false, requestKey }));
+        if (operaciones.partial && !completar) setCompletionKey(baseRequestKey);
+        const primera = (operaciones.results || [])[0];
+        if (params.vista === "calculadora") {
+          setAsesorId(params.asesor ? (MODO_MOCK ? params.asesor : `${params.agencia_asesor}|${params.asesor}`) : primera?.asesorId ?? null);
+        }
+        setOperacionId(current => operaciones.results?.some(item => item.id === current) || (params.vista === "calculadora" && pinnedOperationRef.current === current) ? current : primera?.id ?? null);
+        const lastPage = pageInfo(operaciones.count, params.page, params.page_size).pages;
+        if (params.page > lastPage) {
+          setTableState(current => ({ ...current, page: lastPage }));
+        }
       }).catch(error => { fail(error); if (activo) setDatosApi(current => ({ ...current, operaciones: [], totalOperaciones: 0, partial: false, cargando: false, requestKey })); });
     }, params.buscar ? 300 : 0);
     return () => { activo = false; window.clearTimeout(timer); };
-  }, [requestKey]);
+  }, [requestKey, baseRequestKey]);
 
   useEffect(() => {
     let activo = true;
