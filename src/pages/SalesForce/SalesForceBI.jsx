@@ -47,8 +47,8 @@ const MESES_CORTOS = [
 const AGENCIAS_MAP = {
     "2923": "VW Córdoba",
     "2924": "VW Orizaba",
-    "2927": "VW Tuxpan",
-    "2929": "VW Poza Rica",
+    "2927": "VW Poza Rica",
+    "2929": "VW Tuxpan",
     "1905": "VW Tuxtepec",
 };
 
