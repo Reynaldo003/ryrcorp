@@ -383,7 +383,7 @@ export default function Comisiones() {
 
       <aside className="cm-calculator">
         <div className="cm-calc-accent" />
-        <header className="cm-calc-head"><div><p>Operación activa</p><h2>{operacion?.factura || "—"}</h2><span>{d.modelo} {d.version}</span>{operacion?.requiere_revision_origen && <small>Requiere revisión de origen</small>}</div><Status>{estado}</Status></header>
+        <header className="cm-calc-head"><div><p>Factura</p><h2>{operacion?.factura || "—"}</h2><span>{d.modelo} {d.version}</span>{operacion?.requiere_revision_origen && <small>Requiere revisión de origen</small>}</div><Status>{estado}</Status></header>
         <div className="cm-tabs"><button className={tab === "calculadora" ? "active" : ""} onClick={() => setTab("calculadora")}><Calculator /> Calculadora</button><button className={tab === "detalle" ? "active" : ""} onClick={() => setTab("detalle")}><FileCheck2 /> Detalle completo</button></div>
 
         {tab === "calculadora" ? <div ref={calculatorScrollRef} className="cm-calc-scroll">
