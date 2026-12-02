@@ -161,7 +161,7 @@ export default function RefaccionesObsolescencia() {
         grupoCapasBackend.forEach((item) => {
             const grp = item.grupo_principal || "Sin Grupo";
             const capa = (item.capa_obsolescencia || "Sin Capa").toUpperCase();
-            const val = numero(item.valor_stock || item.valor_inventario);
+            const val = numero(item.valor_inventario ?? item.valor_stock);
             if (!capasPorGrupo.has(grp)) {
                 capasPorGrupo.set(grp, { A: 0, B: 0, O: 0 });
             }
@@ -180,10 +180,14 @@ export default function RefaccionesObsolescencia() {
             }
             subgruposPorGrupo.get(grp).push({
                 nombre: subName,
-                monto: numero(cat.valor_inventario || cat.valor_stock),
-                items: numero(cat.existencia || cat.productos),
-                promDias: numero(cat.promedioDias || cat.promedio_dias),
-                capas: cat.capas || { A: 0, B: 0, O: 0 }
+                monto: numero(cat.valor_inventario ?? cat.valor_stock),
+                items: numero(cat.existencia ?? cat.productos),
+                promDias: numero(cat.promedioDias ?? cat.promedio_dias),
+                capas: {
+                    A: numero(cat.valor_capa_a),
+                    B: numero(cat.valor_capa_b),
+                    O: numero(cat.valor_capa_o)
+                }
             });
         });
 
@@ -192,9 +196,9 @@ export default function RefaccionesObsolescencia() {
         if (gruposBackend.length > 0) {
             lista = gruposBackend.map((g) => {
                 const nombre = g.grupo_principal || g.nombre || "Sin Grupo";
-                const monto = numero(g.valor_inventario || g.valor_stock);
-                const items = numero(g.existencia || g.productos || g.qtde_estoque);
-                const promDias = numero(g.promedioDias || g.promedio_dias);
+                const monto = numero(g.valor_inventario ?? g.valor_stock);
+                const items = numero(g.existencia ?? g.productos ?? g.qtde_estoque);
+                const promDias = numero(g.promedioDias ?? g.promedio_dias);
                 const capas = capasPorGrupo.get(nombre) || { A: 0, B: 0, O: 0 };
                 const subgrupos = (subgruposPorGrupo.get(nombre) || []).sort((a, b) => b.monto - a.monto);
 
@@ -932,7 +936,7 @@ function VWConsolidadoCategoriasExpandable({ data = [], maxMonto = 1, loading = 
                         <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-[#EF4444]" /> Capa O</span>
                     </div>
                     <span className="text-[10px] font-vw-head font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-full px-2.5 py-0.5">
-                        {data.length} Categorías Principales ({money(sumatoriaValorInventario)})
+                        {data.length} Grupos ({money(sumatoriaValorInventario)})
                     </span>
                 </div>
             </div>
