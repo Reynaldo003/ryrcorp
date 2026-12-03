@@ -688,6 +688,8 @@ export default function VentasUsados() {
 
     const utilidad = numero(dashboard.totales.ingresos) - numero(dashboard.totales.costo);
     const margen = dashboard.totales.ingresos ? (utilidad / dashboard.totales.ingresos) * 100 : 0;
+    const subtotalSinIva = numero(dashboard.totales.ingresos);
+    const totalConIva = subtotalSinIva * 1.16;
 
     const datosMes = useMemo(() => (dashboard.graficas.por_mes || []).map((item) => ({
         ...item, etiqueta: etiquetaMes(item), productos: numero(item.productos), unidades_vendidas: numero(item.unidades_vendidas),
@@ -1327,12 +1329,22 @@ export default function VentasUsados() {
                             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-8">
                                 <div className="pt-2 lg:px-3 lg:pt-0 lg:first:pl-0">
                                     <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-300/80">
-                                        INGRESOS
+                                        SUBTOTAL (SIN IVA)
                                     </span>
                                     <span className="block truncate text-2xl font-black text-white" title={money(dashboard.totales.ingresos)}>
                                         {loadingDashboard ? "…" : money(dashboard.totales.ingresos)}
                                     </span>
-                                    <p className="mt-1 text-[10px] text-slate-400">Valor total facturado</p>
+                                    <p className="mt-1 text-[10px] text-slate-400">Importe base facturado</p>
+                                </div>
+
+                                <div className="pt-2 lg:px-3 lg:pt-0">
+                                    <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-300/80">
+                                        TOTAL CON IVA
+                                    </span>
+                                    <span className="block truncate text-2xl font-black text-white" title={money(totalConIva)}>
+                                        {loadingDashboard ? "…" : money(totalConIva)}
+                                    </span>
+                                    <p className="mt-1 text-[10px] text-slate-400">Subtotal × 1.16</p>
                                 </div>
 
                                 <div className="pt-2 lg:px-3 lg:pt-0">

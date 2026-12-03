@@ -264,6 +264,8 @@ export default function VentasVN() {
 
   const utilidad = numero(totalesCalculados.ingresos) - numero(totalesCalculados.costo);
   const margen = totalesCalculados.ingresos ? (utilidad / totalesCalculados.ingresos) * 100 : 0;
+  const subtotalSinIva = numero(totalesCalculados.ingresos);
+  const totalConIva = subtotalSinIva * 1.16;
   const porcentajeDigital = useMemo(() => {
     return totalesCalculados.unidades_vendidas
       ? (numero(totalesCalculados.ventas_digitales) / numero(totalesCalculados.unidades_vendidas)) * 100
@@ -525,51 +527,86 @@ export default function VentasVN() {
                 </span>
               </div>
             </div>
-            {/* MÉTRICAS EN BLOQUES ESTILO VOLVO */}
-            <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-white/10">
-              <div className="pt-2 sm:pt-0 sm:px-3 first:px-0">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
-                  UNIDADES VENDIDAS
-                </span>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-3xl font-black text-white">{totalesCalculados.unidades_vendidas}</span>
-                  <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 border border-emerald-500/30">
-                    {totalesCalculados.ventas_digitales} dig.
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-1">Operaciones acumuladas</p>
-              </div>
-              <div className="pt-2 sm:pt-0 sm:px-3">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
-                  INGRESOS TOTALES
-                </span>
-                <span className="text-2xl font-black text-white block">{money(totalesCalculados.ingresos)}</span>
-                <p className="text-[10px] text-slate-400 mt-1">Facturación bruta acumulada</p>
-              </div>
-              <div className="pt-2 sm:pt-0 sm:px-3">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
-                  COSTO DE VENTAS
-                </span>
-                <span className="text-2xl font-black text-slate-200 block">{money(totalesCalculados.costo)}</span>
-                <p className="text-[10px] text-slate-400 mt-1">Costo total de las unidades</p>
-              </div>
-              <div className="pt-2 sm:pt-0 sm:px-3">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
-                  UTILIDAD ESTIMADA
-                </span>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-emerald-400">{money(utilidad)}</span>
-                </div>
-                <p className="text-[10px] text-emerald-300/80 font-bold mt-1">Margen: {margen.toFixed(1)}%</p>
-              </div>
-              <div className="pt-2 sm:pt-0 sm:px-3">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
-                  VENTAS DIGITALES
-                </span>
-                <span className="text-2xl font-black text-sky-300 block">{totalesCalculados.ventas_digitales}</span>
-                <p className="text-[10px] text-sky-200/80 mt-1">{porcentajeDigital.toFixed(1)}% penetración digital</p>
-              </div>
-            </div>
+             {/* MÉTRICAS ORGANIZADAS POR JERARQUÍA */}
+             <div className="mt-6 space-y-3">
+               {/* NIVEL 1: VOLUMEN, VALOR Y COSTO BASE */}
+               <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(190px,0.8fr)_minmax(390px,1.7fr)_minmax(190px,0.8fr)]">
+                 <div className="rounded-xl border border-white/10 bg-white/[.045] p-4">
+                   <span className="text-[10px] font-black uppercase tracking-[.12em] text-slate-300/80 block mb-2">
+                     Unidades vendidas
+                   </span>
+                   <div className="flex flex-wrap items-baseline gap-2">
+                     <span className="text-4xl font-black leading-none text-white">
+                       {totalesCalculados.unidades_vendidas}
+                     </span>
+                     <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold text-emerald-300 border border-emerald-500/30">
+                       {totalesCalculados.ventas_digitales} dig.
+                     </span>
+                   </div>
+                   <p className="text-[10px] text-slate-400 mt-2">Operaciones acumuladas</p>
+                 </div>
+
+                 <div className="rounded-xl border border-sky-300/20 bg-[#081947]/80 p-4">
+                   <div className="flex items-center justify-between gap-3 mb-3">
+                     <span className="text-[10px] font-black uppercase tracking-[.12em] text-sky-200">
+                       Facturación de autos nuevos
+                     </span>
+                     <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                       Nivel 1 · Financiero
+                     </span>
+                   </div>
+                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                     <div className="min-w-0">
+                       <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
+                         Subtotal (sin IVA)
+                       </span>
+                       <span className="block truncate text-2xl font-black leading-tight text-white sm:text-[clamp(1.35rem,2vw,1.9rem)]">
+                         {money(subtotalSinIva)}
+                       </span>
+                       <p className="text-[10px] text-slate-400 mt-1">Importe base facturado</p>
+                     </div>
+                     <div className="min-w-0 border-t border-white/10 pt-3 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
+                       <span className="text-[10px] font-black uppercase tracking-wider text-red-300 block mb-1">
+                         Total con IVA
+                       </span>
+                       <span className="block truncate text-2xl font-black leading-tight text-red-300 sm:text-[clamp(1.35rem,2vw,1.9rem)]">
+                         {money(totalConIva)}
+                       </span>
+                       <p className="text-[10px] text-red-200/70 mt-1">Subtotal × 1.16</p>
+                     </div>
+                   </div>
+                 </div>
+
+                 <div className="rounded-xl border border-white/10 bg-white/[.045] p-4">
+                   <span className="text-[10px] font-black uppercase tracking-[.12em] text-slate-300/80 block mb-2">
+                     Costo de ventas
+                   </span>
+                   <span className="block truncate text-2xl font-black leading-tight text-slate-200">
+                     {money(totalesCalculados.costo)}
+                   </span>
+                   <p className="text-[10px] text-slate-400 mt-2">Costo total de las unidades</p>
+                 </div>
+               </div>
+
+               {/* NIVEL 2: RENTABILIDAD Y CANAL */}
+               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                 <div className="rounded-xl border border-white/10 bg-white/[.035] p-3.5">
+                   <span className="text-[10px] font-black uppercase tracking-[.12em] text-slate-300/80 block mb-1.5">
+                     Utilidad estimada
+                   </span>
+                   <span className="block truncate text-xl font-black text-emerald-400">{money(utilidad)}</span>
+                   <p className="text-[10px] text-emerald-300/80 font-bold mt-1">Margen: {margen.toFixed(1)}%</p>
+                 </div>
+
+                 <div className="rounded-xl border border-white/10 bg-white/[.035] p-3.5">
+                   <span className="text-[10px] font-black uppercase tracking-[.12em] text-slate-300/80 block mb-1.5">
+                     Ventas digitales
+                   </span>
+                   <span className="block truncate text-xl font-black text-sky-300">{totalesCalculados.ventas_digitales}</span>
+                   <p className="text-[10px] text-sky-200/80 mt-1">{porcentajeDigital.toFixed(1)}% penetración digital</p>
+                 </div>
+               </div>
+             </div>
           </div>
           {/* INTEGRACIÓN DE BOTONES DE CONCESIONARIOS EN LA PARTE INFERIOR DEL BANNER HERO */}
           <div className="bg-black/30 backdrop-blur-md px-5 py-2.5 flex flex-wrap items-center gap-2 border-t border-white/10">

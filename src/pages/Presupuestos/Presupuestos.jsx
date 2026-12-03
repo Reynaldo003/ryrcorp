@@ -816,8 +816,11 @@ function BloquePresupuesto({ titulo, data, icono, tipo }) {
                     </div>
 
                     <div className="bg-[#F8FAFC] border border-slate-100 rounded-xl p-3 text-center flex flex-col justify-center min-h-[90px]">
-                        <div className="text-[10px] text-slate-500 font-vw-head font-bold uppercase tracking-wider mb-1">Monto Total</div>
+                        <div className="text-[10px] text-slate-500 font-vw-head font-bold uppercase tracking-wider mb-1">Subtotal (sin IVA)</div>
                         <div className="text-xl font-vw-head font-extrabold text-[#1677FF]">{formatoCortoDinero(data.montoTotal)}</div>
+                        <div className="mt-1 text-[10px] font-vw-text text-slate-500">
+                            Total con IVA: <span className="font-bold text-[#DC2626]">{formatoCortoDinero(data.montoTotal * 1.16)}</span>
+                        </div>
                     </div>
 
                     <div className="bg-white border border-slate-100 rounded-xl p-2 text-center shadow-xs">

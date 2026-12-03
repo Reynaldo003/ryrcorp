@@ -76,6 +76,18 @@ function extraerValor(item, ...keys) {
     return null;
 }
 
+function numeroMonetario(valor) {
+    const numero = Number(String(valor ?? 0).replace(/[$,\s]/g, ""));
+    return Number.isFinite(numero) ? numero : 0;
+}
+
+function dineroMonetario(valor) {
+    return `$${numeroMonetario(valor).toLocaleString("es-MX", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    })}`;
+}
+
 // NORMALIZACIÓN DE ATRIBUTOS DESDE apiAvaluos
 function normalizarAvaluos(lista) {
     if (!Array.isArray(lista)) return [];
@@ -227,6 +239,10 @@ export default function Valuaciones({ rows: initialRows }) {
     const métricas = useMemo(() => {
         let totalAvaluos = avaluosFiltrados.length;
         let conteoCerrados = 0;
+        const subtotalAvaluos = avaluosFiltrados.reduce(
+            (total, item) => total + numeroMonetario(item.valuacion_monto),
+            0
+        );
 
         const asesoresMap = {};
         const etapasMap = {};
@@ -310,6 +326,7 @@ export default function Valuaciones({ rows: initialRows }) {
 
         return {
             totalAvaluos, conteoCerrados, promedioDiario,
+            subtotalAvaluos, totalAvaluosConIva: subtotalAvaluos * 1.16,
             asesoresList, maxAvaluosAsesor: Math.max(...asesoresList.map(a => a.total), 1),
             itemsComportamiento, maxComportamientoTotal: Math.max(...itemsComportamiento.map(d => d.total), 1),
             nombreMesEvaluado: mesSel !== null ? MESES[mesSel] : "Todo el año",
@@ -499,6 +516,25 @@ export default function Valuaciones({ rows: initialRows }) {
                             <div className="text-2xl font-vw-head font-bold text-[#001E50] leading-none mt-1">
                                 {métricas.promedioDiario} <span className="text-[10px] font-normal text-slate-400">val/día</span>
                             </div>
+                        </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 bg-[#F8FAFC] p-3 rounded-xl border border-slate-100">
+                        <div>
+                            <div className="text-[10px] font-vw-head font-bold text-slate-400 uppercase tracking-widest">
+                                Subtotal (sin IVA)
+                            </div>
+                            <div className="text-xl font-vw-head font-extrabold text-[#001E50] leading-none mt-1">
+                                {loading ? "..." : dineroMonetario(métricas.subtotalAvaluos)}
+                            </div>
+                        </div>
+                        <div className="text-right border-l border-slate-200 pl-3">
+                            <div className="text-[10px] font-vw-head font-bold text-slate-400 uppercase tracking-widest">
+                                Total con IVA
+                            </div>
+                            <div className="text-xl font-vw-head font-extrabold text-[#DC2626] leading-none mt-1">
+                                {loading ? "..." : dineroMonetario(métricas.totalAvaluosConIva)}
+                            </div>
+                            <div className="text-[9px] text-slate-400 mt-1">Subtotal × 1.16</div>
                         </div>
                     </div>
 

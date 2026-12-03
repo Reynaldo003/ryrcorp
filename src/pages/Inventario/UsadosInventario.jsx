@@ -3365,7 +3365,7 @@ export default function InventarioIndex() {
                         </div>
 
                         {/* FILA 1 */}
-                        <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4 lg:divide-x lg:divide-white/10">
+                        <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-5 lg:divide-x lg:divide-white/10">
                             <div className="pt-2 lg:px-3 lg:pt-0 lg:first:pl-0 lg:last:pr-0">
                                 <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-300/80">
                                     AGENCIA LÍDER
@@ -3387,7 +3387,7 @@ export default function InventarioIndex() {
 
                             <div className="pt-2 lg:px-3 lg:pt-0">
                                 <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-300/80">
-                                    COSTO INVENTARIO
+                                    SUBTOTAL (SIN IVA)
                                 </span>
 
                                 <span className="block text-2xl font-black text-white">
@@ -3395,8 +3395,18 @@ export default function InventarioIndex() {
                                 </span>
 
                                 <p className="mt-1 text-[10px] text-slate-400">
-                                    Suma valor de compra
+                                    Suma valor de compra base
                                 </p>
+                            </div>
+
+                            <div className="pt-2 lg:px-3 lg:pt-0">
+                                <span className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-300/80">
+                                    TOTAL CON IVA
+                                </span>
+                                <span className="block text-2xl font-black text-white">
+                                    {cargando ? "…" : formatMoneda(Number(costoTotal || 0) * 1.16, 0)}
+                                </span>
+                                <p className="mt-1 text-[10px] text-slate-400">Subtotal × 1.16</p>
                             </div>
 
                             <div className="pt-2 lg:px-3 lg:pt-0">

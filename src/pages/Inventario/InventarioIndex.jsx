@@ -562,6 +562,8 @@ export default function InventarioIndex() {
   }, [vehiculos, periodoGracia, tasaAnual]);
 
   const totalGeneral = vehiculosCalculados.length;
+  const subtotalInventario = numeroSeguro(costoTotal);
+  const totalInventarioConIva = subtotalInventario * 1.16;
 
   const costoDiarioTotal = useMemo(() => {
     return vehiculosCalculados.reduce((total, v) => total + numeroSeguro(v.costoFinancieroDiario), 0);
@@ -913,80 +915,105 @@ export default function InventarioIndex() {
               </div>
             </div>
 
-            {/* MÉTRICAS EN BLOQUES ESTILO VOLVO */}
-            <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-white/10">
+             {/* MÉTRICAS ORGANIZADAS POR JERARQUÍA */}
+             <div className="mt-6 space-y-3">
+               {/* NIVEL 1: VOLUMEN Y VALOR PRINCIPAL */}
+               <div className="grid grid-cols-1 gap-3 xl:grid-cols-[minmax(190px,0.8fr)_minmax(390px,1.7fr)_minmax(190px,0.8fr)]">
+                 <div className="rounded-xl border border-white/10 bg-white/[.045] p-4">
+                   <span className="text-[10px] font-black uppercase tracking-[.12em] text-slate-300/80 block mb-2">
+                     Total activo
+                   </span>
+                   <div className="flex flex-wrap items-baseline gap-2">
+                     <span className="text-4xl font-black leading-none text-white">
+                       {cargandoTabla ? "…" : totalGeneral.toLocaleString("es-MX")}
+                     </span>
+                     <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-300 border border-sky-500/30">
+                       {pctNuevo}% nuev.
+                     </span>
+                   </div>
+                   <p className="text-[10px] text-slate-400 mt-2">Unidades en stock activo</p>
+                 </div>
 
-              <div className="pt-2 sm:pt-0 sm:px-3 first:px-0">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
-                  TOTAL ACTIVO
-                </span>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-3xl font-black text-white">
-                    {cargandoTabla ? "…" : totalGeneral.toLocaleString("es-MX")}
-                  </span>
-                  <span className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-bold text-sky-300 border border-sky-500/30">
-                    {pctNuevo}% nuev.
-                  </span>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-1">Unidades en stock activo</p>
-              </div>
+                 <div className="rounded-xl border border-sky-300/20 bg-[#081947]/80 p-4">
+                   <div className="flex items-center justify-between gap-3 mb-3">
+                     <span className="text-[10px] font-black uppercase tracking-[.12em] text-sky-200">
+                       Valor de compra
+                     </span>
+                     <span className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                       Nivel 1 · Financiero
+                     </span>
+                   </div>
+                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                     <div className="min-w-0">
+                       <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
+                         Subtotal (sin IVA)
+                       </span>
+                       <span className="block truncate text-2xl font-black leading-tight text-white sm:text-[clamp(1.35rem,2vw,1.9rem)]">
+                         {cargando ? "…" : formatMoneda(subtotalInventario, 0)}
+                       </span>
+                       <p className="text-[10px] text-slate-400 mt-1">Valor de compra base</p>
+                     </div>
+                     <div className="min-w-0 border-t border-white/10 pt-3 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
+                       <span className="text-[10px] font-black uppercase tracking-wider text-red-300 block mb-1">
+                         Total con IVA
+                       </span>
+                       <span className="block truncate text-2xl font-black leading-tight text-red-300 sm:text-[clamp(1.35rem,2vw,1.9rem)]">
+                         {cargando ? "…" : formatMoneda(totalInventarioConIva, 0)}
+                       </span>
+                       <p className="text-[10px] text-red-200/70 mt-1">Subtotal × 1.16</p>
+                     </div>
+                   </div>
+                 </div>
 
-              <div className="pt-2 sm:pt-0 sm:px-3">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
-                  VALOR DE COMPRA
-                </span>
-                <span className="text-2xl font-black text-white block">
-                  {cargando ? "…" : formatMoneda(costoTotal, 0)}
-                </span>
-                <p className="text-[10px] text-slate-400 mt-1">Capital total invertido</p>
-              </div>
+                 <div className="rounded-xl border border-sky-300/15 bg-white/[.045] p-4">
+                   <span className="text-[10px] font-black uppercase tracking-[.12em] text-sky-300 block mb-2">
+                     Costo diario
+                   </span>
+                   <span className="block truncate text-2xl font-black leading-tight text-sky-300">
+                     {cargandoTabla ? "…" : `${formatMoneda(costoDiarioTotal, 0)}/día`}
+                   </span>
+                   <p className="text-[10px] text-sky-200/80 mt-2">Interés diario generado</p>
+                 </div>
+               </div>
 
-              <div className="pt-2 sm:pt-0 sm:px-3 bg-white/5 sm:bg-transparent p-2 sm:p-0 rounded-xl">
-                <span className="text-[10px] font-black uppercase tracking-wider text-sky-300 block mb-1">
-                  COSTO DIARIO
-                </span>
-                <span className="text-2xl font-black text-sky-300 block">
-                  {cargandoTabla ? "…" : `${formatMoneda(costoDiarioTotal, 0)}/día`}
-                </span>
-                <p className="text-[10px] text-sky-200/80 mt-1">Interés diario generado</p>
-              </div>
+               {/* NIVEL 2 Y 3: COSTOS Y OPERACIÓN */}
+               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                 <div className="rounded-xl border border-white/10 bg-white/[.035] p-3.5">
+                   <span className="text-[10px] font-black uppercase tracking-[.12em] text-slate-300/80 block mb-1.5">
+                     Costo financiero acumulado
+                   </span>
+                   <span className="block truncate text-xl font-black text-emerald-400">
+                     {cargandoTabla ? "…" : formatMoneda(costoFinancieroTotal, 0)}
+                   </span>
+                   <p className="text-[10px] text-slate-400 mt-1">Acumulado fuera de gracia</p>
+                 </div>
 
-              <div className="pt-2 sm:pt-0 sm:px-3">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
-                  COSTO FINANCIERO ACUM.
-                </span>
-                <span className="text-2xl font-black text-emerald-400 block">
-                  {cargandoTabla ? "…" : formatMoneda(costoFinancieroTotal, 0)}
-                </span>
-                <p className="text-[10px] text-slate-400 mt-1">Acumulado fuera de gracia</p>
-              </div>
+                 <div className="rounded-xl border border-white/10 bg-white/[.035] p-3.5">
+                   <span className="text-[10px] font-black uppercase tracking-[.12em] text-slate-300/80 block mb-1.5">
+                     Fuera de gracia
+                   </span>
+                   <div className="flex items-baseline gap-2">
+                     <span className="text-xl font-black text-amber-300">
+                       {cargandoTabla ? "…" : unidadesFueraGracia}
+                     </span>
+                     <span className="text-[10px] font-bold text-amber-200/80">uds.</span>
+                   </div>
+                   <p className="text-[10px] text-slate-400 mt-1">Más de {periodoGracia} días en stock</p>
+                 </div>
 
-              <div className="pt-2 sm:pt-0 sm:px-3">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
-                  FUERA DE GRACIA
-                </span>
-                <div className="flex items-baseline gap-2">
-                  <span className="text-2xl font-black text-amber-300">
-                    {cargandoTabla ? "…" : unidadesFueraGracia}
-                  </span>
-                  <span className="text-[10px] font-bold text-amber-200/80">uds.</span>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-1">Más de {periodoGracia} días en stock</p>
-              </div>
-
-              <div className="pt-2 sm:pt-0 sm:px-3">
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-300/80 block mb-1">
-                  ROTACIÓN (PERIODO)
-                </span>
-                <span className="text-2xl font-black text-sky-300 block">
-                  {cargandoVentas ? "…" : `${metricasVentas.rotacion.toFixed(2)}x`}
-                </span>
-                <p className="text-[10px] text-slate-400 mt-1">
-                  {metricasVentas.mesesVenta.toFixed(1)} meses venta (valor)
-                </p>
-              </div>
-
-            </div>
+                 <div className="rounded-xl border border-white/10 bg-white/[.035] p-3.5">
+                   <span className="text-[10px] font-black uppercase tracking-[.12em] text-slate-300/80 block mb-1.5">
+                     Rotación del periodo
+                   </span>
+                   <span className="block truncate text-xl font-black text-sky-300">
+                     {cargandoVentas ? "…" : `${metricasVentas.rotacion.toFixed(2)}x`}
+                   </span>
+                   <p className="text-[10px] text-slate-400 mt-1">
+                     {metricasVentas.mesesVenta.toFixed(1)} meses venta (valor)
+                   </p>
+                 </div>
+               </div>
+             </div>
           </div>
 
           {/* BOTONES DE AGENCIAS / CONCESIONARIOS */}

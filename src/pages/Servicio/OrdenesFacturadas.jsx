@@ -537,7 +537,10 @@ function ResumenEjecutivo({ dashboard, loading }) {
                         <div className="mt-2 h-12 w-56 animate-pulse rounded-xl bg-white/10" />
                     ) : (
                         <p className="mt-1 text-4xl font-black tracking-tight">
-                            {dinero(totalServicio)}
+                            <span>{dinero(totalServicio)}</span>
+                            <span className="mt-1 block text-sm font-bold text-sky-300">
+                                Total con IVA: {dinero(totalServicio * 1.16)}
+                            </span>
                         </p>
                     )}
                 </div>
@@ -546,7 +549,9 @@ function ResumenEjecutivo({ dashboard, loading }) {
                     <MiniResumen label="Órdenes" value={loading ? "—" : entero(totales.ordenes)} />
                     <MiniResumen label="Requisiciones" value={loading ? "—" : entero(totales.requisiciones)} />
                     <MiniResumen label="Partidas" value={loading ? "—" : entero(totales.partidas)} />
-                    <MiniResumen label="Refacciones" value={loading ? "—" : dineroCompacto(totales.valor_productos)} />
+                        <MiniResumen label="Subtotal (sin IVA)" value={loading ? "—" : dineroCompacto(totalServicio)} />
+                        <MiniResumen label="Total con IVA" value={loading ? "—" : dineroCompacto(totalServicio * 1.16)} />
+                        <MiniResumen label="Refacciones" value={loading ? "—" : dineroCompacto(totales.valor_productos)} />
                     <MiniResumen label="Mano de obra" value={loading ? "—" : dineroCompacto(totales.mano_obra)} />
                     <MiniResumen label="Descuentos" value={loading ? "—" : dineroCompacto(totales.descuentos)} />
                 </div>
