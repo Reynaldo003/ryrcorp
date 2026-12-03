@@ -468,8 +468,9 @@ export default function VentaRefacciones() {
             </div>
 
             {error && <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{error}</p>}
-            <section className="grid grid-cols-2 gap-2 xl:grid-cols-5">
-                <Indicador principal titulo="Venta neta" valor={dinero(metricas.venta_neta)} descripcion="Valor de refacciones" />
+            <section className="grid grid-cols-2 gap-2 xl:grid-cols-6">
+                <Indicador principal titulo="Subtotal (sin IVA)" valor={dinero(metricas.subtotal_sin_iva)} descripcion="Importe base de refacciones" />
+                <Indicador titulo="Total (con IVA)" valor={dinero(metricas.total_con_iva)} descripcion="Subtotal × 1.16" />
                 <Indicador titulo="Costo de venta" valor={dinero(metricas.costo_registrado)} />
                 <Indicador titulo="Utilidad bruta" valor={dinero(metricas.utilidad_bruta)} descripcion="Venta neta − costo" />
                 <Indicador titulo="Margen bruto" valor={`${numero(metricas.margen_utilidad)}%`} descripcion="Utilidad / venta neta" />

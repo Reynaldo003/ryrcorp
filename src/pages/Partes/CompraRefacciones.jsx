@@ -580,17 +580,18 @@ export default function CompraRefacciones() {
               </div>
             </div>
             {/* MONTO PRINCIPAL HERO */}
-            <div className="flex flex-col items-center justify-center py-1 text-center my-auto">
-              <h4 className="text-[11px] font-vw-head font-bold text-slate-400 uppercase tracking-widest mb-0.5">
-                Total de Facturación
-              </h4>
-              <div className="text-4xl font-vw-head font-extrabold text-[#001E50] leading-none tracking-tight">
-                {loading ? "..." : moneyCompact(metricas.total)}
-              </div>
-              <div className="text-[10px] font-vw-head font-bold text-[#1677FF] uppercase tracking-wider mt-1.5">
-                {formatoNumero(metricas.registros)} Facturas Totales
-              </div>
-            </div>
+</div>
+{/* MONTO PRINCIPAL HERO */}
+<div className="flex flex-col items-center justify-center py-1 text-center my-auto">
+  <h4 className="text-[11px] font-vw-head font-bold text-slate-400 uppercase tracking-widest mb-0.5">
+    Total (con IVA)
+  </h4>
+  <div className="text-4xl font-vw-head font-extrabold text-[#001E50] leading-none tracking-tight">
+    {loading ? "..." : moneyCompact(metricas.total)}
+  </div>
+  <div className="text-[10px] font-vw-head font-bold text-[#1677FF] uppercase tracking-wider mt-1.5">
+    {formatoNumero(metricas.registros)} Facturas Totales
+  </div>
             {/* DESGLOSE COMPRAS EXCLUSIVAS VOLKSWAGEN DE MÉXICO */}
             <div className="bg-[#F8FAFC] border border-slate-200/80 rounded-xl p-2.5 space-y-1.5">
               <div className="flex items-center justify-between text-[10px] font-vw-head font-bold text-[#001E50]">
@@ -608,7 +609,7 @@ export default function CompraRefacciones() {
             </div>
             <div className="grid grid-cols-2 gap-1.5 pt-1">
               <div className="bg-[#F8FAFC] border border-slate-100 rounded-xl p-1.5 text-center">
-                <div className="text-[9px] text-slate-400 font-vw-text">Subtotal Acumulado</div>
+                <div className="text-[9px] text-slate-400 font-vw-text">Subtotal (sin IVA) acumulado</div>
                 <div className="text-xs font-vw-head font-bold text-[#001E50] mt-0.5">
                   {moneyCompact(metricas.subtotal)}
                 </div>
@@ -661,12 +662,14 @@ export default function CompraRefacciones() {
             <div className="bg-white border border-slate-200 rounded-xl p-2.5 shadow-xs flex flex-col justify-between">
               <div className="text-[10px] font-vw-head font-bold text-slate-400 uppercase">
                 <CircleDollarSign className="inline h-3 w-3 mr-1 text-[#1677FF]" />
-                Subtotal
+                Subtotal (sin IVA)
               </div>
               <div className="text-base font-vw-head font-extrabold text-[#001E50]">
                 {loading ? "—" : money(metricas.subtotal)}
               </div>
-              <div className="text-[10px] text-slate-400 font-vw-text">Antes de impuestos</div>
+              <div className="text-[10px] text-slate-400 font-vw-text">
+                Total con IVA: <span className="font-bold text-[#DC2626]">{loading ? "—" : money(metricas.total)}</span>
+              </div>
             </div>
             <div className="bg-white border border-slate-200 rounded-xl p-2.5 shadow-xs flex flex-col justify-between">
               <div className="text-[10px] font-vw-head font-bold text-slate-400 uppercase">

@@ -1040,9 +1040,15 @@ async function cargarPartesVenta(filtros, periodo) {
             : errorAnalisis,
         kpis: [
             {
-                label: "Venta Neta",
-                valor: formatoMonedaCompleta(metricas.venta_neta),
-                sub: "Valor de refacciones",
+                label: "Subtotal (sin IVA)",
+                valor: formatoMonedaCompleta(metricas.subtotal_sin_iva),
+                sub: "Importe base de refacciones",
+                icon: BadgeDollarSign,
+            },
+            {
+                label: "Total (con IVA)",
+                valor: formatoMonedaCompleta(metricas.total_con_iva),
+                sub: "Subtotal × 1.16",
                 icon: BadgeDollarSign,
             },
             {

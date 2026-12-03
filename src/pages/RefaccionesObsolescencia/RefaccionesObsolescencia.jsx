@@ -83,7 +83,7 @@ const DASHBOARD_INICIAL = {
     totales: {
         registros: 0, productos: 0, qt_inventario: 0, existencia: 0, reservada: 0, pedida: 0, disponible: 0,
         valor_inventario: 0, valor_stock: 0, valor_reservado: 0, valor_disponible: 0, valor_pendiente: 0,
-        valor_obsoleto: 0, porcentaje_obsolescencia: 0, relacion_reservada_pedida: 0, promedio_dias_movimiento: 0,
+        valor_obsoleto: 0, valor_obsoleto_con_iva: 0, porcentaje_obsolescencia: 0, relacion_reservada_pedida: 0, promedio_dias_movimiento: 0,
     },
     graficas: {
         por_capa: [], por_categoria_movimiento: [], por_agencia: [], por_grupo: [], por_categoria: [], por_antiguedad: [], por_grupo_capa: [],
@@ -399,6 +399,7 @@ export default function RefaccionesObsolescencia() {
                     valor_disponible: numero(response?.totales?.valor_disponible),
                     valor_pendiente: numero(response?.totales?.valor_pendiente),
                     valor_obsoleto: numero(response?.totales?.valor_obsoleto),
+                    valor_obsoleto_con_iva: numero(response?.totales?.valor_obsoleto_con_iva),
                     porcentaje_obsolescencia: numero(response?.totales?.porcentaje_obsolescencia),
                     relacion_reservada_pedida: numero(response?.totales?.relacion_reservada_pedida),
                     promedio_dias_movimiento: numero(response?.totales?.promedio_dias_movimiento),
@@ -757,7 +758,7 @@ export default function RefaccionesObsolescencia() {
 
                         <div className="flex flex-col items-center justify-center py-1 text-center my-auto">
                             <h4 className="text-[11px] font-vw-head font-bold text-slate-400 uppercase tracking-widest mb-0.5">
-                                Facturación Equivalente
+                                Existencia valorizada
                             </h4>
                             <div className="text-4xl font-vw-head font-extrabold text-[#001E50] leading-none tracking-tight">
                                 {loadingDashboard ? "..." : moneyCompact(dashboard.totales.valor_inventario)}
@@ -816,13 +817,14 @@ export default function RefaccionesObsolescencia() {
                         <div className="bg-white border border-slate-200 rounded-xl p-2.5 shadow-xs flex flex-col justify-between">
                             <div className="text-[10px] font-vw-head font-bold text-slate-400 uppercase">
                                 <CircleDollarSign className="inline h-3 w-3 mr-1 text-red-500" />
-                                Valor Obsoleto
+                                Valor Obsoleto (sin IVA)
                             </div>
                             <div className="text-base font-vw-head font-extrabold text-[#001E50]">
                                 {loadingDashboard ? "—" : money(dashboard.totales.valor_obsoleto)}
                             </div>
                             <div className="text-[10px] text-slate-400 font-vw-text">
-                                Representa el <span className="font-bold text-red-500">{formatoNumero(dashboard.totales.porcentaje_obsolescencia, 1)}%</span>
+                                Total con IVA: <span className="font-bold text-red-500">{loadingDashboard ? "—" : money(dashboard.totales.valor_obsoleto_con_iva)}</span>
+                                {" · "}Representa el <span className="font-bold text-red-500">{formatoNumero(dashboard.totales.porcentaje_obsolescencia, 1)}%</span>
                             </div>
                         </div>
 
