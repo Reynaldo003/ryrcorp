@@ -5,10 +5,13 @@ import {
     BarChart3,
     Building2,
     Car,
+    Check,
+    ChevronDown,
     Clock,
     FileSpreadsheet,
     FileText,
     LoaderCircle,
+    Plus,
     RefreshCw,
     Table2,
     TrendingUp,
@@ -54,6 +57,11 @@ const MODELOS_COMERCIALES = [
     "AMAROK",
     "TRANSPORTER",
     "CADDY",
+];
+
+const MESES = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
 ];
 
 function descargarBlob(blob, nombreArchivo) {
@@ -116,6 +124,41 @@ function normalizarTexto(valor) {
         .replace(/[\u0300-\u036f]/g, "")
         .trim()
         .toUpperCase();
+}
+
+function obtenerPeriodoFecha(valor) {
+    if (!valor) return null;
+
+    if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+        return { anio: valor.getFullYear(), mes: valor.getMonth() };
+    }
+
+    const texto = String(valor).trim();
+    if (!texto) return null;
+
+    // La API entrega DtFaturamento como YYYY-MM-DD. Se extrae sin
+    // convertirlo a UTC para evitar desfases de mes por zona horaria.
+    const iso = texto.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) {
+        const mes = Number(iso[2]);
+        if (mes >= 1 && mes <= 12) {
+            return { anio: Number(iso[1]), mes: mes - 1 };
+        }
+        return null;
+    }
+
+    const fechaLatina = texto.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+    if (fechaLatina) {
+        const mes = Number(fechaLatina[2]);
+        if (mes >= 1 && mes <= 12) {
+            return { anio: Number(fechaLatina[3]), mes: mes - 1 };
+        }
+        return null;
+    }
+
+    const fecha = new Date(texto);
+    if (Number.isNaN(fecha.getTime())) return null;
+    return { anio: fecha.getFullYear(), mes: fecha.getMonth() };
 }
 
 const KPI_ICONS = {
@@ -484,278 +527,6 @@ function Tarjeta({ children, className = "" }) {
     );
 }
 
-function GrupoFiltro({ titulo, children }) {
-    return (
-        <div>
-            <div className="mb-2 text-[12px] font-black uppercase  text-[#67728B]">
-                {titulo}
-            </div>
-
-            <div className="flex flex-wrap gap-2">
-                {children}
-            </div>
-        </div>
-    );
-}
-
-function BotonFiltro({ activo, children, onClick }) {
-    return (
-        <button
-            type="button"
-            onClick={onClick}
-            className={`rounded-lg border px-4 py-2 text-[13px] font-bold transition ${activo
-                ? "border-[#131E5C] bg-[#131E5C] text-white shadow-sm"
-                : "border-[#131E5C] bg-white text-[#152754] hover:border-[#131E5C] hover:bg-[#EEF2F8]"
-                }`}
-        >
-            {children}
-        </button>
-    );
-}
-
-function CampoFinanciero({
-    titulo,
-    descripcion,
-    value,
-    onChange,
-    min,
-    max,
-    step,
-    suffix,
-}) {
-    return (
-        <div>
-            <label className="text-[12px] font-black uppercase tracking-[0.06em] text-[#67728B]">
-                {titulo}
-            </label>
-
-            <div className="relative mt-2">
-                <input
-                    type="number"
-                    value={value}
-                    onChange={onChange}
-                    min={min}
-                    max={max}
-                    step={step}
-                    className="h-10 w-full rounded-lg border border-[#C8D0DF] bg-[#F7F8FC] px-3 pr-11 font-bold text-[#152754] outline-none transition focus:border-[#1555C7] focus:bg-white"
-                />
-
-                {suffix && (
-                    <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[12px] font-bold text-[#7A859C]">
-                        {suffix}
-                    </span>
-                )}
-            </div>
-
-            <div className="mt-1 text-[14px] font-medium text-[#8A94A8]">
-                {descripcion}
-            </div>
-        </div>
-    );
-}
-
-function MetricaFinanciera({ titulo, valor, detalle }) {
-    return (
-        <div className="rounded-lg border border-[#D7DEEA] bg-white px-4 py-3">
-            <div className="text-[13px] font-semibold text-[#67728B]">
-                {titulo}
-            </div>
-
-            <div className="mt-1 text-[19px] font-black text-[#07184C]">
-                {valor}
-            </div>
-
-            {detalle && (
-                <div className="mt-1 text-[12px] font-medium text-[#8A94A8]">
-                    {detalle}
-                </div>
-            )}
-        </div>
-    );
-}
-
-function FiltrosInventario({
-    filtrosDisponibles,
-    agenciaSeleccionada,
-    setAgenciaSeleccionada,
-    modelosComerciales,
-    setModelosComerciales,
-    estatusSeleccionado,
-    setEstatusSeleccionado,
-
-    condicionInventario,
-    setCondicionInventario,
-
-    periodoGracia,
-    setPeriodoGracia,
-    tiie,
-    setTiie,
-    spreadBase,
-    setSpreadBase,
-    penetracionRetail,
-    setPenetracionRetail,
-    reglaPenetracion,
-    spreadEfectivo,
-    tasaAnual,
-}) {
-    const estatusDisponibles = filtrosDisponibles.estatus.filter(
-        (estatus) => !ESTATUS_EXCLUIDOS.includes(estatus.codigo)
-    );
-
-    const seleccionarTodasAgencias = () => {
-        setAgenciaSeleccionada("");
-        setModelosComerciales(false);
-    };
-
-    const seleccionarVehiculosComerciales = () => {
-        setAgenciaSeleccionada("");
-        setModelosComerciales(true);
-    };
-
-    const seleccionarAgencia = (codigo) => {
-        setModelosComerciales(false);
-        setAgenciaSeleccionada(codigo);
-    };
-
-    return (
-        <div className="space-y-5 pl-3 pr-3">
-            <div className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2 xl:grid-cols-9">
-
-                {/* AGENCIA */}
-                <div className="min-w-0 xl:col-span-4">
-                    <GrupoFiltro titulo="Agencia">
-                        <BotonFiltro
-                            activo={!agenciaSeleccionada && !modelosComerciales}
-                            onClick={seleccionarTodasAgencias}
-                        >
-                            Todas
-                        </BotonFiltro>
-
-                        <BotonFiltro
-                            activo={modelosComerciales}
-                            onClick={seleccionarVehiculosComerciales}
-                        >
-                            R&R Vehículos Comerciales
-                        </BotonFiltro>
-
-                        {filtrosDisponibles.agencias.map((agencia) => (
-                            <BotonFiltro
-                                key={agencia.codigo}
-                                activo={
-                                    !modelosComerciales &&
-                                    agenciaSeleccionada === agencia.codigo
-                                }
-                                onClick={() => seleccionarAgencia(agencia.codigo)}
-                            >
-                                {agencia.nombre}
-                            </BotonFiltro>
-                        ))}
-                    </GrupoFiltro>
-                </div>
-
-                {/* ESTATUS */}
-                <div className="min-w-0 xl:col-span-3">
-                    <GrupoFiltro titulo="Estatus">
-                        <BotonFiltro
-                            activo={!estatusSeleccionado}
-                            onClick={() => setEstatusSeleccionado("")}
-                        >
-                            Todos
-                        </BotonFiltro>
-
-                        {estatusDisponibles.map((estatus) => (
-                            <BotonFiltro
-                                key={estatus.codigo}
-                                activo={estatusSeleccionado === estatus.codigo}
-                                onClick={() => setEstatusSeleccionado(estatus.codigo)}
-                            >
-                                {estatus.nombre}
-                            </BotonFiltro>
-                        ))}
-                    </GrupoFiltro>
-                </div>
-
-                {/* PERIODO DE GRACIA */}
-                <div className="min-w-0 xl:col-span-2">
-                    <GrupoFiltro titulo="Periodo de gracia">
-                        {[30, 45, 60].map((dias) => (
-                            <BotonFiltro
-                                key={dias}
-                                activo={periodoGracia === dias}
-                                onClick={() => setPeriodoGracia(dias)}
-                            >
-                                {dias} días
-                            </BotonFiltro>
-                        ))}
-                    </GrupoFiltro>
-                </div>
-
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:max-w-3xl">
-
-                <CampoFinanciero
-                    titulo="TIIE 28 días"
-                    descripcion="Tasa anual de referencia"
-                    value={tiie}
-                    onChange={(e) => setTiie(e.target.value)}
-                    min="0"
-                    step="0.0001"
-                    suffix="%"
-                />
-
-                <CampoFinanciero
-                    titulo="Spread base"
-                    descripcion="Antes del descuento wholesale"
-                    value={spreadBase}
-                    onChange={(e) => setSpreadBase(e.target.value)}
-                    step="0.01"
-                    suffix="pp"
-                />
-
-                <CampoFinanciero
-                    titulo="Penetración retail"
-                    descripcion="Define bono y descuento"
-                    value={penetracionRetail}
-                    onChange={(e) => setPenetracionRetail(e.target.value)}
-                    min="0"
-                    max="100"
-                    step="0.01"
-                    suffix="%"
-                />
-
-            </div>
-
-
-            <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-                <MetricaFinanciera
-                    titulo="Bono penetración"
-                    valor={`${reglaPenetracion.bono.toFixed(2)} pp`}
-                    detalle={reglaPenetracion.rango}
-                />
-
-                <MetricaFinanciera
-                    titulo="Descuento wholesale"
-                    valor={`${reglaPenetracion.descuentoWholesale.toFixed(2)} pp`}
-                    detalle="Ajuste sobre spread"
-                />
-
-                <MetricaFinanciera
-                    titulo="Spread efectivo"
-                    valor={`${spreadEfectivo.toFixed(2)} pp`}
-                    detalle="Spread base + descuento"
-                />
-
-                <MetricaFinanciera
-                    titulo="TIIE + Spread"
-                    valor={`${tasaAnual.toFixed(4)}%`}
-                    detalle="Tasa anual aplicada"
-                />
-            </div>
-        </div>
-    );
-}
-
 function obtenerColorAntiguedad(
     dias,
     periodoGracia
@@ -779,468 +550,40 @@ function TablaVehiculos({
     vehiculos,
     cargando,
     error,
-    familiaFiltro,
-    onClearFamilia,
     periodoGracia,
 }) {
-    const [query, setQuery] = useState("");
     const [pagina, setPagina] = useState(1);
-    const [filtAgencia, setFiltAgencia] = useState("");
-    const [filtEstatus, setFiltEstatus] = useState("");
-    const [filtCondicion, setFiltCondicion] =
-        useState("");
-    const [filtFamilia, setFiltFamilia] =
-        useState("");
-    const [filtDiasMin, setFiltDiasMin] =
-        useState("");
-    const [filtDiasMax, setFiltDiasMax] =
-        useState("");
-
     const POR_PAGINA = 12;
-
-    const agencias = useMemo(
-        () =>
-            [
-                ...new Set(
-                    vehiculos
-                        .map((v) => v.agenciaNombre)
-                        .filter(Boolean)
-                ),
-            ].sort(),
-        [vehiculos]
-    );
-
-    const estatuses = useMemo(
-        () =>
-            [
-                ...new Set(
-                    vehiculos
-                        .map((v) => v.estatusNombre)
-                        .filter(Boolean)
-                ),
-            ].sort(),
-        [vehiculos]
-    );
-
-    const familias = useMemo(
-        () =>
-            [
-                ...new Set(
-                    vehiculos
-                        .map((v) => v.NmFamilia)
-                        .filter(Boolean)
-                ),
-            ].sort(),
-        [vehiculos]
-    );
-
-    const filtrados = useMemo(() => {
-        const q = query.trim().toLowerCase();
-
-        return vehiculos.filter((v) => {
-            if (
-                familiaFiltro &&
-                (v.NmFamilia || "").toLowerCase() !==
-                familiaFiltro.toLowerCase()
-            ) {
-                return false;
-            }
-
-            if (
-                filtAgencia &&
-                v.agenciaNombre !== filtAgencia
-            ) {
-                return false;
-            }
-
-            if (
-                filtEstatus &&
-                v.estatusNombre !== filtEstatus
-            ) {
-                return false;
-            }
-
-            if (filtCondicion) {
-                const condicion =
-                    {
-                        N: "Nuevo",
-                        U: "Usado",
-                    }[(v.CondUso || "").trim()];
-
-                if (condicion !== filtCondicion) {
-                    return false;
-                }
-            }
-
-            if (
-                filtFamilia &&
-                (v.NmFamilia || "") !== filtFamilia
-            ) {
-                return false;
-            }
-
-            if (
-                filtDiasMin !== "" &&
-                (v.diasEnStock ?? 0) <
-                Number(filtDiasMin)
-            ) {
-                return false;
-            }
-
-            if (
-                filtDiasMax !== "" &&
-                (v.diasEnStock ?? 0) >
-                Number(filtDiasMax)
-            ) {
-                return false;
-            }
-
-            if (q) {
-                return [
-                    v.NmFamilia,
-                    v.NmMarca,
-                    v.EdiModelo,
-                    v.agenciaNombre,
-                    v.estatusNombre,
-                    v.SitVeiculo,
-                    v.NrChassi,
-                ].some((campo) =>
-                    (campo || "")
-                        .toLowerCase()
-                        .includes(q)
-                );
-            }
-
-            return true;
-        });
-    }, [
-        vehiculos,
-        query,
-        familiaFiltro,
-        filtAgencia,
-        filtEstatus,
-        filtCondicion,
-        filtFamilia,
-        filtDiasMin,
-        filtDiasMax,
-    ]);
+    const filtrados = Array.isArray(vehiculos) ? vehiculos : [];
 
     useEffect(() => {
         setPagina(1);
-    }, [
-        query,
-        vehiculos,
-        filtAgencia,
-        filtEstatus,
-        filtCondicion,
-        filtFamilia,
-        filtDiasMin,
-        filtDiasMax,
-    ]);
+    }, [vehiculos]);
 
-    const totalPaginas = Math.ceil(
-        filtrados.length / POR_PAGINA
-    );
-
+    const totalPaginas = Math.ceil(filtrados.length / POR_PAGINA);
     const paginados = filtrados.slice(
         (pagina - 1) * POR_PAGINA,
         pagina * POR_PAGINA
     );
 
     const condLabel = (condicion) =>
-    ({
-        N: "Nuevo",
-        U: "Usado",
-    }[(condicion || "").trim()] ??
-        condicion ??
-        "—");
+        ({ N: "Nuevo", U: "Usado" }[(condicion || "").trim()] ?? condicion ?? "—");
 
     const totalCosto = filtrados.reduce(
-        (total, vehiculo) =>
-            total +
-            numeroSeguro(vehiculo.VrNF_Compra),
+        (total, vehiculo) => total + numeroSeguro(vehiculo.VrNF_Compra),
         0
     );
 
-    const totalCostoFinanciero =
-        filtrados.reduce(
-            (total, vehiculo) =>
-                total +
-                numeroSeguro(
-                    vehiculo.costoFinancieroTotal
-                ),
-            0
-        );
-
-    const hayFiltros =
-        filtAgencia ||
-        filtEstatus ||
-        filtCondicion ||
-        filtFamilia ||
-        filtDiasMin ||
-        filtDiasMax;
-
-    const limpiarFiltros = () => {
-        setFiltAgencia("");
-        setFiltEstatus("");
-        setFiltCondicion("");
-        setFiltFamilia("");
-        setFiltDiasMin("");
-        setFiltDiasMax("");
-        setQuery("");
-    };
-
-    const selectCls =
-        "vw-control text-xs border rounded-lg px-2 py-1.5 bg-white";
+    const totalCostoFinanciero = filtrados.reduce(
+        (total, vehiculo) => total + numeroSeguro(vehiculo.costoFinancieroTotal),
+        0
+    );
 
     return (
         <div>
-            <div className="relative mb-3">
-                <svg
-                    className="absolute left-3 top-1/2 -translate-y-1/2"
-                    width="14"
-                    height="14"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                    style={{ color: `${BRAND_BLUE}88` }}
-                >
-                    <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M21 21l-4.35-4.35M17 11A6 6 0 105 11a6 6 0 0012 0z"
-                    />
-                </svg>
-
-                <input
-                    type="text"
-                    value={query}
-                    onChange={(e) =>
-                        setQuery(e.target.value)
-                    }
-                    placeholder="Buscar por VIN, modelo, agencia…"
-                    className="vw-control w-full pl-8 pr-8 py-1.5 text-xs border rounded-lg bg-white"
-                />
-
-                {query && (
-                    <button
-                        onClick={() => setQuery("")}
-                        className="absolute right-3 top-1/2 -translate-y-1/2"
-                        style={{
-                            color: `${BRAND_BLUE}88`,
-                        }}
-                    >
-                        <svg
-                            width="12"
-                            height="12"
-                            fill="none"
-                            viewBox="0 0 24 24"
-                            stroke="currentColor"
-                        >
-                            <path
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                strokeWidth={2}
-                                d="M6 18L18 6M6 6l12 12"
-                            />
-                        </svg>
-                    </button>
-                )}
-            </div>
-
-            <div
-                className="flex flex-wrap gap-2 mb-3 p-3 rounded-xl"
-                style={{
-                    background: `${BRAND_BLUE}06`,
-                    border: `1px solid ${BRAND_BLUE}10`,
-                }}
-            >
-                <select
-                    value={filtAgencia}
-                    onChange={(e) =>
-                        setFiltAgencia(e.target.value)
-                    }
-                    className={selectCls}
-                >
-                    <option value="">
-                        Todas las agencias
-                    </option>
-
-                    {agencias.map((agencia) => (
-                        <option
-                            key={agencia}
-                            value={agencia}
-                        >
-                            {agencia}
-                        </option>
-                    ))}
-                </select>
-
-                <select
-                    value={filtEstatus}
-                    onChange={(e) =>
-                        setFiltEstatus(e.target.value)
-                    }
-                    className={selectCls}
-                >
-                    <option value="">
-                        Todos los estatus
-                    </option>
-
-                    {estatuses.map((estatus) => (
-                        <option
-                            key={estatus}
-                            value={estatus}
-                        >
-                            {estatus}
-                        </option>
-                    ))}
-                </select>
-
-                <select
-                    value={filtCondicion}
-                    onChange={(e) =>
-                        setFiltCondicion(e.target.value)
-                    }
-                    className={selectCls}
-                >
-                    <option value="">
-                        Nuevo y Usado
-                    </option>
-                    <option value="Nuevo">
-                        Nuevo
-                    </option>
-                    <option value="Usado">
-                        Usado
-                    </option>
-                </select>
-
-                <select
-                    value={filtFamilia}
-                    onChange={(e) =>
-                        setFiltFamilia(e.target.value)
-                    }
-                    className={selectCls}
-                >
-                    <option value="">
-                        Todas las familias
-                    </option>
-
-                    {familias.map((familia) => (
-                        <option
-                            key={familia}
-                            value={familia}
-                        >
-                            {familia}
-                        </option>
-                    ))}
-                </select>
-
-                <div className="flex items-center gap-1">
-                    <input
-                        type="number"
-                        value={filtDiasMin}
-                        onChange={(e) =>
-                            setFiltDiasMin(e.target.value)
-                        }
-                        placeholder="Días min"
-                        min={0}
-                        className={`${selectCls} w-24`}
-                    />
-
-                    <span
-                        className="text-xs"
-                        style={{
-                            color: `${BRAND_BLUE}88`,
-                        }}
-                    >
-                        —
-                    </span>
-
-                    <input
-                        type="number"
-                        value={filtDiasMax}
-                        onChange={(e) =>
-                            setFiltDiasMax(e.target.value)
-                        }
-                        placeholder="Días max"
-                        min={0}
-                        className={`${selectCls} w-24`}
-                    />
-                </div>
-
-                {hayFiltros && (
-                    <button
-                        onClick={limpiarFiltros}
-                        className="text-xs px-3 py-1.5 rounded-lg font-medium"
-                        style={{
-                            background: `${BRAND_BLUE}12`,
-                            color: BRAND_BLUE,
-                        }}
-                    >
-                        Limpiar filtros
-                    </button>
-                )}
-            </div>
-
-            {familiaFiltro && (
-                <div className="flex items-center gap-2 mb-2">
-                    <span
-                        className="text-xs"
-                        style={{
-                            color: `${BRAND_BLUE}88`,
-                        }}
-                    >
-                        Filtrando por modelo:
-                    </span>
-
-                    <span
-                        className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full"
-                        style={{
-                            background: `${COLORES[7]}15`,
-                            color: COLORES[7],
-                        }}
-                    >
-                        {familiaFiltro}
-
-                        <button
-                            onClick={onClearFamilia}
-                        >
-                            <svg
-                                width="10"
-                                height="10"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                            >
-                                <path
-                                    strokeLinecap="round"
-                                    strokeLinejoin="round"
-                                    strokeWidth={2}
-                                    d="M6 18L18 6M6 6l12 12"
-                                />
-                            </svg>
-                        </button>
-                    </span>
-                </div>
-            )}
-
             {!cargando && !error && (
-                <p
-                    className="text-xs mb-2"
-                    style={{
-                        color: `${BRAND_BLUE}77`,
-                    }}
-                >
-                    {filtrados.length.toLocaleString(
-                        "es-MX"
-                    )}{" "}
-                    vehículo
-                    {filtrados.length !== 1
-                        ? "s"
-                        : ""}
-                    {query && ` · "${query}"`}
+                <p className="mb-3 text-xs" style={{ color: `${BRAND_BLUE}77` }}>
+                    {filtrados.length.toLocaleString("es-MX")} vehículo{filtrados.length !== 1 ? "s" : ""} con los filtros globales aplicados
                 </p>
             )}
 
@@ -1315,6 +658,7 @@ function TablaVehiculos({
                                     >
                                         {[
                                             "VIN",
+                                            "Marca",
                                             "Familia",
                                             "Modelo",
                                             "Agencia",
@@ -1377,6 +721,15 @@ function TablaVehiculos({
                                                             {vehiculo.NrChassi ||
                                                                 "—"}
                                                         </span>
+                                                    </td>
+
+                                                    <td
+                                                        className="px-3 py-2 font-semibold whitespace-nowrap"
+                                                        style={{
+                                                            color: BRAND_BLUE,
+                                                        }}
+                                                    >
+                                                        {vehiculo.NmMarca || "—"}
                                                     </td>
 
                                                     <td
@@ -1576,7 +929,7 @@ function TablaVehiculos({
                                         }}
                                     >
                                         <td
-                                            colSpan={9}
+                                            colSpan={10}
                                             className="px-3 py-2.5 font-semibold text-xs"
                                             style={{
                                                 color: BRAND_BLUE,
@@ -1688,6 +1041,19 @@ function TablaVehiculos({
 export default function InventarioIndex() {
     const navigate = useNavigate();
 
+    const fechaActual = new Date();
+    const anioActual = fechaActual.getFullYear();
+    const mesActual = fechaActual.getMonth();
+    const aniosDisponibles = useMemo(
+        () => Array.from({ length: 5 }, (_, indice) => anioActual - indice),
+        [anioActual]
+    );
+    const [anioSeleccionado, setAnioSeleccionado] = useState(anioActual);
+    const [mesSeleccionado, setMesSeleccionado] = useState(null);
+    const periodoFechaLabel = mesSeleccionado === null
+        ? `Anual ${anioSeleccionado}`
+        : `${MESES[mesSeleccionado]} ${anioSeleccionado}`;
+
     const tablaRef = useRef(null);
 
     const reporteRef = useRef(null);
@@ -1705,50 +1071,17 @@ export default function InventarioIndex() {
         setAgenciaSeleccionada,
     ] = useState("");
 
-    const [
-        modelosComerciales,
-        setModelosComerciales,
-    ] = useState(false);
+    // Este módulo contiene exclusivamente unidades usadas.
+    const condicionInventario = "U";
 
-    const [
-        estatusSeleccionado,
-        setEstatusSeleccionado,
-    ] = useState("");
+    // Filtros globales compartidos por indicadores, gráficas y tabla.
+    const [busquedaGlobal, setBusquedaGlobal] = useState("");
+    const [marcaSeleccionada, setMarcaSeleccionada] = useState("");
+    const [familiaSeleccionada, setFamiliaSeleccionada] = useState("");
+    const [diasMin, setDiasMin] = useState("");
+    const [diasMax, setDiasMax] = useState("");
 
-
-    const [
-        condicionInventario,
-        setCondicionInventario,
-    ] = useState("U");
-
-    const [familiaFiltro, setFamiliaFiltro] =
-        useState("");
-
-    const [vehiculos, setVehiculos] =
-        useState([]);
-
-    const [porAgencia, setPorAgencia] =
-        useState([]);
-
-    const [porEstatus, setPorEstatus] =
-        useState([]);
-
-    const [porMarca, setPorMarca] =
-        useState([]);
-
-    const [nuevoUsado, setNuevoUsado] =
-        useState([]);
-
-    const [
-        nacionalImportado,
-        setNacionalImportado,
-    ] = useState([]);
-
-    const [costoTotal, setCostoTotal] =
-        useState(0);
-
-    const [antiguedad, setAntiguedad] =
-        useState([]);
+    const [vehiculos, setVehiculos] = useState([]);
 
     const [cargando, setCargando] =
         useState(true);
@@ -1782,7 +1115,7 @@ export default function InventarioIndex() {
     const [vistaActiva, setVistaActiva] =
         useState("dashboard");
 
-    // Incrementar para forzar la recarga de datos con el botón Actualizar.
+    // Incrementar para forzar la recarga de datos desde el selector de periodo.
     const [versionRecarga, setVersionRecarga] =
         useState(0);
 
@@ -1852,142 +1185,36 @@ export default function InventarioIndex() {
 
     useEffect(() => {
         const params = {
-            agencia:
-                agenciaSeleccionada || undefined,
-
-            estatus:
-                estatusSeleccionado || undefined,
-
-            modelos:
-                modelosComerciales
-                    ? MODELOS_COMERCIALES.join(",")
-                    : undefined,
-
-            condicion:
-                condicionInventario,
-        };
-
-        /*
-         * Este endpoint lo dejamos sin condición porque sirve
-         * para comparar Nuevo vs Usado.
-         */
-        const paramsNuevoUsado = {
-            agencia:
-                agenciaSeleccionada || undefined,
-
-            estatus:
-                estatusSeleccionado || undefined,
-
-            modelos:
-                modelosComerciales
-                    ? MODELOS_COMERCIALES.join(",")
-                    : undefined,
+            multimarca: 1,
+            agencia: agenciaSeleccionada || undefined,
+            condicion: condicionInventario,
         };
 
         setCargando(true);
-        setError("");
-
-        Promise.all([
-            apiInventario.getPorAgencia(params),
-            apiInventario.getPorEstatus(params),
-            apiInventario.getPorMarca(params),
-
-            apiInventario.getNuevoUsado(
-                paramsNuevoUsado
-            ),
-
-            apiInventario.getNacionalImportado(
-                params
-            ),
-
-            apiInventario.getCosto(params),
-
-            apiInventario.getAntiguedad(params),
-        ])
-            .then(
-                ([
-                    agencia,
-                    estatus,
-                    marca,
-                    nu,
-                    ni,
-                    costo,
-                    antig,
-                ]) => {
-                    setPorAgencia(agencia);
-
-                    setPorEstatus(
-                        estatus.filter(
-                            (item) =>
-                                !ESTATUS_EXCLUIDOS.includes(
-                                    item.estatus
-                                )
-                        )
-                    );
-
-                    setPorMarca(
-                        marca.slice(0, 13)
-                    );
-
-                    setNuevoUsado(
-                        nu.filter(
-                            (item) =>
-                                item.condicion === "Nuevo" ||
-                                item.condicion === "Usado"
-                        )
-                    );
-
-                    setNacionalImportado(ni);
-
-                    setCostoTotal(costo);
-
-                    setAntiguedad(antig);
-                }
-            )
-            .catch(() =>
-                setError(
-                    "No se pudo cargar el inventario."
-                )
-            )
-            .finally(() =>
-                setCargando(false)
-            );
-
         setCargandoTabla(true);
+        setError("");
         setErrorTabla("");
 
         apiInventario
             .getInventario(params)
             .then((data) => {
-                const vehiculosActivos =
-                    data.filter(
-                        (vehiculo) =>
-                            !ESTATUS_EXCLUIDOS.includes(
-                                (
-                                    vehiculo.StEstoque || ""
-                                ).trim()
-                            )
-                    );
-
-                setVehiculos(
-                    vehiculosActivos
+                const vehiculosActivos = (Array.isArray(data) ? data : []).filter(
+                    (vehiculo) =>
+                        !ESTATUS_EXCLUIDOS.includes(
+                            String(vehiculo.StEstoque || "").trim()
+                        )
                 );
+                setVehiculos(vehiculosActivos);
             })
-            .catch(() =>
-                setErrorTabla(
-                    "No se pudo cargar el listado."
-                )
-            )
-            .finally(() =>
-                setCargandoTabla(false)
-            );
-    }, [
-        agenciaSeleccionada,
-        estatusSeleccionado,
-        modelosComerciales,
-        condicionInventario,
-        versionRecarga,
-    ]);
+            .catch(() => {
+                setError("No se pudo cargar el inventario.");
+                setErrorTabla("No se pudo cargar el listado.");
+            })
+            .finally(() => {
+                setCargando(false);
+                setCargandoTabla(false);
+            });
+    }, [agenciaSeleccionada, versionRecarga]);
 
     // Pills de concesionarios para el banner oscuro.
     const agenciasPills = useMemo(() => {
@@ -1999,120 +1226,225 @@ export default function InventarioIndex() {
                 label: "Todas las agencias",
                 click: () => {
                     setAgenciaSeleccionada("");
-                    setModelosComerciales(false);
-                },
-            },
-            {
-                id: "comerciales",
-                label: "R&R Vehículos Comerciales",
-                click: () => {
-                    setAgenciaSeleccionada("");
-                    setModelosComerciales(true);
                 },
             },
             ...ags.map((agencia) => ({
                 id: agencia.codigo,
                 label: agencia.nombre,
                 click: () => {
-                    setModelosComerciales(false);
                     setAgenciaSeleccionada(agencia.codigo);
                 },
             })),
         ];
     }, [filtrosDisponibles.agencias]);
 
-    const unidadesNacional = useMemo(() => {
-        const fila = (nacionalImportado || []).find((item) =>
-            String(item.tipoNombre || "")
-                .toLowerCase()
-                .includes("nacional")
-        );
+    const marcasDisponibles = useMemo(
+        () => [...new Set(vehiculos.map((v) => String(v.NmMarca || "").trim()).filter(Boolean))]
+            .sort((a, b) => a.localeCompare(b, "es")),
+        [vehiculos]
+    );
 
-        return fila ? numeroSeguro(fila.total) : 0;
-    }, [nacionalImportado]);
+    const familiasDisponibles = useMemo(
+        () => [...new Set(vehiculos.map((v) => String(v.NmFamilia || "").trim()).filter(Boolean))]
+            .sort((a, b) => a.localeCompare(b, "es")),
+        [vehiculos]
+    );
 
-    const unidadesImportado = useMemo(() => {
-        const fila = (nacionalImportado || []).find(
-            (item) =>
-                !String(item.tipoNombre || "")
-                    .toLowerCase()
-                    .includes("nacional")
-        );
-
-        return fila ? numeroSeguro(fila.total) : 0;
-    }, [nacionalImportado]);
-
-    const vehiculosCalculados = useMemo(
-        () =>
-            vehiculos.map((vehiculo) =>
-                calcularFinanciamientoVehiculo(
-                    vehiculo,
-                    periodoGracia,
-                    tasaAnual
-                )
-            ),
+    const vehiculosBaseCalculados = useMemo(
+        () => vehiculos.map((vehiculo) =>
+            calcularFinanciamientoVehiculo(vehiculo, periodoGracia, tasaAnual)
+        ),
         [vehiculos, periodoGracia, tasaAnual]
     );
 
-    const totalGeneral =
-        vehiculosCalculados.length;
+    const vehiculosCalculados = useMemo(() => {
+        const busqueda = normalizarTexto(busquedaGlobal);
+        const marca = normalizarTexto(marcaSeleccionada);
+        const familia = normalizarTexto(familiaSeleccionada);
+        const minimo = diasMin === "" ? null : Number(diasMin);
+        const maximo = diasMax === "" ? null : Number(diasMax);
+
+        return vehiculosBaseCalculados.filter((vehiculo) => {
+            const periodoVehiculo = obtenerPeriodoFecha(vehiculo.DtFaturamento);
+            if (!periodoVehiculo || periodoVehiculo.anio !== anioSeleccionado) return false;
+            if (mesSeleccionado !== null && periodoVehiculo.mes !== mesSeleccionado) return false;
+
+            if (marca && normalizarTexto(vehiculo.NmMarca) !== marca) return false;
+            if (familia && normalizarTexto(vehiculo.NmFamilia) !== familia) return false;
+
+            const dias = vehiculo.diasEnStock ?? 0;
+            if (minimo !== null && Number.isFinite(minimo) && dias < minimo) return false;
+            if (maximo !== null && Number.isFinite(maximo) && dias > maximo) return false;
+
+            if (busqueda) {
+                const coincide = [
+                    vehiculo.NrChassi,
+                    vehiculo.NmMarca,
+                    vehiculo.NmFamilia,
+                    vehiculo.EdiModelo,
+                    vehiculo.agenciaNombre,
+                    vehiculo.estatusNombre,
+                    vehiculo.SitVeiculo,
+                    vehiculo.DN_Atual,
+                ].some((campo) => normalizarTexto(campo).includes(busqueda));
+                if (!coincide) return false;
+            }
+
+            return true;
+        });
+    }, [
+        vehiculosBaseCalculados,
+        busquedaGlobal,
+        marcaSeleccionada,
+        familiaSeleccionada,
+        diasMin,
+        diasMax,
+        anioSeleccionado,
+        mesSeleccionado,
+    ]);
+
+    const hayFiltrosGlobales = Boolean(
+        busquedaGlobal.trim() || marcaSeleccionada || familiaSeleccionada || diasMin !== "" || diasMax !== ""
+    );
+
+    const limpiarFiltrosGlobales = () => {
+        setBusquedaGlobal("");
+        setMarcaSeleccionada("");
+        setFamiliaSeleccionada("");
+        setDiasMin("");
+        setDiasMax("");
+    };
+
+    const porAgencia = useMemo(() => {
+        const grupos = new Map();
+        vehiculosCalculados.forEach((vehiculo) => {
+            const codigo = String(vehiculo.DN_Atual || "");
+            const nombre = vehiculo.agenciaNombre || "Sin agencia";
+            const actual = grupos.get(codigo) || {
+                agencia: codigo,
+                agenciaNombre: nombre,
+                total: 0,
+            };
+            actual.total += 1;
+            grupos.set(codigo, actual);
+        });
+        return [...grupos.values()].sort((a, b) => b.total - a.total);
+    }, [vehiculosCalculados]);
+
+    const porEstatus = useMemo(() => {
+        const grupos = new Map();
+        vehiculosCalculados.forEach((vehiculo) => {
+            const codigo = String(vehiculo.StEstoque || "");
+            const nombre = vehiculo.estatusNombre || codigo || "Sin estatus";
+            const actual = grupos.get(codigo) || {
+                estatus: codigo,
+                estatusNombre: nombre,
+                total: 0,
+            };
+            actual.total += 1;
+            grupos.set(codigo, actual);
+        });
+        return [...grupos.values()].sort((a, b) => b.total - a.total);
+    }, [vehiculosCalculados]);
+
+    const porMarca = useMemo(() => {
+        const grupos = new Map();
+        vehiculosCalculados.forEach((vehiculo) => {
+            const marca = String(vehiculo.NmMarca || "Sin marca").trim();
+            const familia = String(vehiculo.NmFamilia || "Sin familia").trim();
+            const clave = `${marca}\u0000${familia}`;
+            const actual = grupos.get(clave) || { marca, familia, total: 0 };
+            actual.total += 1;
+            grupos.set(clave, actual);
+        });
+        return [...grupos.values()].sort((a, b) => b.total - a.total).slice(0, 13);
+    }, [vehiculosCalculados]);
+
+    const nuevoUsado = useMemo(() => {
+        const grupos = new Map();
+        vehiculosCalculados.forEach((vehiculo) => {
+            const agenciaNombre = vehiculo.agenciaNombre || "Sin agencia";
+            const condicion = ({ N: "Nuevo", U: "Usado" }[String(vehiculo.CondUso || "").trim()] || "Sin dato");
+            const clave = `${agenciaNombre}\u0000${condicion}`;
+            const actual = grupos.get(clave) || {
+                agenciaNombre,
+                condicion,
+                total: 0,
+            };
+            actual.total += 1;
+            grupos.set(clave, actual);
+        });
+        return [...grupos.values()];
+    }, [vehiculosCalculados]);
+
+    const nacionalImportado = useMemo(() => {
+        const nombres = { N: "Nacional", I: "Importado" };
+        const grupos = new Map();
+        vehiculosCalculados.forEach((vehiculo) => {
+            const tipo = String(vehiculo.TpNacImp || "").trim().toUpperCase();
+            const tipoNombre = nombres[tipo] || tipo || "Sin dato";
+            const actual = grupos.get(tipo) || { tipo, tipoNombre, total: 0 };
+            actual.total += 1;
+            grupos.set(tipo, actual);
+        });
+        return [...grupos.values()].sort((a, b) => b.total - a.total);
+    }, [vehiculosCalculados]);
+
+    const antiguedad = useMemo(() => {
+        const rangos = ["0-30", "31-60", "61-90", "91-120", "+120"];
+        const conteos = Object.fromEntries(rangos.map((rango) => [rango, 0]));
+        vehiculosCalculados.forEach((vehiculo) => {
+            if (vehiculo.diasEnStock == null) return;
+            const dias = Number(vehiculo.diasEnStock);
+            const rango = dias <= 30 ? "0-30"
+                : dias <= 60 ? "31-60"
+                    : dias <= 90 ? "61-90"
+                        : dias <= 120 ? "91-120" : "+120";
+            conteos[rango] += 1;
+        });
+        return rangos.map((rango) => ({ rango, total: conteos[rango] }));
+    }, [vehiculosCalculados]);
+
+    const costoTotal = useMemo(
+        () => vehiculosCalculados.reduce((total, vehiculo) => total + numeroSeguro(vehiculo.VrNF_Compra), 0),
+        [vehiculosCalculados]
+    );
+
+    const totalGeneral = vehiculosCalculados.length;
 
     const costoFinancieroTotal = useMemo(
-        () =>
-            vehiculosCalculados.reduce(
-                (total, vehiculo) =>
-                    total +
-                    numeroSeguro(
-                        vehiculo.costoFinancieroTotal
-                    ),
-                0
-            ),
+        () => vehiculosCalculados.reduce(
+            (total, vehiculo) => total + numeroSeguro(vehiculo.costoFinancieroTotal),
+            0
+        ),
         [vehiculosCalculados]
     );
 
     const unidadesFueraGracia = useMemo(
-        () =>
-            vehiculosCalculados.filter(
-                (vehiculo) =>
-                    numeroSeguro(
-                        vehiculo.diasFueraGracia
-                    ) > 0
-            ).length,
+        () => vehiculosCalculados.filter((vehiculo) => numeroSeguro(vehiculo.diasFueraGracia) > 0).length,
         [vehiculosCalculados]
     );
 
-    const agenciaLider = useMemo(() => {
-        if (!porAgencia.length) {
-            return null;
-        }
-
-        return [...porAgencia].sort(
-            (a, b) => b.total - a.total
-        )[0];
-    }, [porAgencia]);
+    const agenciaLider = useMemo(
+        () => porAgencia.length ? [...porAgencia].sort((a, b) => b.total - a.total)[0] : null,
+        [porAgencia]
+    );
 
     const pctNuevo = useMemo(() => {
-        const total = nuevoUsado.reduce(
-            (acumulado, item) =>
-                acumulado + item.total,
-            0
-        );
+        const total = vehiculosCalculados.length;
+        const nuevos = vehiculosCalculados.filter((vehiculo) => String(vehiculo.CondUso || "").trim().toUpperCase() === "N").length;
+        return total > 0 ? Math.round((nuevos / total) * 100) : 0;
+    }, [vehiculosCalculados]);
 
-        const nuevos = nuevoUsado
-            .filter(
-                (item) =>
-                    item.condicion === "Nuevo"
-            )
-            .reduce(
-                (acumulado, item) =>
-                    acumulado + item.total,
-                0
-            );
+    const unidadesNacional = useMemo(
+        () => nacionalImportado.find((item) => item.tipoNombre === "Nacional")?.total || 0,
+        [nacionalImportado]
+    );
 
-        return total > 0
-            ? Math.round((nuevos / total) * 100)
-            : 0;
-    }, [nuevoUsado]);
+    const unidadesImportado = useMemo(
+        () => nacionalImportado.find((item) => item.tipoNombre === "Importado")?.total || 0,
+        [nacionalImportado]
+    );
 
     const costoDiarioTotal = useMemo(
         () =>
@@ -2183,22 +1515,11 @@ export default function InventarioIndex() {
     const eventosModelo = useMemo(
         () => ({
             click: (params) => {
-                setFamiliaFiltro((actual) =>
-                    actual.toLowerCase() ===
-                        params.name.toLowerCase()
+                setFamiliaSeleccionada((actual) =>
+                    normalizarTexto(actual) === normalizarTexto(params.name)
                         ? ""
                         : params.name
                 );
-
-                // La tabla vive en la vista detalle: cambiar a detalle y desplazar.
-                setVistaActiva("detalle");
-
-                setTimeout(() => {
-                    tablaRef.current?.scrollIntoView({
-                        behavior: "smooth",
-                        block: "start",
-                    });
-                }, 150);
             },
         }),
         []
@@ -2562,10 +1883,13 @@ export default function InventarioIndex() {
                     color: BRAND_BLUE,
                     fontSize: 12,
                 },
-                formatter: (params) =>
-                    `<b>${params[0].name}</b><br/>Vehículos: <b>${params[0].value.toLocaleString(
+                formatter: (params) => {
+                    const registro = datos[params[0].dataIndex];
+                    const marca = registro?.marca || "Sin marca";
+                    return `<b>${marca} · ${params[0].name}</b><br/>Vehículos: <b>${params[0].value.toLocaleString(
                         "es-MX"
-                    )}</b>`,
+                    )}</b>`;
+                },
             },
             grid: {
                 left: 8,
@@ -2600,8 +1924,10 @@ export default function InventarioIndex() {
                 },
                 axisLabel: {
                     color: BRAND_BLUE,
-                    fontSize: 11,
+                    fontSize: 10,
                     fontWeight: 500,
+                    formatter: (value, index) =>
+                        `${datos[index]?.marca || "Sin marca"} · ${value}`,
                 },
             },
             series: [
@@ -2611,12 +1937,12 @@ export default function InventarioIndex() {
                     data: datos.map(
                         (item, index) => {
                             const activo =
-                                familiaFiltro &&
+                                familiaSeleccionada &&
                                 item.familia.toLowerCase() ===
-                                familiaFiltro.toLowerCase();
+                                familiaSeleccionada.toLowerCase();
 
                             const inactivo =
-                                familiaFiltro && !activo;
+                                familiaSeleccionada && !activo;
 
                             return {
                                 value: item.total,
@@ -2653,7 +1979,7 @@ export default function InventarioIndex() {
                 },
             ],
         };
-    }, [porMarca, familiaFiltro]);
+    }, [porMarca, familiaSeleccionada]);
 
     const optionNuevoUsado =
         useMemo(() => {
@@ -2984,11 +2310,12 @@ export default function InventarioIndex() {
         "—");
 
     const nombreBaseInventario = () =>
-        `Inventario_Usados_${agenciaActual?.nombre || "Todas"}_${estatusSeleccionado || "Todos"}_${condicionInventario === "N" ? "Nuevos" : condicionInventario === "U" ? "Usados" : "Todos"}_${fileStamp()}`;
+        `Inventario_Usados_${mesSeleccionado === null ? `Anual_${anioSeleccionado}` : `${MESES[mesSeleccionado]}_${anioSeleccionado}`}_${agenciaActual?.nombre || "Todas"}_${marcaSeleccionada || "TodasMarcas"}_${familiaSeleccionada || "TodasFamilias"}_${fileStamp()}`;
 
     const filasVehiculosExport = () =>
         (vehiculosCalculados || []).map((vehiculo) => ({
             VIN: vehiculo.NrChassi || "—",
+            Marca: vehiculo.NmMarca || "—",
             Familia: vehiculo.NmFamilia || "—",
             Modelo: vehiculo.EdiModelo || "—",
             Agencia: vehiculo.agenciaNombre || "—",
@@ -3078,9 +2405,14 @@ export default function InventarioIndex() {
             hojaResumen.getCell("A5").font = { bold: true, size: 13, color: { argb: "FF131E5C" } };
 
             const filtros = [
+                ["Periodo", periodoFechaLabel],
                 ["Agencia", agenciaActual?.nombre || "Todas las agencias"],
-                ["Estatus", estatusSeleccionado || "Todos los estatus"],
-                ["Condición", condicionInventario === "N" ? "Nuevos" : condicionInventario === "U" ? "Usados" : "Todos"],
+                ["Marca", marcaSeleccionada || "Todas las marcas"],
+                ["Familia", familiaSeleccionada || "Todas las familias"],
+                ["Búsqueda", busquedaGlobal || "Sin búsqueda"],
+                ["Días mínimos", diasMin || "Sin límite"],
+                ["Días máximos", diasMax || "Sin límite"],
+                ["Condición", "Usados"],
                 ["Periodo de gracia", `${periodoGracia} días`],
             ];
             filtros.forEach(([etiqueta, valor], indice) => {
@@ -3093,8 +2425,9 @@ export default function InventarioIndex() {
                 hojaResumen.getCell(`B${fila}`).alignment = { vertical: "middle" };
             });
 
-            hojaResumen.getCell("A11").value = "Indicadores";
-            hojaResumen.getCell("A11").font = { bold: true, size: 13, color: { argb: "FF131E5C" } };
+            const filaIndicadores = 7 + filtros.length;
+            hojaResumen.getCell(`A${filaIndicadores}`).value = "Indicadores";
+            hojaResumen.getCell(`A${filaIndicadores}`).font = { bold: true, size: 13, color: { argb: "FF131E5C" } };
 
             const kpis = [
                 ["Total activo", totalGeneral.toLocaleString("es-MX")],
@@ -3106,7 +2439,7 @@ export default function InventarioIndex() {
                 ["Tasa aplicada (TIIE + Spread)", `${tasaAnual.toFixed(4)}%`],
             ];
             kpis.forEach(([etiqueta, valor], indice) => {
-                const fila = 12 + indice;
+                const fila = filaIndicadores + 1 + indice;
                 hojaResumen.getCell(`A${fila}`).value = etiqueta;
                 hojaResumen.getCell(`A${fila}`).font = { bold: true, color: { argb: "FF374151" } };
                 hojaResumen.getCell(`B${fila}`).value = valor;
@@ -3189,13 +2522,14 @@ export default function InventarioIndex() {
             }
 
             const headers = [
-                "VIN", "Familia", "Modelo", "Agencia", "Condición", "Estatus",
+                "VIN", "Marca", "Familia", "Modelo", "Agencia", "Condición", "Estatus",
                 "F. Factura", "Antigüedad", "Fuera gracia", "Valor Compra",
                 "Costo diario", "Costo financiero", "Situación"
             ];
 
             const body = (vehiculosCalculados || []).map((vehiculo) => [
                 vehiculo.NrChassi || "—",
+                vehiculo.NmMarca || "—",
                 vehiculo.NmFamilia || "—",
                 vehiculo.EdiModelo || "—",
                 vehiculo.agenciaNombre || "—",
@@ -3215,7 +2549,7 @@ export default function InventarioIndex() {
             doc.setFontSize(13);
             doc.setTextColor(19, 30, 92);
             doc.text(
-                `Detalle completo (${vehiculosCalculados.length.toLocaleString("es-MX")} vehículos) · ${agenciaActual?.nombre || "Todas las agencias"} · ${estatusSeleccionado || "Todos los estatus"}`,
+                `Detalle completo (${vehiculosCalculados.length.toLocaleString("es-MX")} vehículos) · ${periodoFechaLabel} · ${agenciaActual?.nombre || "Todas las agencias"} · ${marcaSeleccionada || "Todas las marcas"} · ${familiaSeleccionada || "Todas las familias"}`,
                 10,
                 12
             );
@@ -3263,7 +2597,7 @@ export default function InventarioIndex() {
     return (
         <div className="inventario-page min-h-screen bg-[#F8FAFC] text-[14px] text-[#1A2344]">
             <main className="space-y-4 px-1 py-3 sm:px-2">
-                {/* BARRA SUPERIOR: título + vista + exportar + actualizar */}
+                {/* BARRA SUPERIOR: título + vista + exportar */}
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <div>
                         <h1 className="text-xl font-extrabold tracking-tight text-[#001E50]">
@@ -3271,7 +2605,6 @@ export default function InventarioIndex() {
                         </h1>
                         <p className="text-xs font-semibold text-slate-500">
                             Autos usados · {agenciaActual?.nombre || "Todas las agencias"}
-                            {estatusSeleccionado ? ` · ${estatusSeleccionado}` : ""}
                         </p>
                     </div>
 
@@ -3320,19 +2653,6 @@ export default function InventarioIndex() {
                             PDF
                         </button>
 
-                        <button
-                            type="button"
-                            onClick={() => setVersionRecarga((v) => v + 1)}
-                            disabled={cargando || cargandoTabla}
-                            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#001E50]/20 bg-white px-3 text-xs font-bold text-[#001E50] shadow-sm transition hover:bg-slate-100 disabled:opacity-50"
-                        >
-                            {cargando || cargandoTabla ? (
-                                <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                                <RefreshCw className="h-3.5 w-3.5" />
-                            )}
-                            Actualizar
-                        </button>
                     </div>
                 </div>
 
@@ -3345,7 +2665,7 @@ export default function InventarioIndex() {
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <div>
                                 <p className="text-[10px] font-black uppercase tracking-widest text-sky-300/80">
-                                    VOLKSWAGEN AUTOMOTRIZ R&R · CONTROL FÍSICO Y FINANCIERO DE UNIDADES USADAS
+                                    GRUPO AUTOMOTRIZ R&R · CONTROL FÍSICO Y FINANCIERO DE UNIDADES USADAS
                                 </p>
 
                                 <h2 className="mt-0.5 text-2xl font-black tracking-tight text-white">
@@ -3518,10 +2838,8 @@ export default function InventarioIndex() {
                         {agenciasPills.map((pill) => {
                             const activa =
                                 pill.id === "todas"
-                                    ? !agenciaSeleccionada && !modelosComerciales
-                                    : pill.id === "comerciales"
-                                        ? modelosComerciales
-                                        : agenciaSeleccionada === pill.id && !modelosComerciales;
+                                    ? !agenciaSeleccionada
+                                    : agenciaSeleccionada === pill.id;
 
                             return (
                                 <button
@@ -3537,6 +2855,170 @@ export default function InventarioIndex() {
                                 </button>
                             );
                         })}
+                    </div>
+                </div>
+
+                {/* FILTRO GLOBAL DE AÑO Y MES: afecta indicadores, gráficas y tabla */}
+                <div className="flex flex-col items-center gap-3 rounded-xl border border-slate-200 bg-white p-2.5 md:flex-row">
+                    <div className="relative inline-block shrink-0">
+                        <select
+                            value={anioSeleccionado}
+                            onChange={(e) => setAnioSeleccionado(Number(e.target.value))}
+                            className="cursor-pointer appearance-none rounded-lg border border-slate-300 bg-white px-3 py-1.5 pr-7 text-xs font-bold text-[#001E50] focus:outline-none"
+                            aria-label="Año del inventario"
+                        >
+                            {aniosDisponibles.map((anio) => (
+                                <option key={anio} value={anio}>{anio}</option>
+                            ))}
+                        </select>
+                        <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                    </div>
+
+                    <div className="scrollbar-thin flex w-full gap-1.5 overflow-x-auto pb-1 md:pb-0">
+                        <button
+                            type="button"
+                            onClick={() => setMesSeleccionado(null)}
+                            className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-3 py-1.5 text-xs transition-all ${mesSeleccionado === null
+                                ? "bg-[#001E50] font-bold text-white"
+                                : "border border-slate-200 bg-white font-bold text-slate-600 hover:bg-slate-50"
+                                }`}
+                        >
+                            {mesSeleccionado === null
+                                ? <Check className="h-3 w-3 text-white" />
+                                : <Plus className="h-3 w-3 text-slate-400" />}
+                            <span>Anual</span>
+                        </button>
+
+                        {MESES.map((mes, indice) => {
+                            const futuro = anioSeleccionado === anioActual && indice > mesActual;
+                            const activo = mesSeleccionado === indice;
+
+                            return (
+                                <button
+                                    key={mes}
+                                    type="button"
+                                    disabled={futuro}
+                                    onClick={() => setMesSeleccionado(activo ? null : indice)}
+                                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs transition-all ${activo
+                                        ? "bg-[#001E50] font-bold text-white"
+                                        : futuro
+                                            ? "cursor-not-allowed border border-slate-200 bg-slate-50 font-bold text-slate-300"
+                                            : "border border-slate-200 bg-white font-bold text-slate-600 hover:bg-slate-50"
+                                        }`}
+                                >
+                                    {activo
+                                        ? <Check className="h-3 w-3 text-white" />
+                                        : <Plus className="h-3 w-3 text-slate-400" />}
+                                    <span>{mes.toLowerCase()}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+
+                    <button
+                        type="button"
+                        onClick={() => setVersionRecarga((actual) => actual + 1)}
+                        disabled={cargando || cargandoTabla}
+                        className="ml-auto shrink-0 rounded-lg border border-slate-200 bg-slate-50 p-1.5 text-[#001E50] transition hover:bg-slate-100 disabled:opacity-50"
+                        title="Recargar inventario"
+                        aria-label="Recargar inventario"
+                    >
+                        <RefreshCw className={`h-4 w-4 ${cargando || cargandoTabla ? "animate-spin" : ""}`} />
+                    </button>
+                </div>
+
+                {/* FILTROS GLOBALES: afectan indicadores, gráficas y tabla */}
+                <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
+                            Filtros de inventario
+                        </span>
+                        <span className="text-[10px] font-semibold text-slate-500">
+                            {cargando ? "Actualizando…" : `${totalGeneral.toLocaleString("es-MX")} unidades coinciden`}
+                        </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-12">
+                        <div className="xl:col-span-4">
+                            <label className="mb-1 block text-[9px] font-black uppercase tracking-wider text-slate-400">
+                                Buscar
+                            </label>
+                            <input
+                                type="search"
+                                value={busquedaGlobal}
+                                onChange={(e) => setBusquedaGlobal(e.target.value)}
+                                placeholder="VIN, marca, modelo o agencia…"
+                                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-[#001E50] outline-none focus:border-[#1677FF]"
+                            />
+                        </div>
+
+                        <div className="xl:col-span-2">
+                            <label className="mb-1 block text-[9px] font-black uppercase tracking-wider text-slate-400">
+                                Marca
+                            </label>
+                            <select
+                                value={marcaSeleccionada}
+                                onChange={(e) => setMarcaSeleccionada(e.target.value)}
+                                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-[#001E50] outline-none focus:border-[#1677FF]"
+                            >
+                                <option value="">Todas las marcas</option>
+                                {marcasDisponibles.map((marca) => (
+                                    <option key={marca} value={marca}>{marca}</option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div className="xl:col-span-2">
+                            <label className="mb-1 block text-[9px] font-black uppercase tracking-wider text-slate-400">
+                                Familia / modelo
+                            </label>
+                            <select
+                                value={familiaSeleccionada}
+                                onChange={(e) => setFamiliaSeleccionada(e.target.value)}
+                                className="h-9 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-[#001E50] outline-none focus:border-[#1677FF]"
+                            >
+                                <option value="">Todas las familias</option>
+                                {familiasDisponibles.map((familia) => (
+                                    <option key={familia} value={familia}>{familia}</option>
+                                ))}
+                            </select>
+                        </div>
+
+                        <div className="xl:col-span-3">
+                            <label className="mb-1 block text-[9px] font-black uppercase tracking-wider text-slate-400">
+                                Días en stock
+                            </label>
+                            <div className="flex items-center gap-1.5">
+                                <input
+                                    type="number"
+                                    min="0"
+                                    value={diasMin}
+                                    onChange={(e) => setDiasMin(e.target.value)}
+                                    placeholder="Mínimo"
+                                    className="h-9 min-w-0 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-[#001E50] outline-none focus:border-[#1677FF]"
+                                />
+                                <span className="text-xs text-slate-400">a</span>
+                                <input
+                                    type="number"
+                                    min="0"
+                                    value={diasMax}
+                                    onChange={(e) => setDiasMax(e.target.value)}
+                                    placeholder="Máximo"
+                                    className="h-9 min-w-0 w-full rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-[#001E50] outline-none focus:border-[#1677FF]"
+                                />
+                            </div>
+                        </div>
+
+                        <div className="flex items-end xl:col-span-1">
+                            <button
+                                type="button"
+                                onClick={limpiarFiltrosGlobales}
+                                disabled={!hayFiltrosGlobales}
+                                className="h-9 w-full rounded-lg border border-slate-200 px-2 text-[11px] font-bold text-[#001E50] transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                                Limpiar
+                            </button>
+                        </div>
                     </div>
                 </div>
 
@@ -3565,29 +3047,7 @@ export default function InventarioIndex() {
                             </div>
                         </div>
 
-                        <div className="lg:col-span-3">
-                            <label className="mb-1 block text-[9px] font-black uppercase tracking-wider text-slate-400">
-                                Estatus
-                            </label>
-
-                            <select
-                                value={estatusSeleccionado}
-                                onChange={(e) => setEstatusSeleccionado(e.target.value)}
-                                className="h-8 w-full rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-bold text-[#001E50] outline-none focus:border-[#1677FF]"
-                            >
-                                <option value="">Todos los estatus</option>
-
-                                {filtrosDisponibles.estatus
-                                    .filter((estatus) => !ESTATUS_EXCLUIDOS.includes(estatus.codigo))
-                                    .map((estatus) => (
-                                        <option key={estatus.codigo} value={estatus.codigo}>
-                                            {estatus.nombre}
-                                        </option>
-                                    ))}
-                            </select>
-                        </div>
-
-                        <div className="grid grid-cols-3 gap-2 lg:col-span-6">
+                        <div className="grid grid-cols-3 gap-2 lg:col-span-9">
                             <div>
                                 <label className="mb-0.5 block text-[9px] font-black uppercase text-slate-400">
                                     TIIE 28d
@@ -3692,8 +3152,6 @@ export default function InventarioIndex() {
                                 vehiculos={vehiculosCalculados}
                                 cargando={cargandoTabla}
                                 error={errorTabla}
-                                familiaFiltro={familiaFiltro}
-                                onClearFamilia={() => setFamiliaFiltro("")}
                                 periodoGracia={periodoGracia}
                             />
                         </div>
@@ -3871,13 +3329,13 @@ export default function InventarioIndex() {
                                 <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                                     <div className="inline-flex items-center gap-2 rounded-full bg-[#001E50] px-3.5 py-1 text-xs font-bold text-white">
                                         <Car className="h-3.5 w-3.5" />
-                                        <span>Inventario por Modelo</span>
+                                        <span>Inventario por Marca y Modelo</span>
                                     </div>
 
                                     <span className="text-[10px] font-bold text-slate-400">
-                                        {familiaFiltro
-                                            ? `Filtrando: ${familiaFiltro} · clic de nuevo para quitar`
-                                            : "Clic en una barra para filtrar la tabla"}
+                                        {familiaSeleccionada
+                                            ? `Filtrando: ${familiaSeleccionada} · clic de nuevo para quitar`
+                                            : "Clic en una barra para filtrar por familia"}
                                     </span>
                                 </div>
 
