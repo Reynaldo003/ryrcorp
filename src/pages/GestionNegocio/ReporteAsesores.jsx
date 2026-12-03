@@ -7,6 +7,42 @@ import { puedeVerReporteAsesores } from '../../config/interfaces';
 
 const MESES = ['Todo el año','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const METRICAS = [ ['prospectos','Prospectos digitales',Users], ['citas','Citas concertadas',CalendarDays], ['pruebas','Pruebas registradas',CarFront], ['entregas','Entregas realizadas',KeyRound], ['piso','Registros de piso',Users], ['creditos','Solicitudes de crédito',FileDown], ['avaluos','Avalúos',CarFront], ['facturadas_digitales','Ventas digitales',KeyRound] ];
+// REPORTE_ASESORES_INDICADORES_V1
+const jdNumero = n => n == null ? '—' : formato(n);
+const jdDecimal = n => n == null ? '—' : Number(n).toLocaleString('es-MX',{maximumFractionDigits:2});
+const promedioPonderado = (filas, valor, peso) => {
+  let suma=0, muestra=0;
+  for(const f of filas) {
+    const n=Number(f[peso]||0), v=f[valor];
+    if(n>0 && v!=null) { suma+=n*Number(v); muestra+=n; }
+  }
+  return muestra? suma/muestra : null;
+};
+const resumenJD = filas => {
+  const completadas=filas.reduce((a,f)=>a+Number(f.jd_completadas||0),0);
+  const sumaSat=filas.reduce((a,f)=>a+(f.jd_satisfaccion==null?0:Number(f.jd_satisfaccion)*Number(f.jd_completadas||0)),0);
+  const promotores=filas.reduce((a,f)=>a+Number(f.jd_promotores||0),0);
+  const neutrales=filas.reduce((a,f)=>a+Number(f.jd_neutrales||0),0);
+  const detractores=filas.reduce((a,f)=>a+Number(f.jd_detractores||0),0);
+  const n=promotores+neutrales+detractores;
+  return {
+    encuestas:filas.reduce((a,f)=>a+Number(f.jd_encuestas||0),0),
+    completadas,
+    satisfaccion:completadas?sumaSat/completadas:null,
+    nps:n?100*(promotores-detractores)/n:null,
+  };
+};
+
+// REPORTE_ASESORES_TABLA_V3: sin columnas de antigüedad; NPS neto expresado con símbolo %
+// REPORTE_ASESORES_LEYENDAS_V4: índice renombrado y textos explicativos retirados
+const porcentajeJD = f => f?.jd_encuestas == null || f.jd_completadas == null || Number(f.jd_encuestas) <= 0 ? null : 100*Number(f.jd_completadas)/Number(f.jd_encuestas);
+const utilidadBrutaAsesor = (f,estado) => {
+  if(!estado?.finanzas_permitidas || !estado.disponible || !estado.usadosDisponible || !f) return null;
+  if([f.vn_ingresos,f.vn_costo,f.vu_ingresos,f.vu_costo].some(v=>v == null)) return null;
+  return Number(f.vn_ingresos)-Number(f.vn_costo)+Number(f.vu_ingresos)-Number(f.vu_costo);
+};
+const edadVenta = (f,tipo) => f?.[`${tipo}_stock_dias`] == null ? '—' : `${jdDecimal(f[`${tipo}_stock_dias`])} días`;
+const totalJDVisible = filas => resumenJD(filas);
 const formato = n => n == null ? '—' : Number(n).toLocaleString('es-MX');
 const valorMetrica = (f,k,estado) => k === 'facturadas' && !estado?.disponible ? null : f?.[k] ?? null;
 const normaliza = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
@@ -207,9 +243,22 @@ function ReporteContenido() {
     return totales;
   }, [data]);
   const toggleAsesor = id => setExpandido(prev => prev === id ? '' : id);
+  // REPORTE_ASESORES_TABLA_V2: exportación junto a ventas usados.
+  const columnasIndicadoresCSV = data?.indicadores_estado ? [
+    'JD Power completadas / encuestas (porcentaje)','Satisfacción JD Power (1-5)',
+    'Índice de recomendación (NPS, %)',
+    ...(estadoVN?.finanzas_permitidas ? ['Utilidad bruta estimada (MXN)'] : []),
+    // Sin columnas de antigüedad en el reporte por asesor (V3).
+  ] : [];
+  const valoresIndicadoresCSV = f => !data?.indicadores_estado ? [] : [
+    f.jd_encuestas==null ? '' : `${f.jd_completadas||0} / ${f.jd_encuestas} (${porcentajeJD(f)==null?'—':porcentajeJD(f).toFixed(1)+'%'})`,
+    f.jd_satisfaccion ?? '',f.jd_nps == null ? '' : `${f.jd_nps}%`,
+    ...(estadoVN?.finanzas_permitidas ? [utilidadBrutaAsesor(f,estadoVN) ?? ''] : []),
+    // Las fechas por VIN permanecen disponibles en el detalle de ventas.
+  ];
   const exportar = () => {
     const distribucion = obj => Object.entries(obj || {}).map(([k,v])=>`${k}: ${v}`).join('; ');
-    const contenido = [['Asesor','Agencia','Tipo','Business','Prospectos digitales',...(estadoSF?.permitido?['Prospectos SF']:[]),'Citas concertadas (por asesor)','Citas asistidas (por asesor)','Pruebas registradas','Pruebas realizadas','Entregas realizadas','Entregas registradas','Catálogo',...METRICAS.slice(4).map(([,l])=>l),...camposTotales.map(([,l])=>l),'Estados de prospectos','Forma de pago','Buró','% asistencia a citas','% entregas realizadas',...camposResto.map(([,l])=>l),...camposSF.map(([,l])=>l)], ...filas.map(f=>[f.nombre,f.agencia,f.tipo_asesor || '',f.business || 'Sin clasificar',f.es_digital || f.prospectos ? f.prospectos : '',...(estadoSF?.permitido?[valorSF(f,'sf_prospectos',estadoSF)]:[]),f.citas,f.citas_asistidas,f.pruebas,f.pruebas_realizadas,f.entregas,f.entregas_programadas,f.catalogo,...METRICAS.slice(4).map(([k])=>valorMetrica(f,k,data?.ventas_estado)),...camposTotales.map(([k])=>valorVN(f,k,estadoVN)),distribucion(f.estados_prospectos),distribucion(f.formas_pago),distribucion(f.estados_buro),f.citas ? (100*f.citas_asistidas/f.citas).toFixed(1) : '',f.entregas_programadas ? (100*f.entregas/f.entregas_programadas).toFixed(1) : '',...camposResto.map(([k])=>valorVN(f,k,estadoVN)),...camposSF.map(([k])=>valorSF(f,k,estadoSF))])].map(r=>r.map(csv).join(',')).join('\r\n');
+    const contenido = [['Asesor','Agencia','Tipo','Business','Prospectos digitales',...(estadoSF?.permitido?['Prospectos SF']:[]),'Citas concertadas (por asesor)','Citas asistidas (por asesor)','Pruebas registradas','Pruebas realizadas','Entregas realizadas','Entregas registradas','Catálogo',...METRICAS.slice(4).map(([,l])=>l),...camposTotales.map(([,l])=>l),...columnasIndicadoresCSV,'Estados de prospectos','Forma de pago','Buró','% asistencia a citas','% entregas realizadas',...camposResto.map(([,l])=>l),...camposSF.map(([,l])=>l)], ...filas.map(f=>[f.nombre,f.agencia,f.tipo_asesor || '',f.business || 'Sin clasificar',f.es_digital || f.prospectos ? f.prospectos : '',...(estadoSF?.permitido?[valorSF(f,'sf_prospectos',estadoSF)]:[]),f.citas,f.citas_asistidas,f.pruebas,f.pruebas_realizadas,f.entregas,f.entregas_programadas,f.catalogo,...METRICAS.slice(4).map(([k])=>valorMetrica(f,k,data?.ventas_estado)),...camposTotales.map(([k])=>valorVN(f,k,estadoVN)),...valoresIndicadoresCSV(f),distribucion(f.estados_prospectos),distribucion(f.formas_pago),distribucion(f.estados_buro),f.citas ? (100*f.citas_asistidas/f.citas).toFixed(1) : '',f.entregas_programadas ? (100*f.entregas/f.entregas_programadas).toFixed(1) : '',...camposResto.map(([k])=>valorVN(f,k,estadoVN)),...camposSF.map(([k])=>valorSF(f,k,estadoSF))])].map(r=>r.map(csv).join(',')).join('\r\n');
     const url = URL.createObjectURL(new Blob(['\uFEFF',contenido],{type:'text/csv;charset=utf-8;'}));
     const a = document.createElement('a'); a.href=url; a.download=`Reporte_Asesores_${anio}_${mes}_${agencia || 'Todas'}.csv`; a.click(); URL.revokeObjectURL(url);
   };
@@ -243,10 +292,9 @@ function ReporteContenido() {
       {!loading && !estadoVN?.usadosDisponible && <p role="status" className="text-sm text-amber-800">Fuente de Autos Usados no disponible.</p>}
       {!loading && estadoVN?.disponible && !estadoVN.finanzas_permitidas && <p className="text-sm text-slate-600">Los importes financieros se reservan al perfil administrador.</p>}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">{camposVN.filter(([k])=>k.startsWith('vn_')).map(([k,l,t],i)=><div key={k} className="rounded-xl border border-slate-200 p-3" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}><div className="text-sm font-semibold text-slate-600">{l}</div><strong className="text-xl block break-words mt-2" style={{color:COLORES[i%4]}}>{loading?'…':formatoVN(valorVN(resumen,k,estadoVN),t)}</strong></div>)}</div>
-      <p className="text-sm text-slate-600">Unidades emitidas. Importes según criterio del dashboard (todas las situaciones). R&amp;R VC se incluye como grupo independiente en el total administrativo.</p>
     </section>
-    <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"><h2 className="font-vw-head font-bold text-xl">Rendimiento de ventas · Autos Usados</h2><div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">{camposVN.filter(([k])=>k.startsWith('vu_')).map(([k,l,t],i)=><div key={k} className="rounded-xl border border-slate-200 p-3" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}><div className="text-sm font-semibold text-slate-600">{l}</div><strong className="text-xl block break-words mt-2" style={{color:COLORES[i%4]}}>{loading?'…':formatoVN(valorVN(resumen,k,estadoVN),t)}</strong></div>)}</div><p className="text-sm text-slate-600">Unidades emitidas; ingresos y costos usan el mismo criterio de consulta de Autos Nuevos, aplicado a usados.</p></section>
-    {estadoSF?.permitido&&<section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"><h2 className="font-vw-head font-bold text-xl">Salesforce · Resumen del periodo</h2><p className="text-sm text-slate-600">Datos importados, independientes de CRM y DMS. Cada indicador usa su fecha de evento.</p>{!estadoSF.disponible?<p className="text-sm text-amber-700">Fuente Salesforce no disponible.</p>:<TarjetasSF fila={resumen} estado={estadoSF} campos={CAMPOS_SF.filter(([k])=>['sf_prospectos','sf_calificados','sf_procesos','sf_facturas','sf_entregas','sf_facturado'].includes(k))}/>}</section>}
+    <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"><h2 className="font-vw-head font-bold text-xl">Rendimiento de ventas · Autos Usados</h2><div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">{camposVN.filter(([k])=>k.startsWith('vu_')).map(([k,l,t],i)=><div key={k} className="rounded-xl border border-slate-200 p-3" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}><div className="text-sm font-semibold text-slate-600">{l}</div><strong className="text-xl block break-words mt-2" style={{color:COLORES[i%4]}}>{loading?'…':formatoVN(valorVN(resumen,k,estadoVN),t)}</strong></div>)}</div></section>
+    {estadoSF?.permitido&&<section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"><h2 className="font-vw-head font-bold text-xl">Salesforce · Resumen del periodo</h2>{!estadoSF.disponible?<p className="text-sm text-amber-700">Fuente Salesforce no disponible.</p>:<TarjetasSF fila={resumen} estado={estadoSF} campos={CAMPOS_SF.filter(([k])=>['sf_prospectos','sf_calificados','sf_procesos','sf_facturas','sf_entregas','sf_facturado'].includes(k))}/>}</section>}
     <section className="bg-white rounded-xl border border-slate-200 shadow-sm min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div><h2 className="font-vw-head font-bold text-lg">Productividad comercial por asesor</h2><p className="text-sm text-slate-600 mt-1">{loading?'Consultando registros…':`${filas.length} filas con actividad · ${formato(totalesVisibles.citas)} citas únicas visibles`}</p><p className="text-base text-blue-700 mt-1"></p></div>
@@ -258,11 +306,16 @@ function ReporteContenido() {
           {vistaProductividad==='tabla'&&<><select aria-label="Ordenar por" className={CLASE_INPUT} value={orden} onChange={e=>setOrden(e.target.value)}>{METRICAS.map(([k,l])=><option key={k} value={k}>Ordenar: {l}</option>)}{camposVN.map(([k,l])=><option key={k} value={k}>Ordenar: {l}</option>)}{(estadoSF?.permitido?CAMPOS_SF:[]).map(([k,l])=><option key={k} value={k}>Ordenar: {l}</option>)}</select>{expandido && <button type="button" className={CLASE_INPUT} onClick={()=>setExpandido('')}>Cerrar detalle</button>}</>}</div>
       </div>
       {vistaProductividad==='tabla'&&<div id="panel-tabla" role="tabpanel" aria-labelledby="pestana-tabla">
-      
+
       <div ref={barraScroll} tabIndex={0} role="region" aria-label="Desplazamiento horizontal de la tabla" className="overflow-x-scroll overflow-y-hidden max-w-full border-y border-slate-100 bg-slate-50" style={{scrollbarGutter:'stable'}}><div className="h-3" /></div>
       <div ref={tablaScroll} tabIndex={0} role="region" aria-label="Tabla completa de productividad por asesor" className="overflow-auto max-w-full max-h-[65vh] overscroll-contain" style={{containerType:'inline-size',scrollbarGutter:'stable'}}>
         <table className="w-full min-w-max text-sm text-left whitespace-nowrap border-separate border-spacing-1 bg-white">
-          <thead className="sticky top-0 z-20 bg-white text-[#001E50]"><tr>{['Asesor','Agencia','Tipo','Business','Prospectos digitales','Citas concertadas','Pruebas','Entregas',...METRICAS.slice(4).map(([,l])=>l),...camposTotales.map(([,l])=>l),'Estados de prospectos','% asistencia a citas','% entregas realizadas'].map((t,i)=><th key={t} scope="col" className={`px-2 py-2 ${i>=4?'text-right':''} ${i===0?'sticky left-0 z-30 bg-white min-w-[145px] max-w-[190px]':''}`}><EncabezadoCompacto texto={t}/></th>)}{camposResto.map(([k,l])=><th key={k} scope="col" className="px-2 py-2 text-right bg-slate-50"><EncabezadoCompacto texto={l}/></th>)}{camposSF.map(([k,l])=><th key={k} scope="col" className="px-2 py-2 text-right bg-slate-50"><EncabezadoCompacto texto={l}/></th>)}</tr></thead>
+          <thead className="sticky top-0 z-20 bg-white text-[#001E50]"><tr>{['Asesor','Agencia','Tipo','Business','Prospectos digitales','Citas concertadas','Pruebas','Entregas',...METRICAS.slice(4).map(([,l])=>l),...camposTotales.map(([,l])=>l)].map((t,i)=><th key={t} scope="col" className={`px-2 py-2 ${i>=4?'text-right':''} ${i===0?'sticky left-0 z-30 bg-white min-w-[145px] max-w-[190px]':''}`}><EncabezadoCompacto texto={t}/></th>)}{data?.indicadores_estado && <>
+            <th scope="col" className="px-2 py-2 text-right bg-cyan-50" title="Completadas / encuestas atribuidas; el porcentaje indica la tasa de respuesta completa."><EncabezadoCompacto texto="JD Power encuestas"/></th>
+            <th scope="col" className="px-2 py-2 text-right bg-cyan-50" title="Calificación promedio de satisfacción general (pregunta Q1), escala 1 a 5."><EncabezadoCompacto texto="Satisfacción / 5"/></th>
+            <th scope="col" className="px-2 py-2 text-right bg-cyan-50" title="Índice neto de recomendación (NPS) = porcentaje de promotores menos porcentaje de detractores. Rango de -100% a +100%. NO es el porcentaje total de clientes que recomiendan al asesor."><EncabezadoCompacto texto="Índice de recomendación (NPS)"/></th>
+            {estadoVN?.finanzas_permitidas && <th scope="col" className="px-2 py-2 text-right bg-emerald-50" title="Estimación: ingresos menos costo de ventas nuevas y usadas. No incluye otros ajustes contables."><EncabezadoCompacto texto="Utilidad bruta estimada"/></th>}
+          </>}{['Estados de prospectos','% asistencia a citas','% entregas realizadas'].map(t=><th key={t} scope="col" className="px-2 py-2 text-right"><EncabezadoCompacto texto={t}/></th>)}{camposResto.map(([k,l])=><th key={k} scope="col" className="px-2 py-2 text-right bg-slate-50"><EncabezadoCompacto texto={l}/></th>)}{camposSF.map(([k,l])=><th key={k} scope="col" className="px-2 py-2 text-right bg-slate-50"><EncabezadoCompacto texto={l}/></th>)}</tr></thead>
           <tbody>{filas.map((f,i)=>{
             const abierto=expandido===f.id;
             const panelId=`detalle-asesor-${i}`;
@@ -281,20 +334,30 @@ function ReporteContenido() {
                 <td className="px-2 py-2 text-right font-bold text-emerald-700 rounded-md" style={calorTabla(f,'entregas')}><span className="inline-block min-w-12 px-2 py-1 font-semibold">{formato(f.entregas)}</span><div className="text-xs font-semibold text-blue-700">{formato(f.entregas_programadas)} registradas</div></td>
                 {METRICAS.slice(4).map(([k])=><td key={k} className="px-2 py-2 text-right rounded-md" style={calorTabla(f,k)}><span className="inline-block min-w-11 px-2 py-1">{formato(valorMetrica(f,k,data?.ventas_estado))}</span></td>)}
                 {camposTotales.map(([k,l,t])=>{const cantidad=valorVN(f,k,estadoVN);return <td key={k} className="px-2 py-2 text-right tabular-nums rounded-md" style={calorTabla(f,k)}>{Number(cantidad)>0?<button type="button" title={`Consultar ${l.toLowerCase()}`} aria-label={`${l}: ${cantidad}, ${f.nombre}. Ver detalle`} onClick={e=>{e.stopPropagation();setDetalleVenta({id:f.id,nombre:f.nombre,agencia:f.agencia,indicador:k,titulo:l,cantidad,params:{...parametros.paramsAct}});}} className="inline-flex min-w-[48px] items-center justify-center gap-1 rounded-md border border-[#b8cce6] bg-[#edf4ff] px-2 py-1.5 font-semibold text-[#001E50] transition hover:border-[#001E50] hover:bg-[#dceaff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#001E50]">{formatoVN(cantidad,t)}<ChevronDown size={13} aria-hidden="true" className="shrink-0"/></button>:formatoVN(cantidad,t)}</td>;})}
-                <td className="px-2 py-2 border-b border-slate-100 text-left"><div className="w-[140px] whitespace-normal flex flex-col items-start gap-1">{Object.entries(f.estados_prospectos || {}).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([nombre,total])=><span key={nombre} className="rounded-md bg-blue-50 text-blue-800 px-1.5 py-0.5 text-xs font-semibold">{nombre}: {formato(total)}</span>)}{Object.keys(f.estados_prospectos || {}).length>3&&<span className="text-sm text-slate-600">+{Object.keys(f.estados_prospectos).length-3} estados</span>}{!Object.keys(f.estados_prospectos || {}).length&&'—'}</div></td>
+                {data?.indicadores_estado && <>
+                  <td className="px-2 py-2 text-right tabular-nums rounded-md bg-cyan-50" title="Encuestas completadas / total de encuestas atribuidas"><span className="font-semibold">{f.jd_encuestas==null?'—':`${formato(f.jd_completadas||0)} / ${formato(f.jd_encuestas)}`}</span><div className="text-xs text-sky-700">{porcentajeJD(f)==null?'—':`${jdDecimal(porcentajeJD(f))}% completadas`}</div></td>
+                  <td className="px-2 py-2 text-right tabular-nums rounded-md bg-cyan-50">{jdDecimal(f.jd_satisfaccion)}</td>
+                  <td className="px-2 py-2 text-right tabular-nums rounded-md bg-cyan-50" title="Índice neto: % promotores menos % detractores. No equivale al porcentaje de clientes que recomiendan.">{f.jd_nps==null?'—':`${jdDecimal(f.jd_nps)}%`}</td>
+                  {estadoVN?.finanzas_permitidas && <td className="px-2 py-2 text-right tabular-nums rounded-md bg-emerald-50">{dinero(utilidadBrutaAsesor(f,estadoVN))}</td>}
+                </>}<td className="px-2 py-2 border-b border-slate-100 text-left"><div className="w-[140px] whitespace-normal flex flex-col items-start gap-1">{Object.entries(f.estados_prospectos || {}).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([nombre,total])=><span key={nombre} className="rounded-md bg-blue-50 text-blue-800 px-1.5 py-0.5 text-xs font-semibold">{nombre}: {formato(total)}</span>)}{Object.keys(f.estados_prospectos || {}).length>3&&<span className="text-sm text-slate-600">+{Object.keys(f.estados_prospectos).length-3} estados</span>}{!Object.keys(f.estados_prospectos || {}).length&&'—'}</div></td>
                 <td className="px-2 py-2 border-b border-slate-100 text-right tabular-nums"><Tasa num={f.citas_asistidas} den={f.citas}/></td>
                 <td className="px-2 py-2 border-b border-slate-100 text-right tabular-nums"><Tasa num={f.entregas} den={f.entregas_programadas}/></td>
                 {camposResto.map(([k,l,t])=><td key={k} className="px-2 py-2 text-right tabular-nums rounded-md" style={calorTabla(f,k)}>{formatoVN(valorVN(f,k,estadoVN),t)}</td>)}
                 {camposSF.map(([k,l,t])=><td key={k} className="px-2 py-2 text-right tabular-nums rounded-md" style={calorTabla(f,k)}><span className="inline-block min-w-11 px-2 py-1">{formatoVN(valorSF(f,k,estadoSF),t)}</span></td>)}
               </tr>
-              {abierto && <tr><td colSpan={METRICAS.length+7+camposVN.length+camposSF.length} className="p-0 border-b border-blue-200 bg-slate-50 align-top whitespace-normal">
+              {abierto && <tr><td colSpan={METRICAS.length+7+camposVN.length+camposSF.length+(data?.indicadores_estado?(estadoVN?.finanzas_permitidas?4:3):0)} className="p-0 border-b border-blue-200 bg-slate-50 align-top whitespace-normal">
                 <div id={panelId} className="sticky left-0 box-border p-3 md:p-4" style={{width:'100cqw',maxWidth:'100%'}}>
                   <DetalleAsesor key={f.id} asesor={f} data={data} anio={anio} mes={mes} prospectosAgencia={prospectosPorAgencia.get(f.agencia) || 0} cerrar={()=>setExpandido('')}/>
                 </div>
               </td></tr>}
             </Fragment>;
           })}</tbody>
-          {!!filas.length && <tfoot className="bg-slate-100 font-bold text-[#001E50]"><tr><th scope="row" className="sticky left-0 z-10 bg-slate-100 px-2 py-3 text-left">Total visible</th><td colSpan={3} className="px-2 py-3 text-sm">{filas.length} filas</td>{METRICAS.map(([k])=><td key={k} className="px-2 py-3 text-right tabular-nums">{k==='prospectos'?<ProspectosCelda crm={totalesVisibles[k]} sf={valorSF(totalesSFVisibles,'sf_prospectos',estadoSF)} verSF={estadoSF?.permitido}/>:formato(totalesVisibles[k])}{k==='citas'&&<div className="text-xs font-medium text-slate-600">Únicas</div>}</td>)}{camposTotales.map(([k,l,t])=><td key={k} className="px-2 py-3 text-right">{formatoVN(valorVN(totalesVNVisibles,k,estadoVN),t)}</td>)}<td className="px-2 py-3">—</td><td className="px-2 py-3 text-right"><Tasa num={calidadVisible.asistidas} den={calidadVisible.citas}/></td><td className="px-2 py-3 text-right"><Tasa num={calidadVisible.entregas} den={calidadVisible.registradas}/></td>{camposResto.map(([k,l,t])=><td key={k} className="px-2 py-3 text-right">{formatoVN(valorVN(totalesVNVisibles,k,estadoVN),t)}</td>)}{camposSF.map(([k,l,t])=><td key={k} className="px-2 py-3 text-right">{formatoVN(valorSF(totalesSFVisibles,k,estadoSF),t)}</td>)}</tr></tfoot>}
+          {!!filas.length && <tfoot className="bg-slate-100 font-bold text-[#001E50]"><tr><th scope="row" className="sticky left-0 z-10 bg-slate-100 px-2 py-3 text-left">Total visible</th><td colSpan={3} className="px-2 py-3 text-sm">{filas.length} filas</td>{METRICAS.map(([k])=><td key={k} className="px-2 py-3 text-right tabular-nums">{k==='prospectos'?<ProspectosCelda crm={totalesVisibles[k]} sf={valorSF(totalesSFVisibles,'sf_prospectos',estadoSF)} verSF={estadoSF?.permitido}/>:formato(totalesVisibles[k])}{k==='citas'&&<div className="text-xs font-medium text-slate-600">Únicas</div>}</td>)}{camposTotales.map(([k,l,t])=><td key={k} className="px-2 py-3 text-right">{formatoVN(valorVN(totalesVNVisibles,k,estadoVN),t)}</td>)}{data?.indicadores_estado && <>
+              <td className="px-2 py-3 text-right bg-cyan-50">{data.indicadores_estado?.jdpower?.disponible?`${formato(totalJDVisible(filas).completadas)} / ${formato(totalJDVisible(filas).encuestas)}`:'—'}<div className="text-xs">{totalJDVisible(filas).encuestas>0?`${jdDecimal(100*totalJDVisible(filas).completadas/totalJDVisible(filas).encuestas)}%`:'—'}</div></td>
+              <td className="px-2 py-3 text-right bg-cyan-50">{jdDecimal(totalJDVisible(filas).satisfaccion)}</td>
+              <td className="px-2 py-3 text-right bg-cyan-50">{totalJDVisible(filas).nps==null?'—':`${jdDecimal(totalJDVisible(filas).nps)}%`}</td>
+              {estadoVN?.finanzas_permitidas && <td className="px-2 py-3 text-right bg-emerald-50">{dinero(utilidadBrutaAsesor(totalesVNVisibles,estadoVN))}</td>}
+            </>}<td className="px-2 py-3">—</td><td className="px-2 py-3 text-right"><Tasa num={calidadVisible.asistidas} den={calidadVisible.citas}/></td><td className="px-2 py-3 text-right"><Tasa num={calidadVisible.entregas} den={calidadVisible.registradas}/></td>{camposResto.map(([k,l,t])=><td key={k} className="px-2 py-3 text-right">{formatoVN(valorVN(totalesVNVisibles,k,estadoVN),t)}</td>)}{camposSF.map(([k,l,t])=><td key={k} className="px-2 py-3 text-right">{formatoVN(valorSF(totalesSFVisibles,k,estadoSF),t)}</td>)}</tr></tfoot>}
         </table>
       </div>
       {!filas.length && <div className="p-10 text-center text-sm text-slate-600">{loading?'Cargando reporte…':error?'Consulta no disponible':'Sin registros para los filtros seleccionados.'}</div>}
@@ -487,9 +550,7 @@ function GraficosProductividad({filas,data,estadoVN,estadoSF,anio,mes,prospectos
         </Fragment>)}</tbody>
       </table></div>
       {!filasMapa.length&&<p className="text-sm text-slate-500">El backend no devolvió asesores para estos filtros.</p>}
-      <p className="text-xs text-slate-500">Las atribuciones secundarias del mismo nombre y los registros sin agencia VW se ocultan solamente en esta vista. Para corregirlas permanentemente o fusionar datos entre agencias es necesario validar la fuente en Django.</p>
     </section>
-    <p className="text-xs text-slate-500">La pestaña Tabla y los análisis originales de Ventas y Salesforce se conservan sin cambios. Los registros de categorías diferentes no equivalen necesariamente a etapas de un único embudo.</p>
   </div>;
 }
 
@@ -536,7 +597,6 @@ function DetalleVentasDialog({detalle,cerrar}) {
         <p className="text-sm font-semibold">{formato(resultado.total)} operaciones emitidas encontradas</p>
         {Number(resultado.total)!==Number(detalle.cantidad)&&<p role="status" className="rounded bg-amber-50 p-2 text-sm text-amber-800">La cantidad actual difiere del reporte. Actualiza el reporte para verificar los datos más recientes.</p>}
         <div className="rounded-lg border border-slate-200"><table className="w-full table-fixed text-left text-xs sm:text-sm"><colgroup>{columnas.map(([k])=><col key={k} style={{width:`${100*anchos[k]/columnas.reduce((n,[c])=>n+anchos[c],0)}%`}}/>)}</colgroup><thead className="bg-[#001E50] text-white"><tr>{columnas.map(([k,l])=><th key={k} scope="col" className="px-2 py-2 whitespace-normal break-words">{l}</th>)}</tr></thead><tbody>{resultado.registros.map((r,i)=><tr key={i} className="border-b border-slate-100 even:bg-slate-50">{columnas.map(([k])=><td key={k} className="px-2 py-2 whitespace-normal [overflow-wrap:anywhere]">{k==='dias_stock'?formatoDiasStock(r):k==='importe'?dinero(r[k]):k==='fecha'&&r[k]?String(r[k]).slice(0,10).split('-').reverse().join('/'):r[k]??'—'}</td>)}</tr>)}</tbody></table>{!resultado.registros.length&&<p className="p-4 text-sm text-slate-500">No hay operaciones para los filtros seleccionados.</p>}</div>
-        {resultado.finanzas_permitidas&&<p className="text-xs text-slate-500">Importe de factura según el registro original; no equivale necesariamente al indicador de ingresos de ventas.</p>}
       </>}
     </div>
     </div>
@@ -617,7 +677,6 @@ function AnalisisVentas({filas,filasRanking,estadoVN,historialDisponible,paramet
       <summary className="cursor-pointer select-none p-4 font-semibold text-[#001E50] flex items-center justify-between">Modelos y condiciones de pago · Nuevos <ChevronDown size={18} className="group-open:rotate-180 transition-transform"/></summary>
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 px-3 pb-3"><ModelosAgrupados modelos={sumaCampos(filas,'vn_modelos')}/><Barras titulo="Condiciones de pago" scroll datos={sumaCampos(filas,'vn_formas_pago')} color="#059669"/></div>
     </details>}
-    <p className="text-xs text-slate-500">Las ventas y los ingresos corresponden al periodo seleccionado. Los modelos y las condiciones de pago provienen de autos nuevos.</p>
   </section>;
 }
 
@@ -657,7 +716,6 @@ function RankingVentasCombinado({titulo,filas,campoUnidades,campoIngresos,mostra
         {mostrarIngresos&&<span><span className="inline-block h-2.5 w-2.5 rounded-sm bg-[#0891b2] mr-1"/>Ingresos</span>}
       </div>
     </div>
-    {mostrarIngresos&&<p className="text-[11px] text-slate-500">Las dos secciones representan la participación de cada asesor en el total de unidades e ingresos, respectivamente.</p>}
     <div className="max-h-[520px] overflow-y-auto overscroll-contain pr-2 space-y-2">
       {filas.map(({fila})=>{
         const unidades=Number(fila[campoUnidades])||0;
@@ -847,13 +905,11 @@ function DetalleAsesor({asesor,data,prospectosAgencia,cerrar}) {
       <button type="button" onClick={cerrar} className="flex items-center gap-1 px-3 py-1.5 text-sm font-semibold text-[#001E50] bg-slate-100 hover:bg-blue-50 rounded-lg"><ChevronDown size={16} className="rotate-180"/> Cerrar detalle</button>
     </div>
     <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2">{METRICAS.map(([k,l],i)=><div key={k} className="border border-slate-200 rounded-lg p-3 min-w-0" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}><p className="text-sm font-semibold text-slate-600 break-words">{l}</p><strong className="text-xl block mt-2" style={{color:COLORES[i%4]}}>{formato(valorMetrica(asesor,k,estado))}</strong></div>)}</div>
-    <section className="rounded-xl border border-slate-200 p-4 space-y-3"><div><h3 className="font-bold">Indicadores del periodo</h3><p className="text-sm text-slate-600 mt-1">Solo los registros de este asesor. Las proporciones no representan un embudo de conversión.</p></div><div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-4">{indicadores.map(([label,num,den,color])=><Progreso key={label} label={label} num={num} den={den} color={color}/>)}</div></section>
+    <section className="rounded-xl border border-slate-200 p-4 space-y-3"><div><h3 className="font-bold">Indicadores del periodo</h3></div><div className="grid grid-cols-1 lg:grid-cols-2 gap-x-6 gap-y-4">{indicadores.map(([label,num,den,color])=><Progreso key={label} label={label} num={num} den={den} color={color}/>)}</div></section>
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[
       ['Asistencia a citas',asesor.citas_asistidas,asesor.citas],['Pruebas realizadas',asesor.pruebas_realizadas,asesor.pruebas],['Entregas realizadas',asesor.entregas,asesor.entregas_programadas]
     ].map(([l,n,d],i)=><div key={l} className="rounded-xl border border-slate-200 p-3 text-center min-w-0"><h3 className="text-base font-bold">{l}</h3><div className="relative mx-auto w-24 h-24 mt-3"><div className="absolute inset-0 rounded-full" style={{background:`conic-gradient(${COLORES[i%4]} ${d?Math.min(100,100*n/d):0}%, #e2e8f0 0)`}}/><div className="absolute inset-2.5 rounded-full bg-white flex items-center justify-center text-lg font-bold">{d?`${(100*n/d).toFixed(1)}%`:'—'}</div></div><p className="text-sm text-slate-600 mt-2">{formato(n)} de {formato(d)}</p></div>)}</div>
-    <p className="text-sm text-slate-600">Las proporciones muestran el estado de los registros del periodo.</p>
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-start"><Barras compacto titulo="Estados de prospectos digitales" datos={asesor.estados_prospectos} color="#2563eb"/><Barras compacto titulo="Forma de pago" datos={asesor.formas_pago} color="#0891b2"/><Barras compacto titulo="Buró de crédito" datos={asesor.estados_buro} color="#059669"/></div>
-    <p className="text-sm text-slate-600">Estados, forma de pago y buró: valores actuales de los expedientes digitales creados en el periodo, atribuidos al asesor digital asignado. Los valores vacíos se muestran como Sin registrar.</p>
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start"><Barras compacto titulo="Tipos de actividad registrada" datos={asesor.tipos_actividad} color="#0891b2"/><Barras compacto titulo="Estados de crédito" datos={asesor.estados_credito} color="#059669"/></div>
     {(estadoDetalle.disponible||estadoDetalle.usadosDisponible)&&<section className="rounded-xl border border-slate-200 p-4 space-y-3"><h3 className="font-bold">Rendimiento de ventas por asesor</h3><div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2">{CAMPOS_VN.filter(([k])=>!CAMPOS_FINANZAS.has(k)||estadoDetalle.finanzas_permitidas).map(([k,l,t])=><div key={k} className="rounded-lg border border-slate-200 p-3"><p className="text-sm text-slate-600">{l}</p><strong className="block text-lg mt-1 break-words">{formatoVN(valorVN(asesor,k,estadoDetalle),t)}</strong></div>)}</div><div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start"><Barras compacto titulo="Ventas emitidas por familia / modelo" datos={asesor.vn_modelos}/><Barras compacto titulo="Condiciones de pago de ventas emitidas" datos={asesor.vn_formas_pago} color="#059669"/>{estadoDetalle.finanzas_permitidas&&<Barras compacto titulo="Ingresos, costo y utilidad de nuevos" datos={{Ingresos:asesor.vn_ingresos,Costo:asesor.vn_costo,Utilidad:valorVN(asesor,'vn_utilidad',estadoDetalle)}} color="#0891b2" formatear={dinero}/>} {estadoDetalle.finanzas_permitidas&&estadoDetalle.usadosDisponible&&<Barras compacto titulo="Ingresos, costo y utilidad de usados" datos={{Ingresos:asesor.vu_ingresos,Costo:asesor.vu_costo,Utilidad:valorVN(asesor,'vu_utilidad',estadoDetalle)}} color="#0891b2" formatear={dinero}/>}</div></section>}
     {data?.salesforce_estado?.disponible&&<section className="rounded-xl border border-slate-200 p-4 space-y-3"><h3 className="font-bold">Salesforce por asesor</h3><TarjetasSF fila={asesor} estado={data.salesforce_estado}/><CompararProspectos filas={[asesor]} compacto/><div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start"><Barras compacto titulo="Actividad comercial SF" datos={Object.fromEntries(CAMPOS_SF.filter(([k])=>['sf_prospectos','sf_calificados','sf_procesos','sf_facturas','sf_entregas'].includes(k)).map(([k,l])=>[l,asesor[k]]))}/><Barras compacto titulo="Estados de prospectos SF" datos={asesor.sf_estados}/><Barras compacto titulo="Etapas SF" datos={asesor.sf_etapas}/><Barras compacto titulo="Tipos de actividad SF" datos={asesor.sf_tipos_actividad}/><Barras compacto titulo="Facturas SF por semana" datos={Object.fromEntries(Object.entries(asesor.semanas||{}).map(([s,v])=>[s,v.sf_facturas||0]))}/></div></section>}
@@ -963,7 +1019,7 @@ function ComparativoGeneral({data,anterior:anteriorAuto,estadoComparativo,compar
         const pct=a>0&&b!=null?100*(b-a)/a:null;
         const color=pct>0?'text-emerald-700':pct<0?'text-red-600':'text-slate-600';
         return <tr key={k} className={`border-t border-slate-100 ${i%2?'bg-slate-50':'bg-white'}`}><td className="p-3 font-medium">{l}{k==='citas'?' (únicas)':''}</td><td className="p-3 text-right tabular-nums">{formato(a)}</td><td className="p-3 text-right font-bold tabular-nums">{formato(b)}</td><td className={`p-3 text-right font-bold tabular-nums ${color}`}>{pct==null?'—':`${pct>0?'+':''}${pct.toFixed(1)}%`}</td></tr>;
-      })}<FilasComparativoExtra anterior={anterior} actual={actual}/></tbody></table></div><p className="text-sm text-slate-600">pp: puntos porcentuales. Comparativo de las agencias seleccionadas, sin los filtros individuales de asesor.</p>
+      })}<FilasComparativoExtra anterior={anterior} actual={actual}/></tbody></table></div>
     </>}
   </section>;
 }
