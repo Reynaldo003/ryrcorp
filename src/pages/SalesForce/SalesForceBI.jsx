@@ -1,4 +1,3 @@
-
 // src/pages/SalesForce/SalesForceBI.jsx
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -102,7 +101,7 @@ function textoError(err, fallback = "Ocurrió un error inesperado.") {
         const serializado = JSON.stringify(err);
         if (serializado && serializado !== "{}") return serializado;
     } catch {
-        // Ignorar errores de serialización circular
+        // Ignorar errores de serialización
     }
     return fallback;
 }
@@ -187,6 +186,9 @@ function obtenerCampoTipoRegistro(registro) {
         "tipo de registro",
         "Tipo de Registro",
         "tipo_de_registro",
+        "tipo_de_registro_de_prospecto",
+        "tipo de registro de prospecto",
+        "Tipo de registro de prospecto",
         "record_type",
         "recordType",
         "tipo",
@@ -207,6 +209,56 @@ function obtenerCampoTipoRegistro(registro) {
         );
     });
     return llaveDinamica ? textoSeguro(registro[llaveDinamica], "") : "";
+}
+
+function esColumnaComentario(clave) {
+    const norm = normalizarTexto(clave).replaceAll("_", " ");
+    return (
+        norm === "comentarios" ||
+        norm === "comentario" ||
+        norm === "comments" ||
+        norm === "comment" ||
+        norm.includes("comentario") ||
+        clave === "Unnamed: 35" ||
+        clave === "Unnamed: 36"
+    );
+}
+
+function obtenerCampoComentarios(actividad) {
+    if (!actividad || typeof actividad !== "object") return "—";
+
+    const posiblesCampos = [
+        "comentarios",
+        "Comentarios",
+        "Unnamed: 35",
+        "Unnamed: 36",
+        "comentario",
+        "Comentario",
+        "comments",
+        "comment",
+    ];
+
+    for (const campo of posiblesCampos) {
+        if (
+            actividad[campo] !== undefined &&
+            actividad[campo] !== null &&
+            String(actividad[campo]).trim() !== ""
+        ) {
+            return textoSeguro(actividad[campo], "—");
+        }
+    }
+
+    const llaveDinamica = Object.keys(actividad).find((k) => esColumnaComentario(k));
+    if (
+        llaveDinamica &&
+        actividad[llaveDinamica] !== undefined &&
+        actividad[llaveDinamica] !== null &&
+        String(actividad[llaveDinamica]).trim() !== ""
+    ) {
+        return textoSeguro(actividad[llaveDinamica], "—");
+    }
+
+    return "—";
 }
 
 function nombreAgencia(valor) {
@@ -274,17 +326,23 @@ function extraerFuenteAsesores(resumenObj) {
     const candidatos = [
         resumenObj.asesores_propietario,
         resumenObj.asesores_por_propietario,
-        resumenObj.propietarios,
+        resumenObj.propietario_del_prospecto,
+        resumenObj["propietario del prospecto"],
+        resumenObj["Propietario del prospecto"],
+        resumenObj.por_propietario_del_prospecto,
         resumenObj.por_propietario,
+        resumenObj.propietarios,
         resumenObj.asesores,
         resumenObj.por_asesor,
         resumenObj.ranking_asesores,
         resumenObj.responsables,
         resumenObj.por_responsable,
         resumenObj.graficas?.asesores_propietario,
+        resumenObj.graficas?.propietario_del_prospecto,
         resumenObj.graficas?.propietarios,
         resumenObj.graficas?.asesores,
         resumenObj.series?.asesores_propietario,
+        resumenObj.series?.propietario_del_prospecto,
         resumenObj.series?.propietarios,
         resumenObj.series?.asesores,
     ];
@@ -294,13 +352,46 @@ function extraerFuenteAsesores(resumenObj) {
         if (Array.isArray(cand?.datos) && cand.datos.length > 0) return cand.datos;
         if (Array.isArray(cand?.items) && cand.items.length > 0) return cand.items;
         if (cand && typeof cand === "object" && !Array.isArray(cand)) {
-            const entradas = Object.entries(cand).filter(([, v]) => typeof v === "number" || typeof v === "string");
+            const entradas = Object.entries(cand).filter(
+                ([, v]) => typeof v === "number" || (!Number.isNaN(Number(v)) && v !== "")
+            );
             if (entradas.length > 0) {
-                return entradas.map(([nombre, total]) => ({ nombre, total }));
+                return entradas.map(([nombre, total]) => ({
+                    nombre,
+                    total: Number(total) || 0,
+                }));
             }
         }
     }
     return [];
+}
+
+function obtenerNombreAsesorRegistro(reg) {
+    if (!reg || typeof reg !== "object") return "Sin asignar";
+    const candidato =
+        reg.propietario_del_prospecto ??
+        reg["propietario del prospecto"] ??
+        reg["Propietario del prospecto"] ??
+        reg.propietario ??
+        reg.asesor ??
+        reg.responsable ??
+        reg.alias_del_propietario_del_prospecto ??
+        reg["Alias del propietario del prospecto"] ??
+        reg.creado_por;
+    const limpio = String(candidato ?? "").trim();
+    return limpio || "Sin asignar";
+}
+
+function agruparRegistrosPorAsesor(lista) {
+    if (!Array.isArray(lista) || !lista.length) return [];
+    const mapa = new Map();
+    for (const fila of lista) {
+        const asesor = obtenerNombreAsesorRegistro(fila);
+        mapa.set(asesor, (mapa.get(asesor) || 0) + 1);
+    }
+    return Array.from(mapa.entries())
+        .map(([nombre, total]) => ({ nombre, valor: nombre, total }))
+        .sort((a, b) => b.total - a.total);
 }
 
 function normalizarSerieBarras(fuente) {
@@ -314,6 +405,7 @@ function normalizarSerieBarras(fuente) {
                 item?.nombre ??
                 item?.propietario_del_prospecto ??
                 item?.["propietario del prospecto"] ??
+                item?.["Propietario del prospecto"] ??
                 item?.propietario ??
                 item?.asesor ??
                 item?.responsable ??
@@ -640,7 +732,7 @@ function GraficaBarrasAsesor({
                             </span>
                         </div>
                         <p className="mt-1 text-[11px] font-medium text-slate-400">
-                            Campo &ldquo;Propietario del Prospecto&rdquo; en prospectos · Filtra &ldquo;Responsable&rdquo; en actividades.
+                            Total acumulado por &ldquo;Propietario del Prospecto&rdquo; sobre el universo filtrado · Filtra &ldquo;Responsable&rdquo; en actividades.
                         </p>
                     </div>
 
@@ -746,6 +838,7 @@ function GraficaBarrasTipoRegistro({
     modulo,
     submoduloActivo,
     tipoRegistroSeleccionado,
+    onSeleccionarTipoRegistro,
     onExportar,
     exportando,
 }) {
@@ -819,6 +912,15 @@ function GraficaBarrasTipoRegistro({
                                     name={modulo === "prospectos" ? "Prospectos" : "Procesos"}
                                     radius={[0, 6, 6, 0]}
                                     maxBarSize={28}
+                                    cursor="pointer"
+                                    onClick={(entrada) => {
+                                        const cat = entrada?.payload?.valor || entrada?.payload?.nombre || entrada?.nombre;
+                                        if (!cat || !onSeleccionarTipoRegistro) return;
+                                        const esMismo =
+                                            Boolean(tipoRegistroSeleccionado) &&
+                                            normalizarTexto(tipoRegistroSeleccionado) === normalizarTexto(cat);
+                                        onSeleccionarTipoRegistro(esMismo ? "" : cat);
+                                    }}
                                 >
                                     {datos.map((entrada, index) => {
                                         const seleccionado =
@@ -1024,6 +1126,8 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
     const [opcionesAgencias, setOpcionesAgencias] = useState([]);
     const [resumen, setResumen] = useState(null);
     const [tabla, setTabla] = useState(null);
+    const [registrosUniversoAsesores, setRegistrosUniversoAsesores] = useState([]);
+    const [cargandoAsesores, setCargandoAsesores] = useState(false);
 
     const [cargandoResumen, setCargandoResumen] = useState(true);
     const [cargandoTabla, setCargandoTabla] = useState(true);
@@ -1060,6 +1164,7 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
         fecha_desde: textoSeguro(fechaDesde, ""),
         fecha_hasta: textoSeguro(fechaHasta, ""),
         grupo_canal: textoSeguro(canalEfectivo, ""),
+        ...(tipoRegistroEfectivo ? { tipo_registro: tipoRegistroEfectivo } : {}),
         ...(esModuloProspectos ? { submodulo: submoduloProspeccion } : {}),
         ...(asesorSeleccionado ? { asesor: asesorSeleccionado, propietario: asesorSeleccionado } : {}),
     }), [
@@ -1068,6 +1173,7 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
         fechaDesde,
         fechaHasta,
         canalEfectivo,
+        tipoRegistroEfectivo,
         esModuloProspectos,
         submoduloProspeccion,
         asesorSeleccionado,
@@ -1121,7 +1227,7 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
         };
     }, [filtrosBackend, fechasInvalidas, recarga]);
 
-    /* 2. Consulta paginada de la lista de registros */
+    /* 2. Consulta paginada de la lista visualizable en tabla */
     useEffect(() => {
         let activo = true;
         setCargandoTabla(true);
@@ -1160,37 +1266,143 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
         };
     }, [filtrosBackend, pagina, busquedaAplicada, fechasInvalidas, recarga]);
 
+    /* 3. Consulta completa (multipágina, independiente de la lista visible de 25 filas) para gráfica de asesores */
+    const serieAsesoresDesdeResumen = useMemo(() => {
+        const desdeResumen = normalizarSerieBarras(extraerFuenteAsesores(resumen));
+        if (desdeResumen.length > 0) return desdeResumen;
+        if (Array.isArray(resumen?.desgloses) && resumen.desgloses.length > 0) {
+            return normalizarSerieBarras(resumen.desgloses);
+        }
+        return [];
+    }, [resumen]);
+
+    useEffect(() => {
+        if (!esModuloProspectos || fechasInvalidas || !resumen) {
+            setRegistrosUniversoAsesores([]);
+            setCargandoAsesores(false);
+            return;
+        }
+        if (serieAsesoresDesdeResumen.length > 0) {
+            setRegistrosUniversoAsesores([]);
+            setCargandoAsesores(false);
+            return;
+        }
+
+        let activo = true;
+        setCargandoAsesores(true);
+
+        async function cargarUniversoCompleto() {
+            const tamanoLote = 500;
+            const maxPaginas = 120;
+            const acumulado = [];
+
+            const primeraResp = await apiSalesforceBI.registros({
+                ...filtrosBackend,
+                pagina: 1,
+                tamano: tamanoLote,
+                buscar: busquedaAplicada,
+            });
+            if (!activo) return [];
+
+            const primeraLista = extraerListaRespuesta(primeraResp);
+            acumulado.push(...primeraLista);
+
+            const totalServidor = numeroSeguro(primeraResp?.total, acumulado.length);
+            const paginasServidor = numeroSeguro(primeraResp?.paginas, 1);
+            const tamanoRealPagina = primeraLista.length > 0 ? primeraLista.length : tamanoLote;
+
+            const paginasEstimadasPorTotal =
+                totalServidor > acumulado.length
+                    ? Math.ceil(totalServidor / tamanoRealPagina)
+                    : 1;
+            const limitePaginas = Math.min(
+                Math.max(paginasServidor, paginasEstimadasPorTotal),
+                maxPaginas
+            );
+
+            for (let p = 2; p <= limitePaginas; p += 1) {
+                if (!activo) return [];
+                if (totalServidor > 0 && acumulado.length >= totalServidor) break;
+
+                const respPag = await apiSalesforceBI.registros({
+                    ...filtrosBackend,
+                    pagina: p,
+                    tamano: tamanoLote,
+                    buscar: busquedaAplicada,
+                });
+                if (!activo) return [];
+
+                const listaPag = extraerListaRespuesta(respPag);
+                if (!listaPag.length) break;
+                acumulado.push(...listaPag);
+
+                if (listaPag.length < tamanoRealPagina) break;
+            }
+
+            return acumulado;
+        }
+
+        cargarUniversoCompleto()
+            .then((listaTotal) => {
+                if (activo) setRegistrosUniversoAsesores(listaTotal);
+            })
+            .catch(() => {
+                if (activo) setRegistrosUniversoAsesores([]);
+            })
+            .finally(() => {
+                if (activo) setCargandoAsesores(false);
+            });
+
+        return () => {
+            activo = false;
+        };
+    }, [esModuloProspectos, fechasInvalidas, resumen, serieAsesoresDesdeResumen, filtrosBackend, busquedaAplicada, recarga]);
+
     useEffect(() => {
         versionActividades.current += 1;
         setActividadesCache({});
     }, [asesorSeleccionado, submoduloProspeccion, tipoRegistroEfectivo, grupoCanal, agencia, fechaDesde, fechaHasta]);
 
-    const datosCanalDetallado = Array.isArray(resumen?.canales?.detallado) ? resumen.canales.detallado : [];
-    const datosCanal3Grupos = Array.isArray(resumen?.canales?.grupos) ? resumen.canales.grupos : [];
+    const columnasTabla = Array.isArray(tabla?.columnas) ? tabla.columnas : [];
+    const registrosCrudosTabla = extraerListaRespuesta(tabla);
+
+    const registrosTabla = useMemo(() => {
+        if (!soportaTipoRegistro || !tipoRegistroEfectivo) return registrosCrudosTabla;
+        const objetivo = unificarTipoRegistro(tipoRegistroEfectivo);
+        return registrosCrudosTabla.filter((reg) => {
+            const rawTipo = obtenerCampoTipoRegistro(reg);
+            if (!rawTipo) return true;
+            return unificarTipoRegistro(rawTipo) === objetivo;
+        });
+    }, [registrosCrudosTabla, soportaTipoRegistro, tipoRegistroEfectivo]);
+
+    const datosCanalDetallado = useMemo(() => {
+        const base = Array.isArray(resumen?.canales?.detallado) ? resumen.canales.detallado : [];
+        if (base.length > 0) return base;
+        if (tipoRegistroEfectivo && registrosTabla.length > 0) {
+            const mapa = new Map();
+            for (const reg of registrosTabla) {
+                const canalVal = textoSeguro(
+                    reg?.canal ?? reg?.subcanal ?? reg?.grupo_canal ?? submoduloProspeccion,
+                    submoduloProspeccion || "General"
+                );
+                mapa.set(canalVal, (mapa.get(canalVal) || 0) + 1);
+            }
+            return Array.from(mapa.entries()).map(([nombre, total]) => ({ nombre, total }));
+        }
+        return [];
+    }, [resumen, tipoRegistroEfectivo, registrosTabla, submoduloProspeccion]);
+
+    const datosCanal3Grupos = useMemo(() => {
+        const base = Array.isArray(resumen?.canales?.grupos) ? resumen.canales.grupos : [];
+        if (base.length > 0) return base;
+        if (datosCanalDetallado.length > 0) return datosCanalDetallado;
+        return [];
+    }, [resumen, datosCanalDetallado]);
+
     const conteoGruposCanal = resumen?.canales?.conteos && typeof resumen.canales.conteos === "object"
         ? resumen.canales.conteos
         : {};
-
-    const totalLeads = useMemo(() => {
-        if (resumen?.funnel?.leads !== undefined) {
-            return numeroSeguro(resumen.funnel.leads, 0);
-        }
-        const primerIndicador = Array.isArray(resumen?.indicadores) ? resumen.indicadores[0] : null;
-        return numeroSeguro(primerIndicador?.valor, 0);
-    }, [resumen]);
-
-    const datosAsesores = useMemo(() => {
-        const serie = normalizarSerieBarras(extraerFuenteAsesores(resumen));
-        return serie.sort((a, b) => b.total - a.total);
-    }, [resumen]);
-
-    const opcionesAsesores = useMemo(() => {
-        const nombres = datosAsesores.map((d) => textoSeguro(d?.nombre, "")).filter(Boolean);
-        if (asesorSeleccionado && !nombres.includes(asesorSeleccionado)) {
-            return [asesorSeleccionado, ...nombres];
-        }
-        return nombres;
-    }, [datosAsesores, asesorSeleccionado]);
 
     const datosTipoRegistro = useMemo(() => {
         const fuenteTipos =
@@ -1219,6 +1431,93 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
         }));
     }, [resumen]);
 
+    const conteoTipoSeleccionado = useMemo(() => {
+        if (!tipoRegistroEfectivo) return null;
+        const encontrado = datosTipoRegistro.find(
+            (d) => normalizarTexto(d.nombre) === normalizarTexto(tipoRegistroEfectivo)
+        );
+        return encontrado ? numeroSeguro(encontrado.total, 0) : null;
+    }, [datosTipoRegistro, tipoRegistroEfectivo]);
+
+    const totalLeads = useMemo(() => {
+        if (tipoRegistroEfectivo && conteoTipoSeleccionado !== null && conteoTipoSeleccionado > 0) {
+            return conteoTipoSeleccionado;
+        }
+        if (resumen?.funnel?.leads !== undefined && numeroSeguro(resumen.funnel.leads, 0) > 0) {
+            return numeroSeguro(resumen.funnel.leads, 0);
+        }
+        if (tipoRegistroEfectivo && registrosTabla.length > 0) {
+            return numeroSeguro(tabla?.total, registrosTabla.length);
+        }
+        const primerIndicador = Array.isArray(resumen?.indicadores) ? resumen.indicadores[0] : null;
+        return numeroSeguro(primerIndicador?.valor, 0);
+    }, [resumen, tipoRegistroEfectivo, conteoTipoSeleccionado, registrosTabla, tabla]);
+
+    const funnelEfectivo = useMemo(() => {
+        const base = resumen?.funnel || {};
+        const leadsRes = numeroSeguro(base.leads, 0);
+        if (leadsRes > 0) return base;
+
+        if (totalLeads > 0) {
+            let calificados = 0;
+            let descalificados = 0;
+            let abiertos = 0;
+
+            for (const reg of registrosTabla) {
+                const estado = normalizarTexto(
+                    reg?.estado_de_prospecto ?? reg?.["estado de prospecto"] ?? reg?.estado ?? ""
+                );
+                const esCalificado = Boolean(reg?.calificado) || estado.includes("calific");
+                const esDescalificado = estado.includes("descalific");
+
+                if (esCalificado) calificados += 1;
+                else if (esDescalificado) descalificados += 1;
+                else abiertos += 1;
+            }
+
+            if (calificados + descalificados + abiertos === 0) {
+                abiertos = totalLeads;
+            }
+
+            return {
+                leads: totalLeads,
+                descalificados,
+                abiertos,
+                calificados,
+            };
+        }
+
+        return base;
+    }, [resumen, totalLeads, registrosTabla]);
+
+    const datosAsesores = useMemo(() => {
+        if (serieAsesoresDesdeResumen.length > 0) {
+            return [...serieAsesoresDesdeResumen].sort((a, b) => b.total - a.total);
+        }
+
+        const baseFiltrada = soportaTipoRegistro && tipoRegistroEfectivo
+            ? registrosUniversoAsesores.filter((reg) => {
+                const rawTipo = obtenerCampoTipoRegistro(reg);
+                if (!rawTipo) return true;
+                return unificarTipoRegistro(rawTipo) === unificarTipoRegistro(tipoRegistroEfectivo);
+            })
+            : registrosUniversoAsesores;
+
+        if (baseFiltrada.length > 0) {
+            return agruparRegistrosPorAsesor(baseFiltrada);
+        }
+
+        return [];
+    }, [serieAsesoresDesdeResumen, registrosUniversoAsesores, soportaTipoRegistro, tipoRegistroEfectivo]);
+
+    const opcionesAsesores = useMemo(() => {
+        const nombres = datosAsesores.map((d) => textoSeguro(d?.nombre, "")).filter(Boolean);
+        if (asesorSeleccionado && !nombres.includes(asesorSeleccionado)) {
+            return [asesorSeleccionado, ...nombres];
+        }
+        return nombres;
+    }, [datosAsesores, asesorSeleccionado]);
+
     const versionActividades = useRef(0);
 
     async function cargarActividades(idCruce, paginaAct = 1) {
@@ -1240,13 +1539,20 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
                 tamano: 25,
             });
             if (version !== versionActividades.current) return;
+
+            const colsBase = Array.isArray(resp?.columnas) ? [...resp.columnas] : [];
+            const tieneComentarios = colsBase.some((c) => esColumnaComentario(c?.clave) || esColumnaComentario(c?.etiqueta));
+            const cols = tieneComentarios
+                ? colsBase
+                : [...colsBase, { clave: "comentarios", etiqueta: "Comentarios" }];
+
             setActividadesCache((prev) => ({
                 ...prev,
                 [claveFila]: {
                     cargando: false,
                     cargado: true,
                     error: "",
-                    columnas: Array.isArray(resp?.columnas) ? resp.columnas : [],
+                    columnas: cols,
                     registros: extraerListaRespuesta(resp),
                     total: numeroSeguro(resp?.total, 0),
                     pagina: numeroSeguro(resp?.pagina, 1),
@@ -1308,29 +1614,8 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
         }
     }
 
-    const columnasTabla = Array.isArray(tabla?.columnas) ? tabla.columnas : [];
-    const registrosCrudosTabla = extraerListaRespuesta(tabla);
-
-    const registrosTabla = useMemo(() => {
-        if (!soportaTipoRegistro || !tipoRegistroEfectivo) return registrosCrudosTabla;
-        const objetivo = unificarTipoRegistro(tipoRegistroEfectivo);
-        return registrosCrudosTabla.filter((reg) => {
-            const rawTipo = obtenerCampoTipoRegistro(reg);
-            if (!rawTipo) return true;
-            return unificarTipoRegistro(rawTipo) === objetivo;
-        });
-    }, [registrosCrudosTabla, soportaTipoRegistro, tipoRegistroEfectivo]);
-
-    const conteoTipoSeleccionado = useMemo(() => {
-        if (!tipoRegistroEfectivo) return null;
-        const encontrado = datosTipoRegistro.find(
-            (d) => normalizarTexto(d.nombre) === normalizarTexto(tipoRegistroEfectivo)
-        );
-        return encontrado ? numeroSeguro(encontrado.total, 0) : null;
-    }, [datosTipoRegistro, tipoRegistroEfectivo]);
-
     const totalRegistrosTabla =
-        soportaTipoRegistro && tipoRegistroEfectivo && conteoTipoSeleccionado !== null
+        soportaTipoRegistro && tipoRegistroEfectivo && conteoTipoSeleccionado !== null && conteoTipoSeleccionado > 0
             ? conteoTipoSeleccionado
             : numeroSeguro(tabla?.total, registrosTabla.length);
     const paginasTotalesTabla = Math.max(1, numeroSeguro(tabla?.paginas, 1));
@@ -1582,7 +1867,7 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
                         </div>
                     </div>
 
-                    {/* Fila 2: Filtro por Canal (botón azul redondeado con icono), Tipo de Registro, Asesor y Restablecer */}
+                    {/* Fila 2: Filtro por Canal, Tipo de Registro, Asesor y Restablecer */}
                     <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-2.5">
                         <div className="flex flex-wrap items-center gap-2">
                             <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
@@ -1743,7 +2028,7 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
                     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
                         <div ref={funnelRef} className="lg:col-span-6">
                             <FunnelProspectosCRM
-                                resumen={resumen}
+                                resumen={{ ...(resumen || {}), funnel: funnelEfectivo }}
                                 submoduloActivo={submoduloProspeccion}
                                 onExportar={() =>
                                     exportarNodoPNG(funnelRef, "funnel", `funnel_prospectos${sufijoArchivo}`)
@@ -1775,7 +2060,7 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
                             submoduloActivo={submoduloProspeccion}
                             asesorSeleccionado={asesorSeleccionado}
                             onSeleccionarAsesor={aplicarAsesor}
-                            cargando={cargandoResumen}
+                            cargando={cargandoResumen || cargandoAsesores}
                             onExportar={() =>
                                 exportarNodoPNG(asesorBarRef, "asesor", `prospectos_por_asesor${sufijoArchivo}`)
                             }
@@ -1792,6 +2077,7 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
                             modulo={modulo}
                             submoduloActivo={esModuloProspectos ? submoduloProspeccion : ""}
                             tipoRegistroSeleccionado={tipoRegistro}
+                            onSeleccionarTipoRegistro={aplicarTipoRegistro}
                             onExportar={() =>
                                 exportarNodoPNG(
                                     tipoRegistroBarRef,
@@ -2049,14 +2335,21 @@ export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setF
                                                                                 >
                                                                                     {(estadoAct.columnas || []).map((colAct, idxActCelda) => {
                                                                                         const claveAct = textoSeguro(colAct?.clave, "");
-                                                                                        const textoAct = mostrarCelda(
-                                                                                            act?.[claveAct],
-                                                                                            claveAct
-                                                                                        );
+                                                                                        const esComentario =
+                                                                                            esColumnaComentario(claveAct) ||
+                                                                                            esColumnaComentario(colAct?.etiqueta);
+
+                                                                                        const textoAct = esComentario
+                                                                                            ? obtenerCampoComentarios(act)
+                                                                                            : mostrarCelda(act?.[claveAct], claveAct);
+
                                                                                         return (
                                                                                             <td
                                                                                                 key={`${claveAct}-${idxActCelda}`}
-                                                                                                className="max-w-56 truncate whitespace-nowrap px-3 py-2 text-slate-700"
+                                                                                                className={`px-3 py-2 text-slate-700 ${esComentario
+                                                                                                    ? "min-w-[260px] max-w-md whitespace-normal break-words font-normal text-slate-600"
+                                                                                                    : "max-w-56 truncate whitespace-nowrap font-medium"
+                                                                                                    }`}
                                                                                                 title={textoAct}
                                                                                             >
                                                                                                 {textoAct}

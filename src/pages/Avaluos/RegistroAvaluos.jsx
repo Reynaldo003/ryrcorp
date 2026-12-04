@@ -726,46 +726,109 @@ function normalizarEvidenciasAvaluo(item) {
     }));
 }
 
+function normalizarVin(valor) {
+    return String(valor ?? "")
+        .trim()
+        .toUpperCase()
+        .replace(/\s/g, "");
+}
+
+function esVinValido(valor) {
+    const vin = normalizarVin(valor);
+
+    return /^[A-HJ-NPR-Z0-9]{17}$/.test(vin);
+}
+
+function agruparVehiculosUnicos(rows, campo, nombreDefault) {
+    const grupos = new Map();
+
+    rows.forEach((row) => {
+        const vin = normalizarVin(row.serie);
+
+        if (!esVinValido(vin)) return;
+
+        const nombre =
+            normalizeStr(row[campo]) || nombreDefault;
+
+        if (!grupos.has(nombre)) {
+            grupos.set(nombre, new Set());
+        }
+
+        grupos.get(nombre).add(vin);
+    });
+
+    return Array.from(grupos.entries())
+        .map(([name, vehiculos]) => ({
+            name,
+            value: vehiculos.size,
+        }))
+        .sort((a, b) => b.value - a.value);
+}
+
 function GraficasAvaluos({ rows }) {
-    const porDealer = useMemo(() => {
-        const conteo = {};
+    const indicadores = useMemo(() => {
+        const vehiculos = new Set();
+
+        let registrosConVin = 0;
+        let registrosSinVin = 0;
+        let registrosVinInvalido = 0;
 
         rows.forEach((row) => {
-            const dealer = row.agencia || "Sin dealer";
-            conteo[dealer] = (conteo[dealer] || 0) + 1;
+            const vin = normalizarVin(row.serie);
+
+            if (!vin) {
+                registrosSinVin++;
+                return;
+            }
+
+            if (!esVinValido(vin)) {
+                registrosVinInvalido++;
+                return;
+            }
+
+            registrosConVin++;
+
+            vehiculos.add(vin);
         });
 
-        return Object.entries(conteo)
-            .map(([name, value]) => ({ name, value }))
-            .sort((a, b) => b.value - a.value);
+        return {
+            totalAvaluos: rows.length,
+            vehiculosUnicos: vehiculos.size,
+            vinRepetidos: registrosConVin - vehiculos.size,
+            sinVin: registrosSinVin,
+            vinInvalidos: registrosVinInvalido,
+        };
+    }, [rows]);
+
+    const porDealer = useMemo(() => {
+        return agruparVehiculosUnicos(
+            rows,
+            "agencia",
+            "Sin dealer"
+        );
     }, [rows]);
 
     const porAsesor = useMemo(() => {
-        const conteo = {};
-
-        rows.forEach((row) => {
-            const asesor = row.asesor_ventas || "Sin asesor";
-            conteo[asesor] = (conteo[asesor] || 0) + 1;
-        });
-
-        return Object.entries(conteo)
-            .map(([name, value]) => ({ name, value }))
-            .sort((a, b) => b.value - a.value)
-            .slice(0, 10);
+        return agruparVehiculosUnicos(
+            rows,
+            "asesor_ventas",
+            "Sin asesor"
+        );
     }, [rows]);
 
+    const topAsesores = porAsesor.slice(0, 10);
+
+    const totalVehiculosPorAsesor = porAsesor.reduce(
+        (total, asesor) => total + asesor.value,
+        0
+    );
+
     const porMarca = useMemo(() => {
-        const conteo = {};
-
-        rows.forEach((row) => {
-            const marca = row.marca_auto || "Sin marca";
-            conteo[marca] = (conteo[marca] || 0) + 1;
-        });
-
-        return Object.entries(conteo)
-            .map(([name, value]) => ({ name, value }))
-            .sort((a, b) => b.value - a.value)
-            .slice(0, 10);
+        return agruparVehiculosUnicos(
+            rows,
+            "marca_auto",
+            "Sin marca"
+        );
     }, [rows]);
 
     const porEtapa = useMemo(() => {
@@ -868,41 +931,60 @@ function GraficasAvaluos({ rows }) {
     };
 
     const opcionAsesor = {
-        tooltip: { trigger: "axis" },
+        tooltip: {
+            trigger: "axis",
+        },
+
         grid: {
             left: 20,
-            right: 55,
+            right: 75,
             top: 20,
             bottom: 20,
             containLabel: true,
         },
+
         xAxis: {
             type: "value",
             minInterval: 1,
         },
+
         yAxis: {
             type: "category",
             inverse: true,
-            data: porAsesor.map((item) => item.name),
+            data: topAsesores.map((item) => item.name),
+
             axisLabel: {
                 width: 110,
                 overflow: "truncate",
             },
         },
+
         series: [
             {
+                name: "Vehículos únicos",
                 type: "bar",
-                data: porAsesor.map((item) => item.value),
+
+                data: topAsesores.map((item) => item.value),
+
                 barWidth: 18,
+
                 itemStyle: {
                     borderRadius: [0, 6, 6, 0],
                     color: BRAND_BLUE,
                 },
+
                 label: {
                     show: true,
                     position: "right",
-                    formatter: (params) =>
-                        `${params.value} (${porcentaje(params.value)}%)`,
+
+                    formatter: (params) => {
+                        const porcentajeAsesor = totalVehiculosPorAsesor
+                            ? (params.value / totalVehiculosPorAsesor) * 100
+                            : 0;
+
+                        return `${params.value} (${porcentajeAsesor.toFixed(1)}%)`;
+                    },
+
                     fontSize: 10,
                     fontWeight: "bold",
                     color: "#131E5C",
@@ -1124,14 +1206,19 @@ function GraficasAvaluos({ rows }) {
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
                     <div className="mb-2">
                         <h3 className="text-sm font-extrabold text-[#131E5C]">
-                            Avalúos por asesor
+                            Vehículos por asesor
                         </h3>
+
                         <p className="text-xs text-slate-400">
-                            Top 10 asesores con más avalúos
+                            Top 10 asesores por VIN únicos valuados
                         </p>
                     </div>
 
-                    <ReactECharts option={opcionAsesor} style={{ height: 260 }} notMerge />
+                    <ReactECharts
+                        option={opcionAsesor}
+                        style={{ height: 260 }}
+                        notMerge
+                    />
                 </div>
 
                 <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
