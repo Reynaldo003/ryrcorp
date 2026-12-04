@@ -1,5 +1,5 @@
 // src/pages/GestionNegocio/Valuaciones.jsx
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import {
     CheckCircle2,
     Plus,
@@ -133,7 +133,7 @@ function normalizarAvaluos(lista) {
             ...item,
             agencia: agenciaFinal,
             fecha_hora_cita: fechaRaw,
-            nombre: extraerValor(item, "nombre_prospecto", "nombre", "cliente") || "—",
+            nombre: extraerValor(item, "nombre_prospecto", "nombre", "cliente_nombre", "cliente") || "—",
             asesor_ventas: asesorNombre,
             tipo_venta: item?.tipo_venta || "Usados",
             etapa_proceso: etapaProceso,
@@ -147,7 +147,7 @@ function normalizarAvaluos(lista) {
     });
 }
 
-export default function Valuaciones({ rows: initialRows }) {
+export default function Valuaciones() {
     const hoy = new Date();
     const añoActual = hoy.getFullYear();
     const mesActual = hoy.getMonth();
@@ -159,219 +159,280 @@ export default function Valuaciones({ rows: initialRows }) {
     const [agenciaSel, setAgenciaSel] = useState(null);
     const [marcaSel, setMarcaSel] = useState("");
 
-    // DESPLEGABLE ASESOR
-    const [asesorExpandido, setAsesorExpandido] = useState(null);
-
-    const [avaluosData, setAvaluosData] = useState(() => normalizarAvaluos(initialRows ?? []));
-    const [loading, setLoading] = useState(!initialRows);
+    // El tablero recibe métricas agregadas; los detalles se consultan al desplegar un asesor.
+    const [resumenAPI, setResumenAPI] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [exportando, setExportando] = useState(false);
     const [error, setError] = useState("");
+    const [refreshToken, setRefreshToken] = useState(0);
+    const [asesorExpandido, setAsesorExpandido] = useState(null);
+    const [detallesAsesor, setDetallesAsesor] = useState({});
+    const [cargandoDetalle, setCargandoDetalle] = useState({});
+    const filtrosActualesRef = useRef(null);
 
-    useEffect(() => {
-        setAsesorExpandido(null);
+    const filtrosAPI = useMemo(() => {
+        const mesInicio = mesSel === null ? 0 : mesSel;
+        const mesFin = mesSel === null ? 11 : mesSel;
+        const fechaDesde = new Date(añoSel, mesInicio, 1);
+        const fechaHasta = new Date(añoSel, mesFin + 1, 0);
+        const isoLocal = (fecha) => {
+            const yyyy = fecha.getFullYear();
+            const mm = String(fecha.getMonth() + 1).padStart(2, "0");
+            const dd = String(fecha.getDate()).padStart(2, "0");
+            return `${yyyy}-${mm}-${dd}`;
+        };
+
+        return {
+            desde: isoLocal(fechaDesde),
+            hasta: isoLocal(fechaHasta),
+            ...(agenciaSel ? { agencia: agenciaSel } : {}),
+            ...(marcaSel ? { marca: marcaSel } : {}),
+        };
     }, [añoSel, mesSel, agenciaSel, marcaSel]);
 
-    // PETICIÓN A LA API DE AVALÚOS
-    const cargarAPI = async () => {
+    useEffect(() => {
+        filtrosActualesRef.current = `${JSON.stringify(filtrosAPI)}|${refreshToken}`;
+    }, [filtrosAPI, refreshToken]);
+
+    useEffect(() => {
+        let vigente = true;
         setLoading(true);
         setError("");
 
-        try {
-            // Recupera todas las páginas; list() solamente devuelve una.
-            const lista = await apiAvaluos.listAll();
-            setAvaluosData(normalizarAvaluos(lista));
-        } catch (err) {
-            console.error("Error al obtener avalúos:", err);
-            setError("No fue posible consultar la información de Valuaciones del servidor.");
-        } finally {
-            setLoading(false);
-        }
-    };
+        apiAvaluos.dashboard(filtrosAPI)
+            .then((data) => {
+                if (vigente) setResumenAPI(data || null);
+            })
+            .catch((err) => {
+                console.error("Error al obtener resumen de avalúos:", err);
+                if (vigente) {
+                    setResumenAPI(null);
+                    setError("No fue posible consultar la información de Valuaciones del servidor.");
+                }
+            })
+            .finally(() => {
+                if (vigente) setLoading(false);
+            });
+
+        return () => { vigente = false; };
+    }, [filtrosAPI, refreshToken]);
 
     useEffect(() => {
-        if (!initialRows || initialRows.length === 0) {
-            cargarAPI();
+        setAsesorExpandido(null);
+        setDetallesAsesor({});
+        setCargandoDetalle({});
+    }, [filtrosAPI, refreshToken]);
+
+    const cargarAPI = () => setRefreshToken((actual) => actual + 1);
+
+    const alternarAsesor = async (item) => {
+        const clave = item.clave;
+        if (asesorExpandido === clave) {
+            setAsesorExpandido(null);
+            return;
         }
-    }, [initialRows, añoSel]);
 
-    // FILTRADO DE REGISTROS EVALUANDO EL CAMPO fecha_hora_cita
-    const avaluosFiltrados = useMemo(() => {
-        return (avaluosData || []).filter((c) => {
-            if (!c?.fecha_hora_cita) return false;
-            const dt = new Date(c.fecha_hora_cita);
-            if (Number.isNaN(dt.getTime())) return false;
+        setAsesorExpandido(clave);
+        if (Object.prototype.hasOwnProperty.call(detallesAsesor, clave) || cargandoDetalle[clave]) return;
 
-            if (agenciaSel && String(c.agencia || "").toLowerCase() !== agenciaSel.toLowerCase()) {
-                return false;
+        const contextoSolicitud = `${JSON.stringify(filtrosAPI)}|${refreshToken}`;
+        setCargandoDetalle((actual) => ({ ...actual, [clave]: true }));
+        try {
+            const lista = await apiAvaluos.listAll({
+                ...filtrosAPI,
+                dashboard: 1,
+                asesores: item.variantes.join("|"),
+            });
+            if (filtrosActualesRef.current === contextoSolicitud) {
+                setDetallesAsesor((actual) => ({
+                    ...actual,
+                    [clave]: normalizarAvaluos(lista),
+                }));
             }
-
-            if (marcaSel && String(c.marca || "").toLocaleUpperCase("es-MX") !== marcaSel) {
-                return false;
+        } catch (err) {
+            console.error("Error al cargar detalle del asesor:", err);
+            if (filtrosActualesRef.current === contextoSolicitud) {
+                setError(`No fue posible cargar las valuaciones de ${item.nombre}.`);
+                setDetallesAsesor((actual) => ({ ...actual, [clave]: [] }));
             }
-
-            if (dt.getFullYear() !== añoSel) return false;
-            if (mesSel !== null && dt.getMonth() !== mesSel) return false;
-
-            return true;
-        });
-    }, [avaluosData, añoSel, mesSel, agenciaSel, marcaSel]);
-
-    const exportarAExcel = () => {
-        if (!avaluosFiltrados || avaluosFiltrados.length === 0) return;
-
-        const headers = [
-            "Fecha / Hora Cita", "Agencia", "Prospecto", "Teléfono",
-            "Tipo Venta", "Asesor de Ventas", "Etapa de Proceso", "Tipo de Toma",
-            "Marca / Auto", "Oferta Económica", "Valuación en Sí", "Comentarios"
-        ];
-
-        const filas = avaluosFiltrados.map((row) => [
-            row.fecha_hora_cita ? new Date(row.fecha_hora_cita).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "—",
-            row.agencia || "—",
-            formatearNombreCorto(row?.nombre),
-            row.telefono || "—",
-            row.tipo_venta || "—",
-            row.asesor_ventas || "—",
-            row.etapa_proceso || "—",
-            row.tipo_toma || "—",
-            row.modelo_interes || "—",
-            row.oferta_economica ? `$${Number(row.oferta_economica).toLocaleString()}` : "—",
-            row.valuacion_monto ? `$${Number(row.valuacion_monto).toLocaleString()}` : "—",
-            (row.comentarios || "—").replace(/"/g, '""')
-        ]);
-
-        const csvContent = "\uFEFF" + [headers.join(","), ...filas.map(e => e.map(val => `"${val}"`).join(","))].join("\n");
-        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.setAttribute("href", url);
-        link.setAttribute("download", `Reporte_Valuaciones_${agenciaSel || "Todas"}_${marcaSel || "Todas_las_marcas"}_${añoSel}.csv`);
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        } finally {
+            if (filtrosActualesRef.current === contextoSolicitud) {
+                setCargandoDetalle((actual) => ({ ...actual, [clave]: false }));
+            }
+        }
     };
 
-    // CÁLCULO DE MÉTRICAS
+    const exportarAExcel = async () => {
+        setExportando(true);
+        try {
+            // La exportación completa se solicita solo cuando el usuario la necesita.
+            const lista = normalizarAvaluos(await apiAvaluos.listAll({ ...filtrosAPI, dashboard: 1 }));
+            if (lista.length === 0) return;
+
+            const headers = [
+                "Fecha / Hora Cita", "Agencia", "Prospecto", "Teléfono",
+                "Tipo Venta", "Asesor de Ventas", "Etapa de Proceso", "Tipo de Toma",
+                "Marca / Auto", "Oferta Económica", "Valuación en Sí", "Comentarios"
+            ];
+
+            const filas = lista.map((row) => [
+                row.fecha_hora_cita ? new Date(row.fecha_hora_cita).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "—",
+                row.agencia || "—",
+                formatearNombreCorto(row.nombre),
+                row.telefono || "—",
+                row.tipo_venta || "Usados",
+                row.asesor_ventas || "—",
+                row.etapa_proceso || "—",
+                row.tipo_toma || "—",
+                row.modelo_interes || "—",
+                row.oferta_economica && numeroMonetario(row.oferta_economica) !== 0 ? dineroMonetario(row.oferta_economica) : "—",
+                row.valuacion_monto ? dineroMonetario(row.valuacion_monto) : "—",
+                (row.comentarios || "—").replace(/"/g, '""')
+            ]);
+
+            const csvContent = "\uFEFF" + [headers.join(","), ...filas.map((fila) => fila.map((valor) => `"${valor}"`).join(","))].join("\n");
+            const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `Reporte_Valuaciones_${agenciaSel || "Todas"}_${marcaSel || "Todas_las_marcas"}_${añoSel}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+        } catch (err) {
+            console.error("Error al exportar valuaciones:", err);
+            setError("No fue posible exportar las valuaciones del periodo.");
+        } finally {
+            setExportando(false);
+        }
+    };
+
+    // Métricas compactas calculadas por el backend para el periodo y filtros activos.
     const métricas = useMemo(() => {
-        let totalAvaluos = avaluosFiltrados.length;
-        let conteoCerrados = 0;
-        const subtotalAvaluos = avaluosFiltrados.reduce(
-            (total, item) => total + numeroMonetario(item.valuacion_monto),
+        const resumen = resumenAPI || {};
+        const totalAvaluos = Number(resumen.total || 0);
+        // La oferta económica ya incluye IVA: separamos el subtotal sin volver a gravar el total.
+        const totalConIva = numeroMonetario(resumen.oferta_total);
+        const subtotalAvaluos = Math.round((totalConIva / 1.16) * 100) / 100;
+        const conteoCerrados = (resumen.etapas || []).reduce((total, etapa) =>
+            /cerrad|concluid|aceptad|finaliz/i.test(etapa.nombre || "")
+                ? total + Number(etapa.total || 0)
+                : total,
             0
         );
 
-        const asesoresMap = {};
-        const etapasMap = {};
-        const tiposTomaMap = {};
-        const marcasMap = {};
+        const asesoresAgrupados = new Map();
+        (resumen.asesores || []).forEach((registro) => {
+            const nombreOriginal = String(registro.nombre || "Sin asignar").trim() || "Sin asignar";
+            const clave = claveNombreAsesor(nombreOriginal) || "SIN ASIGNAR";
+            if (!asesoresAgrupados.has(clave)) {
+                asesoresAgrupados.set(clave, {
+                    clave,
+                    total: 0,
+                    ofertaTotalCentavos: 0,
+                    variantes: [],
+                    variantesConteo: {},
+                });
+            }
+            const grupo = asesoresAgrupados.get(clave);
+            grupo.total += Number(registro.total || 0);
+            grupo.ofertaTotalCentavos += Math.round(numeroMonetario(registro.oferta_total) * 100);
+            grupo.variantes.push(nombreOriginal);
+            grupo.variantesConteo[nombreOriginal] = (grupo.variantesConteo[nombreOriginal] || 0) + Number(registro.total || 0);
+        });
 
-        let itemsComportamiento = [];
-        const mapFechaIndex = {};
+        const asesoresList = [...asesoresAgrupados.values()]
+            .map((grupo) => ({
+                ...grupo,
+                ofertaTotal: grupo.ofertaTotalCentavos / 100,
+                nombre: Object.entries(grupo.variantesConteo)
+                    .sort((a, b) => b[1] - a[1])[0]?.[0] || "Sin asignar",
+                variantes: [...new Set(grupo.variantes)],
+            }))
+            .sort((a, b) => b.total - a.total);
 
+        const convertirAgrupacion = (registros) => (registros || [])
+            .map((registro) => ({ type: registro.nombre || "Sin especificar", value: Number(registro.total || 0) }))
+            .sort((a, b) => b.value - a.value);
+        const marcasAgrupadas = new Map();
+        (resumen.marcas || []).forEach((registro) => {
+            const nombre = String(registro.nombre || "SIN MARCA").trim().toLocaleUpperCase("es-MX");
+            marcasAgrupadas.set(nombre, (marcasAgrupadas.get(nombre) || 0) + Number(registro.total || 0));
+        });
+        const dataMarcas = [...marcasAgrupadas.entries()]
+            .map(([type, value]) => ({ type, value }))
+            .sort((a, b) => b.value - a.value);
+
+        const itemsComportamiento = [];
         if (mesSel !== null) {
             const diasEnMes = new Date(añoSel, mesSel + 1, 0).getDate();
-            for (let i = 1; i <= diasEnMes; i++) {
+            for (let dia = 1; dia <= diasEnMes; dia++) {
                 itemsComportamiento.push({
-                    idKey: `dia_${i}`,
-                    etiqueta: `${i}`,
+                    idKey: `dia_${dia}`,
+                    etiqueta: `${dia}`,
                     subetiqueta: MESES[mesSel].substring(0, 3),
-                    total: 0
+                    total: 0,
                 });
-                mapFechaIndex[`${mesSel}-${i}`] = i - 1;
             }
         } else {
-            let idx = 0;
-            for (let m = 0; m < 12; m++) {
-                const diasEnMes = new Date(añoSel, m + 1, 0).getDate();
-                for (let d = 1; d <= diasEnMes; d++) {
+            for (let mes = 0; mes < 12; mes++) {
+                const diasEnMes = new Date(añoSel, mes + 1, 0).getDate();
+                for (let dia = 1; dia <= diasEnMes; dia++) {
                     itemsComportamiento.push({
-                        idKey: `dia_${m}_${d}`,
-                        etiqueta: `${d}`,
-                        subetiqueta: MESES[m].substring(0, 3),
-                        total: 0
+                        idKey: `dia_${mes}_${dia}`,
+                        etiqueta: `${dia}`,
+                        subetiqueta: MESES[mes].substring(0, 3),
+                        total: 0,
                     });
-                    mapFechaIndex[`${m}-${d}`] = idx++;
                 }
             }
         }
 
-        avaluosFiltrados.forEach((c) => {
-            const dt = new Date(c.fecha_hora_cita);
-            const diaNum = dt.getDate();
-            const mesNum = dt.getMonth();
-
-            const etapa = c.etapa_proceso || "En Proceso";
-            if (/cerrad|concluid|aceptad|finaliz/i.test(etapa)) {
-                conteoCerrados += 1;
+        (resumen.diario || []).forEach((registro) => {
+            const mes = Number(registro.mes) - 1;
+            const dia = Number(registro.dia);
+            let indice = -1;
+            if (mesSel === null) {
+                let diasAntes = 0;
+                for (let mesAnterior = 0; mesAnterior < mes; mesAnterior++) {
+                    diasAntes += new Date(añoSel, mesAnterior + 1, 0).getDate();
+                }
+                indice = diasAntes + dia - 1;
+            } else if (mes === mesSel) {
+                indice = dia - 1;
             }
-
-            const keyBusqueda = `${mesNum}-${diaNum}`;
-            const itemIdx = mapFechaIndex[keyBusqueda];
-            if (itemIdx !== undefined && itemsComportamiento[itemIdx]) {
-                itemsComportamiento[itemIdx].total += 1;
+            if (indice >= 0 && itemsComportamiento[indice]) {
+                itemsComportamiento[indice].total = Number(registro.total || 0);
             }
-
-            // Conteo por asesor usando una clave normalizada para unir
-            // variantes como acentos, mayúsculas, espacios o puntuación.
-            const asesorNombre = String(c.asesor_ventas || "Sin asignar")
-                .trim()
-                .replace(/\s+/g, " ");
-            const asesorKey = claveNombreAsesor(asesorNombre) || "SIN ASIGNAR";
-            if (!asesoresMap[asesorKey]) {
-                asesoresMap[asesorKey] = { total: 0, variantes: {} };
-            }
-            asesoresMap[asesorKey].total += 1;
-            asesoresMap[asesorKey].variantes[asesorNombre] =
-                (asesoresMap[asesorKey].variantes[asesorNombre] || 0) + 1;
-
-            // Etapa Proceso
-            etapasMap[etapa] = (etapasMap[etapa] || 0) + 1;
-
-            // Tipo Toma
-            const tToma = c.tipo_toma || "Toma a Cuenta";
-            tiposTomaMap[tToma] = (tiposTomaMap[tToma] || 0) + 1;
-
-            // Marcas
-            const mMarca = c.marca || "SIN MARCA";
-            marcasMap[mMarca] = (marcasMap[mMarca] || 0) + 1;
         });
 
         const diasPeriodo = itemsComportamiento.length || 1;
         const promedioDiario = (totalAvaluos / diasPeriodo).toFixed(1);
 
-        const asesoresList = Object.values(asesoresMap)
-            .map((counts) => {
-                // Muestra la variante de nombre más frecuente como etiqueta.
-                const nombre = Object.entries(counts.variantes)
-                    .sort((a, b) => b[1] - a[1])[0]?.[0] || "Sin asignar";
-                return { nombre, total: counts.total };
-            })
-            .sort((a, b) => b.total - a.total);
-
-        const arrayToSortedChartData = (mapObj) =>
-            Object.entries(mapObj)
-                .map(([type, value]) => ({ type, value }))
-                .sort((a, b) => b.value - a.value);
-
         return {
-            totalAvaluos, conteoCerrados, promedioDiario,
-            subtotalAvaluos, totalAvaluosConIva: subtotalAvaluos * 1.16,
-            asesoresList, maxAvaluosAsesor: Math.max(...asesoresList.map(a => a.total), 1),
-            itemsComportamiento, maxComportamientoTotal: Math.max(...itemsComportamiento.map(d => d.total), 1),
+            totalAvaluos,
+            conteoCerrados,
+            promedioDiario,
+            subtotalAvaluos,
+            totalAvaluosConIva: totalConIva,
+            asesoresList,
+            maxAvaluosAsesor: Math.max(...asesoresList.map((asesor) => asesor.total), 1),
+            itemsComportamiento,
+            maxComportamientoTotal: Math.max(...itemsComportamiento.map((dia) => dia.total), 1),
             nombreMesEvaluado: mesSel !== null ? MESES[mesSel] : "Todo el año",
-            dataEtapas: arrayToSortedChartData(etapasMap),
-            dataTiposToma: arrayToSortedChartData(tiposTomaMap),
-            dataMarcas: arrayToSortedChartData(marcasMap)
+            dataEtapas: convertirAgrupacion(resumen.etapas),
+            dataTiposToma: convertirAgrupacion(resumen.tipos_toma),
+            dataMarcas,
         };
-    }, [avaluosFiltrados, mesSel, añoSel]);
+    }, [resumenAPI, mesSel, añoSel]);
 
-    const avaluosDelAsesorExpandido = useMemo(() => {
-        if (!asesorExpandido) return [];
-        const asesorExpandidoKey = claveNombreAsesor(asesorExpandido);
-        return avaluosFiltrados.filter((c) => {
-            const nombreAsesor = c.asesor_ventas || "Sin asignar";
-            return claveNombreAsesor(nombreAsesor) === asesorExpandidoKey;
-        });
-    }, [avaluosFiltrados, asesorExpandido]);
+    const avaluosDelAsesorExpandido = asesorExpandido
+        ? (detallesAsesor[asesorExpandido] || [])
+        : [];
+    const detalleExpandidoCargando = asesorExpandido
+        ? Boolean(cargandoDetalle[asesorExpandido])
+        : false;
 
     return (
         <div className="w-full bg-white text-[#1E293B] font-vw-text font-light p-3 md:p-5 space-y-5">
@@ -422,7 +483,7 @@ export default function Valuaciones({ rows: initialRows }) {
                     className="w-full sm:w-auto min-w-[220px] appearance-none bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-vw-head font-bold text-[#001E50] focus:outline-none focus:ring-2 focus:ring-blue-200 cursor-pointer"
                 >
                     <option value="">Todas las marcas</option>
-                    {[...new Set(avaluosData.map((item) => String(item.marca || "").trim()).filter(Boolean))]
+                    {[...new Set((resumenAPI?.marcas_disponibles || []).map((marca) => String(marca || "").trim().toLocaleUpperCase("es-MX")).filter(Boolean))]
                         .sort((a, b) => a.localeCompare(b, "es", { sensitivity: "base" }))
                         .map((marca) => <option key={marca} value={marca}>{marca}</option>)}
                 </select>
@@ -554,7 +615,7 @@ export default function Valuaciones({ rows: initialRows }) {
                             <div className="text-xl font-vw-head font-extrabold text-[#DC2626] leading-none mt-1">
                                 {loading ? "..." : dineroMonetario(métricas.totalAvaluosConIva)}
                             </div>
-                            <div className="text-[9px] text-slate-400 mt-1">Subtotal × 1.16</div>
+                            <div className="text-[9px] text-slate-400 mt-1">IVA incluido en oferta económica</div>
                         </div>
                     </div>
 
@@ -618,10 +679,11 @@ export default function Valuaciones({ rows: initialRows }) {
                         <button
                             type="button"
                             onClick={exportarAExcel}
+                            disabled={exportando}
                             className="inline-flex items-center gap-1 rounded-full bg-white text-[#001E50] border border-slate-200 px-3 py-1 font-vw-head font-bold text-[10px] hover:bg-[#001E50] hover:text-white transition-all cursor-pointer shadow-sm"
                         >
                             <FileDown className="h-3 w-3" />
-                            <span>Exportar Excel</span>
+                            <span>{exportando ? "Preparando..." : "Exportar Excel"}</span>
                         </button>
                     </div>
 
@@ -635,7 +697,7 @@ export default function Valuaciones({ rows: initialRows }) {
                         ) : (
                             métricas.asesoresList.map((item, idx) => {
                                 const isTop = idx === 0;
-                                const isExpanded = asesorExpandido === item.nombre;
+                                const isExpanded = asesorExpandido === item.clave;
                                 const pctWidth = (item.total / métricas.maxAvaluosAsesor) * 100;
 
                                 return (
@@ -644,7 +706,7 @@ export default function Valuaciones({ rows: initialRows }) {
                                         className="bg-white rounded-xl border border-slate-200/80 overflow-hidden transition-all duration-150 shrink-0"
                                     >
                                         <div
-                                            onClick={() => setAsesorExpandido(isExpanded ? null : item.nombre)}
+                                            onClick={() => alternarAsesor(item)}
                                             className="px-3 py-2 hover:bg-slate-50 transition-colors flex items-center justify-between gap-3 cursor-pointer text-xs"
                                         >
                                             <div className="flex items-center gap-2.5 w-48 shrink-0">
@@ -681,7 +743,7 @@ export default function Valuaciones({ rows: initialRows }) {
                                         {isExpanded && (
                                             <div className="bg-[#F8FAFC] border-t border-slate-200 p-2.5 space-y-2">
                                                 <div className="flex items-center justify-between text-[10px] text-slate-500 font-bold px-1">
-                                                    <span>Valuaciones registradas de {formatearNombreCorto(item.nombre)} ({avaluosDelAsesorExpandido.length})</span>
+                                                    <span>Valuaciones registradas de {formatearNombreCorto(item.nombre)} ({item.total})</span>
                                                 </div>
 
                                                 <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-xs">
@@ -698,7 +760,13 @@ export default function Valuaciones({ rows: initialRows }) {
                                                             </tr>
                                                         </thead>
                                                         <tbody className="divide-y divide-slate-100 font-vw-text text-slate-700">
-                                                            {avaluosDelAsesorExpandido.length === 0 ? (
+                                                            {detalleExpandidoCargando ? (
+                                                                <tr>
+                                                                    <td colSpan={7} className="px-2.5 py-3 text-center text-slate-400 italic">
+                                                                        Cargando valuaciones del asesor...
+                                                                    </td>
+                                                                </tr>
+                                                            ) : avaluosDelAsesorExpandido.length === 0 ? (
                                                                 <tr>
                                                                     <td colSpan={7} className="px-2.5 py-2 text-center text-slate-400 italic">
                                                                         Sin valuaciones registradas
@@ -706,7 +774,7 @@ export default function Valuaciones({ rows: initialRows }) {
                                                                 </tr>
                                                             ) : (
                                                                 avaluosDelAsesorExpandido.map((row, cIdx) => (
-                                                                    <tr key={row.id_avaluo || cIdx} className="hover:bg-[#F8FAFC] transition-colors">
+                                                                    <tr key={row.id || row.id_avaluo || cIdx} className="hover:bg-[#F8FAFC] transition-colors">
                                                                         <td className="px-2.5 py-1.5 whitespace-nowrap text-slate-800">
                                                                             {row.fecha_hora_cita ? new Date(row.fecha_hora_cita).toLocaleString("es-MX", { dateStyle: "short", timeStyle: "short" }) : "—"}
                                                                         </td>
@@ -722,7 +790,7 @@ export default function Valuaciones({ rows: initialRows }) {
                                                                             </span>
                                                                         </td>
                                                                         <td className="px-2.5 py-1.5 whitespace-nowrap text-right font-bold text-amber-700">
-                                                                            {row.oferta_economica ? `$${Number(row.oferta_economica).toLocaleString()}` : "—"}
+                                                                            {row.oferta_economica && numeroMonetario(row.oferta_economica) !== 0 ? dineroMonetario(row.oferta_economica) : "—"}
                                                                         </td>
                                                                         <td className="px-2.5 py-1.5 whitespace-nowrap text-right font-bold text-[#001E50]">
                                                                             {row.valuacion_monto ? `$${Number(row.valuacion_monto).toLocaleString()}` : "—"}
@@ -737,6 +805,13 @@ export default function Valuaciones({ rows: initialRows }) {
                                                                 ))
                                                             )}
                                                         </tbody>
+                                                        <tfoot className="border-t-2 border-slate-200 bg-slate-50 font-vw-head font-bold text-[#001E50]">
+                                                            <tr>
+                                                                <td colSpan={4} className="px-2.5 py-2 text-right">Total de oferta económica del asesor</td>
+                                                                <td className="px-2.5 py-2 text-right text-amber-700">{dineroMonetario(item.ofertaTotal)}</td>
+                                                                <td colSpan={2} className="px-2.5 py-2"></td>
+                                                            </tr>
+                                                        </tfoot>
                                                     </table>
                                                 </div>
                                             </div>

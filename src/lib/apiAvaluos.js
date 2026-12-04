@@ -130,6 +130,10 @@ async function listarTodos(params = {}) {
 }
 
 export const apiAvaluos = {
+  dashboard: (params = {}) => {
+    return http(`/usados/api/avaluos/dashboard/${buildQuery(params)}`);
+  },
+
   list: (params = {}) => {
     return listarPagina(params);
   },
