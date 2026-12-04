@@ -11,7 +11,6 @@ import {
     CalendarDays,
     CalendarCheck,
     Clock,
-    Tag,
     Footprints,
     RefreshCw,
     BarChart3,
@@ -38,7 +37,6 @@ const MESES = [
 ];
 
 const AGENCIAS = ["VW Cordoba", "VW Orizaba", "VW Poza Rica", "VW Tuxpan", "VW Tuxtepec"];
-const TIPOS_VENTA = ["Todos", "Nuevos", "Usados", "Comerciales"];
 
 // PALETA DE COLORES VOLKSWAGEN
 const PALETA_VW = [
@@ -60,6 +58,19 @@ function formatearNombreCorto(str) {
     const primerNombre = partes[0];
     const inicialApellido = partes[1].charAt(0).toUpperCase();
     return `${primerNombre} ${inicialApellido}.`;
+}
+
+// Unifica variantes de escritura del mismo asesor para evitar duplicados.
+// No elimina ni reordena nombres: solo normaliza acentos, mayúsculas,
+// espacios y signos de puntuación para comparar registros.
+function claveNombreAsesor(nombre) {
+    return String(nombre ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9]+/g, " ")
+        .trim()
+        .replace(/\s+/g, " ");
 }
 
 function extraerValor(item, ...keys) {
@@ -106,8 +117,14 @@ function normalizarAvaluos(lista) {
         const asesorNombre = extraerValor(item, "asesor_ventas", "asesor", "valuador", "valuador_nombre") || "Sin asignar";
         const etapaProceso = extraerValor(item, "etapa_proceso", "etapa", "estatus", "status") || "En Proceso";
         const tipoToma = extraerValor(item, "tipo_toma", "origen_toma", "motivo_ingreso") || "Toma a Cuenta";
-        const marcaAuto = extraerValor(item, "marca", "marca_vehiculo", "auto_marca") || "Volkswagen";
+        // El serializer de AvaluoUsado expone la marca como marca_auto.
+        // Se conservan alias anteriores por compatibilidad con respuestas antiguas.
+        const marcaAuto = (extraerValor(item, "marca_auto", "marca", "marca_vehiculo", "auto_marca") || "SIN MARCA").trim().toLocaleUpperCase("es-MX");
         const modeloAuto = extraerValor(item, "modelo", "modelo_vehiculo", "auto_modelo") || "No especificado";
+        const modeloInteres = [
+            marcaAuto !== "SIN MARCA" ? marcaAuto : "",
+            modeloAuto !== "No especificado" ? modeloAuto : "",
+        ].filter(Boolean).join(" ") || "No especificado";
 
         const ofertaEcon = extraerValor(item, "oferta_economica", "monto_oferta", "oferta") || 0;
         const valuacionMonto = extraerValor(item, "monto_avaluo", "valuacion", "valor_avaluo", "precio_avaluo") || 0;
@@ -122,7 +139,7 @@ function normalizarAvaluos(lista) {
             etapa_proceso: etapaProceso,
             tipo_toma: tipoToma,
             marca: marcaAuto,
-            modelo_interes: `${marcaAuto} ${modeloAuto}`.replace("No especificado", "").trim(),
+            modelo_interes: modeloInteres,
             oferta_economica: ofertaEcon,
             valuacion_monto: valuacionMonto,
             comentarios: extraerValor(item, "comentarios", "observaciones", "notas") || "—"
@@ -140,7 +157,7 @@ export default function Valuaciones({ rows: initialRows }) {
     const [añoSel, setAñoSel] = useState(añoActual);
     const [mesSel, setMesSel] = useState(mesActual);
     const [agenciaSel, setAgenciaSel] = useState(null);
-    const [tipoVentaSel, setTipoVentaSel] = useState("Todos");
+    const [marcaSel, setMarcaSel] = useState("");
 
     // DESPLEGABLE ASESOR
     const [asesorExpandido, setAsesorExpandido] = useState(null);
@@ -151,7 +168,7 @@ export default function Valuaciones({ rows: initialRows }) {
 
     useEffect(() => {
         setAsesorExpandido(null);
-    }, [añoSel, mesSel, agenciaSel, tipoVentaSel]);
+    }, [añoSel, mesSel, agenciaSel, marcaSel]);
 
     // PETICIÓN A LA API DE AVALÚOS
     const cargarAPI = async () => {
@@ -159,8 +176,8 @@ export default function Valuaciones({ rows: initialRows }) {
         setError("");
 
         try {
-            const res = await apiAvaluos.list();
-            const lista = Array.isArray(res) ? res : res?.results || [];
+            // Recupera todas las páginas; list() solamente devuelve una.
+            const lista = await apiAvaluos.listAll();
             setAvaluosData(normalizarAvaluos(lista));
         } catch (err) {
             console.error("Error al obtener avalúos:", err);
@@ -187,10 +204,8 @@ export default function Valuaciones({ rows: initialRows }) {
                 return false;
             }
 
-            if (tipoVentaSel !== "Todos") {
-                const tvItem = String(c.tipo_venta || "").toLowerCase().trim();
-                const tvSel = tipoVentaSel.toLowerCase().trim();
-                if (tvItem !== tvSel) return false;
+            if (marcaSel && String(c.marca || "").toLocaleUpperCase("es-MX") !== marcaSel) {
+                return false;
             }
 
             if (dt.getFullYear() !== añoSel) return false;
@@ -198,7 +213,7 @@ export default function Valuaciones({ rows: initialRows }) {
 
             return true;
         });
-    }, [avaluosData, añoSel, mesSel, agenciaSel, tipoVentaSel]);
+    }, [avaluosData, añoSel, mesSel, agenciaSel, marcaSel]);
 
     const exportarAExcel = () => {
         if (!avaluosFiltrados || avaluosFiltrados.length === 0) return;
@@ -229,7 +244,7 @@ export default function Valuaciones({ rows: initialRows }) {
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.setAttribute("href", url);
-        link.setAttribute("download", `Reporte_Valuaciones_${agenciaSel || "Todas"}_${tipoVentaSel}_${añoSel}.csv`);
+        link.setAttribute("download", `Reporte_Valuaciones_${agenciaSel || "Todas"}_${marcaSel || "Todas_las_marcas"}_${añoSel}.csv`);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
@@ -295,10 +310,18 @@ export default function Valuaciones({ rows: initialRows }) {
                 itemsComportamiento[itemIdx].total += 1;
             }
 
-            // Conteo exclusivo por Asesor
-            const asesorNombre = c.asesor_ventas || "Sin asignar";
-            if (!asesoresMap[asesorNombre]) asesoresMap[asesorNombre] = { total: 0 };
-            asesoresMap[asesorNombre].total += 1;
+            // Conteo por asesor usando una clave normalizada para unir
+            // variantes como acentos, mayúsculas, espacios o puntuación.
+            const asesorNombre = String(c.asesor_ventas || "Sin asignar")
+                .trim()
+                .replace(/\s+/g, " ");
+            const asesorKey = claveNombreAsesor(asesorNombre) || "SIN ASIGNAR";
+            if (!asesoresMap[asesorKey]) {
+                asesoresMap[asesorKey] = { total: 0, variantes: {} };
+            }
+            asesoresMap[asesorKey].total += 1;
+            asesoresMap[asesorKey].variantes[asesorNombre] =
+                (asesoresMap[asesorKey].variantes[asesorNombre] || 0) + 1;
 
             // Etapa Proceso
             etapasMap[etapa] = (etapasMap[etapa] || 0) + 1;
@@ -308,15 +331,20 @@ export default function Valuaciones({ rows: initialRows }) {
             tiposTomaMap[tToma] = (tiposTomaMap[tToma] || 0) + 1;
 
             // Marcas
-            const mMarca = c.marca || "Volkswagen";
+            const mMarca = c.marca || "SIN MARCA";
             marcasMap[mMarca] = (marcasMap[mMarca] || 0) + 1;
         });
 
         const diasPeriodo = itemsComportamiento.length || 1;
         const promedioDiario = (totalAvaluos / diasPeriodo).toFixed(1);
 
-        const asesoresList = Object.entries(asesoresMap)
-            .map(([nombre, counts]) => ({ nombre, total: counts.total }))
+        const asesoresList = Object.values(asesoresMap)
+            .map((counts) => {
+                // Muestra la variante de nombre más frecuente como etiqueta.
+                const nombre = Object.entries(counts.variantes)
+                    .sort((a, b) => b[1] - a[1])[0]?.[0] || "Sin asignar";
+                return { nombre, total: counts.total };
+            })
             .sort((a, b) => b.total - a.total);
 
         const arrayToSortedChartData = (mapObj) =>
@@ -338,9 +366,10 @@ export default function Valuaciones({ rows: initialRows }) {
 
     const avaluosDelAsesorExpandido = useMemo(() => {
         if (!asesorExpandido) return [];
+        const asesorExpandidoKey = claveNombreAsesor(asesorExpandido);
         return avaluosFiltrados.filter((c) => {
             const nombreAsesor = c.asesor_ventas || "Sin asignar";
-            return nombreAsesor.toLowerCase() === asesorExpandido.toLowerCase();
+            return claveNombreAsesor(nombreAsesor) === asesorExpandidoKey;
         });
     }, [avaluosFiltrados, asesorExpandido]);
 
@@ -380,32 +409,23 @@ export default function Valuaciones({ rows: initialRows }) {
                 </div>
             </div>
 
-            {/* FILTRO DE TIPO DE VENTA */}
-            <div className="w-full py-1 bg-slate-50 rounded-xl p-2 border border-slate-200/80 flex flex-col md:flex-row items-start md:items-center gap-2">
-                <div className="flex items-center gap-1.5 text-[#001E50] text-xs font-vw-head font-bold px-2 shrink-0">
-                    <Tag className="h-3.5 w-3.5 text-[#1677FF]" />
-                    <span>Tipo de Venta:</span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                    {TIPOS_VENTA.map((tipo) => {
-                        const active = tipoVentaSel === tipo;
-                        return (
-                            <button
-                                key={tipo}
-                                type="button"
-                                onClick={() => setTipoVentaSel(tipo)}
-                                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-vw-head font-bold transition-all duration-150 cursor-pointer ${active
-                                    ? "bg-[#1677FF] text-white shadow-sm"
-                                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
-                                    }`}
-                            >
-                                {active && <Check className="h-3 w-3 text-white" />}
-                                <span>{tipo}</span>
-                            </button>
-                        );
-                    })}
-                </div>
+            {/* FILTRO DE MARCA */}
+            <div className="w-full py-1 bg-slate-50 rounded-xl p-2 border border-slate-200/80 flex flex-col sm:flex-row items-start sm:items-center gap-2">
+                <label htmlFor="filtro-marca-valuaciones" className="flex items-center gap-1.5 text-[#001E50] text-xs font-vw-head font-bold px-2 shrink-0">
+                    <Car className="h-3.5 w-3.5 text-[#1677FF]" />
+                    <span>Marca:</span>
+                </label>
+                <select
+                    id="filtro-marca-valuaciones"
+                    value={marcaSel}
+                    onChange={(e) => setMarcaSel(e.target.value)}
+                    className="w-full sm:w-auto min-w-[220px] appearance-none bg-white border border-slate-300 rounded-lg px-3 py-2 text-xs font-vw-head font-bold text-[#001E50] focus:outline-none focus:ring-2 focus:ring-blue-200 cursor-pointer"
+                >
+                    <option value="">Todas las marcas</option>
+                    {[...new Set(avaluosData.map((item) => String(item.marca || "").trim()).filter(Boolean))]
+                        .sort((a, b) => a.localeCompare(b, "es", { sensitivity: "base" }))
+                        .map((marca) => <option key={marca} value={marca}>{marca}</option>)}
+                </select>
             </div>
 
             {/* FILTROS DE AÑO Y MESES */}
@@ -587,9 +607,9 @@ export default function Valuaciones({ rows: initialRows }) {
                 </div>
 
                 {/* DESGLOSE POR ASESOR COMERCIAL: col-span-7 */}
-                <div className="lg:col-span-7 bg-[#F8FAFC] rounded-2xl border border-slate-200 p-3.5 md:p-4 space-y-3 flex flex-col justify-between shadow-sm">
+                <div className="lg:col-span-7 bg-[#F8FAFC] rounded-2xl border border-slate-200 p-3.5 md:p-4 gap-3 flex flex-col shadow-sm min-w-0 min-h-[340px] overflow-hidden">
 
-                    <div className="flex items-center justify-between border-b border-slate-200/60 pb-2">
+                    <div className="flex items-center justify-between border-b border-slate-200/60 pb-2 shrink-0">
                         <div className="inline-flex items-center gap-1.5 rounded-full bg-[#001E50] text-white px-3.5 py-1 text-xs font-vw-head font-bold">
                             <UserCheck className="h-3.5 w-3.5 text-white shrink-0" />
                             <span>Desglose por Asesor Comercial</span>
@@ -605,7 +625,9 @@ export default function Valuaciones({ rows: initialRows }) {
                         </button>
                     </div>
 
-                    <div className="space-y-1.5 max-h-[310px] overflow-y-auto scrollbar-thin pr-1">
+                    {/* La lista absoluta no participa en el cálculo de altura del Grid. */}
+                    <div className="relative flex-1 min-h-[260px] lg:min-h-0">
+                        <div className="absolute inset-0 space-y-1.5 overflow-y-auto overscroll-contain scrollbar-thin pr-1 flex flex-col" style={{ scrollbarGutter: "stable" }}>
                         {métricas.asesoresList.length === 0 ? (
                             <div className="flex h-[150px] items-center justify-center text-xs text-slate-400 italic bg-white rounded-xl border border-slate-200">
                                 Sin datos de asesores registrados en el periodo seleccionado
@@ -619,7 +641,7 @@ export default function Valuaciones({ rows: initialRows }) {
                                 return (
                                     <div
                                         key={item.nombre}
-                                        className="bg-white rounded-xl border border-slate-200/80 overflow-hidden transition-all duration-150"
+                                        className="bg-white rounded-xl border border-slate-200/80 overflow-hidden transition-all duration-150 shrink-0"
                                     >
                                         <div
                                             onClick={() => setAsesorExpandido(isExpanded ? null : item.nombre)}
@@ -724,6 +746,7 @@ export default function Valuaciones({ rows: initialRows }) {
                                 );
                             })
                         )}
+                        </div>
                     </div>
 
                 </div>
