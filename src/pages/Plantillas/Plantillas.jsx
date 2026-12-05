@@ -1568,24 +1568,13 @@ export default function Plantillas() {
                                     : "bg-blue-50 text-blue-700"
                                     }`}
                             >
-                                {admin
-                                    ? "Administrador · todas las líneas"
-                                    : coordinadorDigital
-                                        ? "Coordinador digital · todas las líneas"
-                                        : userPhones.length > 1
-                                            ? `${userPhones.length} líneas asignadas`
-                                            : "Línea asignada a tu usuario"}
                             </span>
                         </div>
 
                         <select
                             value={numeroSeleccionado}
                             onChange={(event) => setNumeroSeleccionado(normalizePhone(event.target.value))}
-                            disabled={
-                                loadingLines ||
-                                !puedeVerTodasLasLineas ||
-                                lineasIA.length === 0
-                            } className={`${inputCls} max-w-xl disabled:cursor-not-allowed disabled:bg-[#F7F8FC] disabled:text-[#8891AD]`}
+                            className={`${inputCls} max-w-xl disabled:cursor-not-allowed disabled:bg-[#F7F8FC] disabled:text-[#8891AD]`}
                         >
                             {loadingLines ? (
                                 <option value="">Cargando líneas...</option>

@@ -54,7 +54,7 @@ export const LINEAS_WHATSAPP = {
 
   527821820706: {
     key: "poza-rica",
-    asesor_digital: NOMBRES_ASESORES_DIGITALES.DULCE_ABIGAIL_GARCIA_OLIVARES,
+    asesor_digital: NOMBRES_ASESORES_DIGITALES.LIZ_CANO_CLARA_POZA,
     agencia: "VW Poza Rica",
     etiqueta: "VW Poza Rica",
     compartida: false,
