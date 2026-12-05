@@ -7,10 +7,10 @@ import {
     Building2, Globe2, Store, History, CalendarCheck2, CalendarClock,
     Layers3, CarFront, Car, Truck, SlidersHorizontal, RotateCcw, MonitorSmartphone, UsersRound,
     MessageSquareText, RefreshCw, Search, UserRound, Users, X,
-    Phone, LayoutDashboard,
+    Phone, LayoutDashboard, AlertCircle, ClipboardCheck,
 } from "lucide-react";
 import {
-    Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis,
+    Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import { apiSalesforceBI } from "../../lib/apiSalesforce";
 
@@ -296,6 +296,153 @@ function TarjetaActividad({ actividad, indice = null }) {
     );
 }
 
+function AnalisisActividades({ estadisticas, filtro, cambiarFiltro }) {
+    if (!estadisticas) return null;
+
+    const total = Number(estadisticas.total || 0);
+    const completadas = Number(estadisticas.completadas || 0);
+    const noCompletadas = Number(estadisticas.no_completadas || 0);
+    const porcentaje = total ? Math.round((completadas / total) * 100) : 0;
+    const tipos = estadisticas.tipos || [];
+
+    const estadosGrafica = [
+        { nombre: "Completadas", cantidad: completadas, filtro: "completadas", color: "#0176D3" },
+        { nombre: "No completadas", cantidad: noCompletadas, filtro: "no_completadas", color: "#E3A23B" },
+    ];
+
+    const botones = [
+        { valor: "todas", nombre: "Todas", cantidad: total },
+        { valor: "completadas", nombre: "Completadas", cantidad: completadas },
+        { valor: "no_completadas", nombre: "No completadas", cantidad: noCompletadas },
+    ];
+
+    return (
+        <section className="space-y-3 rounded-xl border border-[#DCE9F6] bg-white p-3 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h5 className="flex items-center gap-2 font-vw-header text-sm text-[#131E5C]">
+                        <BarChart3 size={16} className="text-[#0176D3]" /> Análisis del seguimiento
+                    </h5>
+                </div>
+                <span className="rounded-lg bg-[#EAF5FF] px-2.5 py-1.5 text-xs font-bold text-[#0176D3]">
+                    {porcentaje}% completado
+                </span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+                {[
+                    { titulo: "Total", cantidad: total, Icono: Activity, color: "text-[#131E5C]" },
+                    { titulo: "Completadas", cantidad: completadas, Icono: CheckCircle2, color: "text-[#0176D3]" },
+                    { titulo: "No completadas", cantidad: noCompletadas, Icono: AlertCircle, color: "text-[#B67516]" },
+                ].map(({ titulo, cantidad, Icono, color }) => (
+                    <div key={titulo} className="min-w-0 rounded-lg border border-[#E4E7F0] bg-[#F9FBFE] p-2.5">
+                        <span className={`flex items-center gap-1.5 text-[10px] font-semibold ${color}`}>
+                            <Icono size={13} /> {titulo}
+                        </span>
+                        <p className="mt-1 font-vw-header text-xl text-[#131E5C]">{numero(cantidad)}</p>
+                    </div>
+                ))}
+            </div>
+
+            <div className="grid gap-3 lg:grid-cols-2">
+                <div className="rounded-lg border border-[#E4E7F0] p-2.5">
+                    <p className="text-[11px] font-bold text-[#131E5C]">Cumplimiento de tareas</p>
+                    <div className="relative h-[170px]">
+                        {total > 0 ? (
+                            <>
+                                <ResponsiveContainer width="100%" height="100%">
+                                    <PieChart>
+                                        <Pie
+                                            data={estadosGrafica.filter((item) => item.cantidad > 0)}
+                                            dataKey="cantidad"
+                                            nameKey="nombre"
+                                            innerRadius={48}
+                                            outerRadius={67}
+                                            paddingAngle={2}
+                                            stroke="none"
+                                            onClick={(entrada) => {
+                                                const seleccionado = entrada?.payload?.filtro;
+                                                if (seleccionado) cambiarFiltro(filtro === seleccionado ? "todas" : seleccionado);
+                                            }}
+                                            cursor="pointer"
+                                        >
+                                            {estadosGrafica.filter((item) => item.cantidad > 0).map((item) => (
+                                                <Cell key={item.filtro} fill={item.color} />
+                                            ))}
+                                        </Pie>
+                                        <Tooltip formatter={(valor) => [numero(valor), "Actividades"]} />
+                                    </PieChart>
+                                </ResponsiveContainer>
+                                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                                    <span className="font-vw-header text-xl text-[#131E5C]">{porcentaje}%</span>
+                                    <span className="text-[9px] text-[#8891AD]">completadas</span>
+                                </div>
+                            </>
+                        ) : (
+                            <p className="flex h-full items-center justify-center text-xs text-[#8891AD]">Sin actividades</p>
+                        )}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-3 text-[10px] text-[#515778]">
+                        {estadosGrafica.map((item) => (
+                            <span key={item.filtro} className="inline-flex items-center gap-1">
+                                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: item.color }} />
+                                {item.nombre}: {numero(item.cantidad)}
+                            </span>
+                        ))}
+                    </div>
+                </div>
+
+                <div className="rounded-lg border border-[#E4E7F0] p-2.5">
+                    <p className="text-[11px] font-bold text-[#131E5C]">Actividades por tipo</p>
+                    {tipos.length > 0 ? (
+                        <div style={{ height: `${Math.max(170, tipos.length * 36 + 25)}px` }}>
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart
+                                    data={tipos}
+                                    layout="vertical"
+                                    margin={{ top: 6, right: 28, bottom: 6, left: 4 }}
+                                >
+                                    <CartesianGrid stroke="#EDF1F6" strokeDasharray="3 3" horizontal={false} />
+                                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 10, fill: "#8891AD" }} />
+                                    <YAxis dataKey="nombre" type="category" width={110} tick={{ fontSize: 10, fill: "#515778" }} />
+                                    <Tooltip formatter={(valor) => [numero(valor), "Actividades"]} />
+                                    <Bar dataKey="total" maxBarSize={18} radius={[0, 5, 5, 0]} fill="#0176D3" />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                    ) : (
+                        <p className="flex h-[170px] items-center justify-center text-xs text-[#8891AD]">Sin tipos registrados</p>
+                    )}
+                </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-[#E4E7F0] pt-3">
+                <span className="mr-1 text-[10px] font-bold uppercase text-[#8891AD]">Mostrar:</span>
+                {botones.map((boton) => (
+                    <button
+                        key={boton.valor}
+                        type="button"
+                        disabled={total === 0}
+                        onClick={() => cambiarFiltro(boton.valor)}
+                        aria-pressed={filtro === boton.valor}
+                        className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition disabled:opacity-50 ${filtro === boton.valor
+                            ? "border-[#0176D3] bg-[#0176D3] text-white"
+                            : "border-[#DDE3EE] bg-white text-[#515778] hover:border-[#0176D3] hover:text-[#0176D3]"
+                            }`}
+                    >
+                        {boton.nombre} · {numero(boton.cantidad)}
+                    </button>
+                ))}
+                {estadisticas.sin_estado > 0 && (
+                    <span className="ml-auto text-[10px] text-[#8891AD]">
+                        {numero(estadisticas.sin_estado)} sin estado (incluidas en no completadas)
+                    </span>
+                )}
+            </div>
+        </section>
+    );
+}
+
 function ActividadesLead({ total, datos, idFila, idCruce, cambiarPagina }) {
     if (!idCruce) {
         return <p className="rounded-lg bg-white p-4 text-xs text-[#8891AD]">No hay un ID de Salesforce válido para relacionar este registro.</p>;
@@ -303,32 +450,59 @@ function ActividadesLead({ total, datos, idFila, idCruce, cambiarPagina }) {
     if (!total) {
         return <p className="rounded-lg bg-white p-4 text-xs text-[#8891AD]">Este registro no tiene actividades importadas.</p>;
     }
-    if (!datos || datos.cargando) {
-        return <p className="flex items-center gap-2 py-6 text-xs text-[#515778]"><Loader2 size={16} className="animate-spin" /> Consultando actividades y comentarios…</p>;
+    if (!datos) {
+        return <p className="flex items-center gap-2 py-6 text-xs text-[#515778]"><Loader2 size={16} className="animate-spin" /> Consultando actividades y estadísticas…</p>;
     }
-    if (datos.error) {
-        return <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{datos.error}</p>;
-    }
+
+    const filtro = datos.filtro_actividad || "todas";
+    const cambiarFiltro = (nuevoFiltro) => cambiarPagina(idFila, idCruce, 1, nuevoFiltro);
+
     return (
-        <div className="space-y-3">
-            <ol className="relative space-y-3 border-l-2 border-[#D8EAFB] pl-5">
-                {(datos.registros || []).map((actividad, indice) => (
-                    <li key={actividad.id_actividad || `${idFila}-${indice}`} className="relative">
-                        <span className="absolute -left-[28px] top-4 h-3 w-3 rounded-full border-[3px] border-white bg-[#0176D3] shadow-sm" />
-                        <TarjetaActividad actividad={actividad} indice={((datos.pagina || 1) - 1) * 8 + indice} />
-                    </li>
-                ))}
-            </ol>
-            {!datos.registros?.length && <p className="text-xs text-[#8891AD]">No se encontraron actividades para este ID.</p>}
-            <div className="overflow-hidden rounded-lg border border-[#E4E7F0] bg-white">
-                <Paginacion
-                    pagina={datos.pagina || 1}
-                    paginas={datos.paginas || 1}
-                    total={datos.total || 0}
-                    cargando={datos.cargando}
-                    cambiar={(pagina) => cambiarPagina(idFila, idCruce, pagina)}
-                />
+        <div className="space-y-4">
+            <AnalisisActividades
+                estadisticas={datos.estadisticas_actividades}
+                filtro={filtro}
+                cambiarFiltro={cambiarFiltro}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="flex items-center gap-2 font-vw-header text-xs text-[#131E5C]">
+                    <ClipboardCheck size={15} className="text-[#0176D3]" /> Actividades y comentarios
+                </h5>
+                <span className="text-[11px] text-[#8891AD]">
+                    {numero(datos.total || 0)} tareas en este filtro
+                </span>
             </div>
+
+            {datos.error && (
+                <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{datos.error}</p>
+            )}
+            {datos.cargando ? (
+                <p className="flex items-center gap-2 py-6 text-xs text-[#515778]"><Loader2 size={16} className="animate-spin" /> Consultando tareas…</p>
+            ) : (
+                <>
+                    <ol className="relative space-y-3 border-l-2 border-[#D8EAFB] pl-5">
+                        {(datos.registros || []).map((actividad, indice) => (
+                            <li key={actividad.id_actividad || `${idFila}-${indice}`} className="relative">
+                                <span className="absolute -left-[28px] top-4 h-3 w-3 rounded-full border-[3px] border-white bg-[#0176D3] shadow-sm" />
+                                <TarjetaActividad actividad={actividad} indice={((datos.pagina || 1) - 1) * 8 + indice} />
+                            </li>
+                        ))}
+                    </ol>
+                    {!datos.registros?.length && !datos.error && (
+                        <p className="rounded-lg bg-white p-3 text-xs text-[#8891AD]">Sin actividades para el estado seleccionado.</p>
+                    )}
+                    <div className="overflow-hidden rounded-lg border border-[#E4E7F0] bg-white">
+                        <Paginacion
+                            pagina={datos.pagina || 1}
+                            paginas={datos.paginas || 1}
+                            total={datos.total || 0}
+                            cargando={datos.cargando}
+                            cambiar={(pagina) => cambiarPagina(idFila, idCruce, pagina, filtro)}
+                        />
+                    </div>
+                </>
+            )}
         </div>
     );
 }
@@ -338,6 +512,20 @@ function TarjetaRegistro({ modulo, registro, columnas, expandido, abrir, relacio
     const idCruce = idParaActividades(modulo, registro);
     const tieneActividades = MODULOS_CON_ACTIVIDADES.has(modulo);
     const totalActividades = Number(registro.total_actividades || 0);
+
+    const estadisticas = relacion?.estadisticas_actividades;
+
+    const completadas = estadisticas
+        ? Number(estadisticas.completadas || 0)
+        : registro.total_completadas == null
+            ? null
+            : Number(registro.total_completadas);
+
+    const totalNoRealizadas = estadisticas
+        ? Number(estadisticas.no_completadas || 0)
+        : completadas === null
+            ? null
+            : Math.max(0, totalActividades - completadas);
     const prospecto = modulo === "prospectos";
     const campos = (CAMPOS_RESUMEN[modulo] || [])
         .map((clave) => columnas.find((columna) => columna.clave === clave))
@@ -350,40 +538,122 @@ function TarjetaRegistro({ modulo, registro, columnas, expandido, abrir, relacio
         <article className={`overflow-hidden rounded-xl border bg-white transition ${expandido
             ? "border-[#0176D3]/50 shadow-[0_8px_24px_rgba(1,118,211,0.08)]"
             : "border-[#E4E7F0] hover:border-[#0176D3]/30"}`}>
+
             <button
                 type="button"
                 onClick={abrir}
                 aria-expanded={expandido}
                 className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-3.5 text-left sm:p-4 lg:grid-cols-[auto_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
             >
-                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${expandido
-                    ? "bg-[#0176D3] text-white" : "bg-[#EAF5FF] text-[#0176D3]"}`}>
-                    {expandido ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+                {/* DESPLEGAR */}
+                <span
+                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${expandido
+                        ? "bg-[#0176D3] text-white"
+                        : "bg-[#EAF5FF] text-[#0176D3]"
+                        }`}
+                >
+                    {expandido ? (
+                        <ChevronDown size={17} />
+                    ) : (
+                        <ChevronRight size={17} />
+                    )}
                 </span>
+
+                {/* INFORMACIÓN DEL PROSPECTO */}
                 <div className="min-w-0">
-                    <p className="truncate font-vw-header text-sm text-[#131E5C]" title={nombre}>{nombre}</p>
-                    <p className="mt-1 truncate text-[11px] text-[#8891AD]">
-                        {prospecto ? `${texto(registro.fecha_creacion)} · ${texto(registro.numero_concesionaria && nombreAgencia(registro.numero_concesionaria))}`
-                            : `${texto(registro.fecha_entrega || registro.fecha_creacion)} · ID ${id}`}
+                    <p
+                        className="truncate font-vw-header text-sm text-[#131E5C]"
+                        title={nombre}
+                    >
+                        {nombre}
                     </p>
+
+                    <p className="mt-1 truncate text-[11px] text-[#8891AD]">
+                        {prospecto
+                            ? `${texto(registro.fecha_creacion)} · ${texto(
+                                registro.numero_concesionaria &&
+                                nombreAgencia(registro.numero_concesionaria)
+                            )}`
+                            : `${texto(
+                                registro.fecha_entrega || registro.fecha_creacion
+                            )} · ID ${id}`}
+                    </p>
+
                     {prospecto && registro.telefono && (
-                        <p className="mt-1 flex items-center gap-1 text-[11px] text-[#515778]"><Phone size={11} />{texto(registro.telefono)}</p>
+                        <p className="mt-1 flex items-center gap-1 text-[11px] text-[#515778]">
+                            <Phone size={11} />
+                            {texto(registro.telefono)}
+                        </p>
                     )}
                 </div>
+
+                {/* MODELO DE INTERÉS */}
                 <div className="hidden min-w-0 lg:block">
-                    <p className="text-[10px] uppercase tracking-wide text-[#8891AD]">{prospecto ? "Modelo de interés" : "Modelo / detalle"}</p>
-                    <p className="mt-1 truncate text-xs font-semibold text-[#515778]">{texto(registro.modelo_interes || registro.modelo || registro.nombre_proceso)}</p>
+                    <p className="text-[10px] uppercase tracking-wide text-[#8891AD]">
+                        {prospecto ? "Modelo de interés" : "Modelo / detalle"}
+                    </p>
+
+                    <p className="mt-1 truncate text-xs font-semibold text-[#515778]">
+                        {texto(
+                            registro.modelo_interes ||
+                            registro.modelo ||
+                            registro.nombre_proceso
+                        )}
+                    </p>
                 </div>
+
+                {/* ASESOR Y ESTADO */}
                 <div className="hidden min-w-0 lg:block">
-                    <p className="text-[10px] uppercase tracking-wide text-[#8891AD]">{prospecto ? "Propietario / asesor" : "Estado"}</p>
-                    <p className="mt-1 truncate text-xs font-semibold text-[#515778]">{texto(prospecto ? registro.propietario : registro.estatus || registro.etapa || registro.estado)}</p>
-                    {prospecto && <p className="mt-1 truncate text-[10px] text-[#8891AD]">{texto(registro.estado)}</p>}
+                    <p className="text-[10px] uppercase tracking-wide text-[#8891AD]">
+                        {prospecto ? "Propietario / asesor" : "Estado"}
+                    </p>
+
+                    <p className="mt-1 truncate text-xs font-semibold text-[#515778]">
+                        {texto(
+                            prospecto
+                                ? registro.propietario
+                                : registro.estatus || registro.etapa || registro.estado
+                        )}
+                    </p>
+
+                    {prospecto && (
+                        <p className="mt-1 truncate text-[10px] text-[#8891AD]">
+                            {texto(registro.estado)}
+                        </p>
+                    )}
                 </div>
-                <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-bold ${totalActividades
-                    ? "bg-[#EAF5FF] text-[#0176D3]" : "bg-[#F3F4F8] text-[#8891AD]"}`}>
-                    <MessageSquareText size={14} />
-                    {tieneActividades ? `${numero(totalActividades)} actividades` : "Ver detalle"}
-                </span>
+
+                {/* CONTADORES DE ACTIVIDADES */}
+                <div className="flex shrink-0 flex-col items-end gap-1.5">
+
+                    {/* TOTAL DE ACTIVIDADES */}
+                    <span
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-bold ${totalActividades
+                            ? "bg-[#EAF5FF] text-[#0176D3]"
+                            : "bg-[#F3F4F8] text-[#8891AD]"
+                            }`}
+                    >
+                        <MessageSquareText size={14} />
+
+                        {tieneActividades
+                            ? `${numero(totalActividades)} actividades`
+                            : "Ver detalle"}
+                    </span>
+
+                    {/* ACTIVIDADES NO REALIZADAS */}
+                    {tieneActividades && totalNoRealizadas !== null && (
+                        <span
+                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[10px] font-bold ${totalNoRealizadas > 0
+                                ? "bg-red-50 text-red-600"
+                                : "bg-slate-50 text-slate-400"
+                                }`}
+                        >
+                            <CircleAlert size={12} />
+
+                            {numero(totalNoRealizadas)} no realizadas
+                        </span>
+                    )}
+                </div>
             </button>
 
             {expandido && (
@@ -415,7 +685,6 @@ function TarjetaRegistro({ modulo, registro, columnas, expandido, abrir, relacio
                                     <Activity size={16} className="text-[#0176D3]" /> Historial de actividades
                                 </h4>
                                 <p className="mt-1 text-[11px] text-[#8891AD]">
-                                    {numero(totalActividades)} tareas vinculadas por ID de Salesforce · Cada comentario se muestra completo.
                                 </p>
                             </div>
                             {totalActividades > 0 && (
@@ -492,15 +761,15 @@ function GraficasProspectos({ datos, cargando, error, seleccionarAsesor, selecci
                             ? (etapa.total / total) * 100
                             : 0;
 
-                        // El contenido siempre queda dentro de la zona visible.
-                        const anchoContenido = 100 - inferior * 2 - 6;
+                        // Mantiene el contenido dentro de la parte más estrecha.
+                        const margen = inferior + 3;
 
                         return (
                             <div
                                 key={etapa.id}
                                 className="relative mx-auto h-[76px] w-full text-white"
                             >
-                                {/* FONDO TRAPEZOIDAL */}
+                                {/* Fondo trapezoidal */}
                                 <div
                                     className="pointer-events-none absolute inset-0"
                                     style={{
@@ -514,35 +783,34 @@ function GraficasProspectos({ datos, cargando, error, seleccionarAsesor, selecci
                                     }}
                                 />
 
-                                {/* CONTENIDO SIN RECORTE */}
+                                {/* Información sin recorte */}
                                 <div
-                                    className="relative z-10 mx-auto flex h-full flex-col items-center justify-center gap-1 text-center sm:flex-row sm:justify-between sm:gap-3 sm:text-left"
+                                    className="absolute inset-y-0 z-10 flex items-center justify-between gap-3"
                                     style={{
-                                        width: `${anchoContenido}%`,
+                                        left: `${margen}%`,
+                                        right: `${margen}%`,
                                     }}
                                 >
-                                    {/* NOMBRE DE LA ETAPA */}
-                                    <div className="min-w-0">
-                                        <p className="font-vw-header text-[10px] font-bold uppercase tracking-wide sm:text-xs">
+                                    <div className="min-w-0 flex-1">
+                                        <p className="font-vw-header text-[11px] font-bold uppercase tracking-wide sm:text-xs">
                                             {etapa.nombre}
                                         </p>
 
-                                        <p className="mt-0.5 hidden text-[10px] text-blue-100 sm:block">
+                                        <p className="mt-1 hidden text-[10px] text-blue-100 sm:block">
                                             {indice === 0
                                                 ? "Total de prospectos"
                                                 : "Respecto al total de leads"}
                                         </p>
                                     </div>
 
-                                    {/* CANTIDAD Y PORCENTAJE */}
-                                    <div className="shrink-0 text-center sm:text-right">
-                                        <p className="font-vw-header text-base font-bold leading-none sm:text-lg">
+                                    <div className="shrink-0 text-right">
+                                        <strong className="block font-vw-header text-base font-bold leading-tight sm:text-lg">
                                             {numero(etapa.total)}
-                                        </p>
+                                        </strong>
 
-                                        <p className="mt-1 text-[10px] font-semibold text-blue-100">
+                                        <span className="mt-1 block text-[10px] font-medium text-sky-100">
                                             {porcentaje.toFixed(1)}%
-                                        </p>
+                                        </span>
                                     </div>
                                 </div>
                             </div>
@@ -596,81 +864,23 @@ function GraficasProspectos({ datos, cargando, error, seleccionarAsesor, selecci
                 ) : <p className="py-12 text-center text-xs text-[#8891AD]">Sin asesores para este período.</p>}
             </TarjetaGrafica>
 
-
             <TarjetaGrafica titulo="Prospectos por tipo de registro" Icono={CarFront}>
-                <div className="h-[300px] w-full min-w-0">
+                <div className="h-[280px] w-full min-w-0">
                     <ResponsiveContainer width="100%" height="100%">
-                        <BarChart
-                            data={tipos}
-                            layout="horizontal"
-                            margin={{ top: 25, right: 20, bottom: 10, left: 0 }}
-                            barCategoryGap="25%"
-                        >
-                            <CartesianGrid
-                                stroke="#E7EAF2"
-                                strokeDasharray="3 3"
-                                vertical={false}
-                            />
-
-                            <XAxis
-                                dataKey="nombre"
-                                type="category"
-                                tick={{ fontSize: 11, fill: "#515778" }}
-                                tickLine={false}
-                                axisLine={false}
-                                interval={0}
-                            />
-
-                            <YAxis
-                                type="number"
-                                allowDecimals={false}
-                                tick={{ fontSize: 10, fill: "#8891AD" }}
-                                tickLine={false}
-                                axisLine={false}
-                                width={45}
-                            />
-
-                            <Tooltip
-                                formatter={(valor) => [numero(valor), "Prospectos"]}
-                                cursor={{ fill: "#F0F8FF" }}
-                            />
-
-                            <Bar
-                                dataKey="total"
-                                maxBarSize={85}
-                                radius={[7, 7, 0, 0]}
-                                cursor="pointer"
-                                onClick={(entrada) => {
-                                    if (entrada?.payload?.valor) {
-                                        seleccionarTipo(entrada.payload.valor);
-                                    }
-                                }}
-                                label={{
-                                    position: "top",
-                                    fill: "#131E5C",
-                                    fontSize: 12,
-                                    fontWeight: 700,
-                                    formatter: (valor) => numero(valor),
-                                }}
-                            >
-                                {tipos.map((tipo, i) => (
-                                    <Cell
-                                        key={tipo.valor || i}
-                                        fill={
-                                            ["#001E50", "#0176D3", "#0D9488"][i % 3]
-                                        }
-                                    />
-                                ))}
+                        <BarChart data={tipos} layout="vertical" margin={{ top: 5, right: 30, bottom: 5, left: 6 }}>
+                            <CartesianGrid stroke="#E7EAF2" strokeDasharray="3 3" horizontal={false} />
+                            <XAxis type="number" allowDecimals={false} tick={{ fontSize: 10, fill: "#8891AD" }} />
+                            <YAxis dataKey="nombre" type="category" width={95} tick={{ fontSize: 11, fill: "#515778" }} />
+                            <Tooltip formatter={(valor) => [numero(valor), "Prospectos"]} />
+                            <Bar dataKey="total" maxBarSize={30} radius={[0, 6, 6, 0]} cursor="pointer" onClick={(entrada) => {
+                                if (entrada?.payload?.valor) seleccionarTipo(entrada.payload.valor);
+                            }}>
+                                {tipos.map((tipo, i) => <Cell key={tipo.valor || i} fill={["#001E50", "#0176D3", "#0D9488"][i % 3]} />)}
                             </Bar>
                         </BarChart>
                     </ResponsiveContainer>
                 </div>
-
-                {!!datos?.sin_clasificar && (
-                    <p className="mt-2 text-[10px] text-[#8891AD]">
-                        {numero(datos.sin_clasificar)} registros tienen un tipo diferente o sin clasificar.
-                    </p>
-                )}
+                {!!datos?.sin_clasificar && <p className="mt-1 text-[10px] text-[#8891AD]">{numero(datos.sin_clasificar)} registros tienen un tipo diferente o sin clasificar.</p>}
             </TarjetaGrafica>
         </div>
     );
@@ -706,6 +916,7 @@ export default function SalesForceBI({ modulo = "prospectos", nombreModuloActivo
     const [cargandoGraficas, setCargandoGraficas] = useState(false);
     const [errorGraficas, setErrorGraficas] = useState("");
     const solicitudRelacion = useRef(0);
+    const solicitudesPorFila = useRef({});
     const abrirPrimero = useRef(false);
 
     const parametros = useMemo(() => ({
@@ -863,27 +1074,46 @@ export default function SalesForceBI({ modulo = "prospectos", nombreModuloActivo
         cargarRelacion(id, idCruce);
     }, [detalle, moduloActivo]);
 
-    async function cargarRelacion(idFila, idCruce, pagina = 1) {
+    async function cargarRelacion(idFila, idCruce, pagina = 1, filtroEstado = "todas") {
         const version = solicitudRelacion.current;
+        const idSolicitud = (solicitudesPorFila.current[idFila] || 0) + 1;
+        solicitudesPorFila.current[idFila] = idSolicitud;
+
         setRelaciones((previo) => ({
             ...previo,
-            [idFila]: { ...previo[idFila], cargando: true, error: "" },
+            [idFila]: {
+                ...previo[idFila],
+                cargando: true,
+                error: "",
+                filtro_actividad: filtroEstado,
+            },
         }));
+
         try {
             const datos = await apiSalesforceBI.exploradorRegistros({
                 ...parametros,
                 valor_grupo: grupoActivo?.valor,
                 vista: "actividades",
                 id_relacion: idCruce,
+                estado_actividad: filtroEstado,
                 pagina,
                 tamano: 8,
             });
-            if (version !== solicitudRelacion.current) return;
-            setRelaciones((previo) => ({ ...previo, [idFila]: { ...datos, cargando: false } }));
-        } catch (error) {
-            if (version !== solicitudRelacion.current) return;
+
+            if (version !== solicitudRelacion.current || idSolicitud !== solicitudesPorFila.current[idFila]) return;
             setRelaciones((previo) => ({
-                ...previo, [idFila]: { ...previo[idFila], cargando: false, error: mensajeError(error) },
+                ...previo,
+                [idFila]: { ...datos, cargando: false, filtro_actividad: filtroEstado },
+            }));
+        } catch (error) {
+            if (version !== solicitudRelacion.current || idSolicitud !== solicitudesPorFila.current[idFila]) return;
+            setRelaciones((previo) => ({
+                ...previo,
+                [idFila]: {
+                    ...previo[idFila],
+                    cargando: false,
+                    error: mensajeError(error),
+                },
             }));
         }
     }
@@ -957,7 +1187,7 @@ export default function SalesForceBI({ modulo = "prospectos", nombreModuloActivo
             <section className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h2 className="mt-1 font-vw-header text-xl font-bold text-[#1A1F3C] md:text-2xl">
-                        {nombreModuloActivo || "Análisis comercial"}
+                        {"Análisis comercial de " + nombreModuloActivo}
                     </h2>
                 </div>
                 <button type="button" onClick={actualizarDatos} disabled={cargandoGrupos || cargandoDetalle}
@@ -1325,16 +1555,12 @@ export default function SalesForceBI({ modulo = "prospectos", nombreModuloActivo
                         <div className="flex min-h-[430px] flex-col items-center justify-center px-6 text-center">
                             <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#131E5C]/[0.06] text-[#131E5C]"><Users size={25} /></span>
                             <h3 className="mt-4 font-vw-header text-base font-bold text-[#1A1F3C]">Selecciona un asesor o categoría</h3>
-                            <p className="mt-2 max-w-md text-sm leading-6 text-[#8891AD]">
-                                Verás cada prospecto con su número de actividades. Abre un registro para leer el historial y los comentarios completos.
-                            </p>
                         </div>
                     ) : (
                         <>
                             <div className="border-b border-[#E4E7F0] px-4 py-4 sm:px-5">
                                 <div className="flex flex-wrap items-start justify-between gap-3">
                                     <div>
-                                        <p className="text-[10px] font-bold uppercase tracking-[0.13em] text-[#8891AD]">Desglose seleccionado</p>
                                         <h3 className="mt-1 font-vw-header text-lg font-bold text-[#131E5C]">
                                             {dimensionActiva === "agencia" ? nombreAgencia(grupoActivo.nombre) : grupoActivo.nombre}
                                         </h3>
@@ -1357,7 +1583,6 @@ export default function SalesForceBI({ modulo = "prospectos", nombreModuloActivo
                                                 <MessageSquareText size={13} className="mr-1 inline" /> Solo con actividades
                                             </BotonFiltro>
                                         )}
-                                        <span className="text-[11px] text-[#8891AD]">Prospectos ordenados por actividades, de mayor a menor</span>
                                     </div>
                                     <button type="button" onClick={() => exportarCsv(detalle, moduloActivo, "registros")}
                                         disabled={!registros.length}
@@ -1416,9 +1641,6 @@ export default function SalesForceBI({ modulo = "prospectos", nombreModuloActivo
                     )}
                 </section>
             </div>
-            <p className="text-[11px] text-[#8891AD]">
-                Los conteos de actividades se obtienen por identificador de Salesforce. Los datos y comentarios disponibles dependen de las últimas importaciones realizadas.
-            </p>
         </main>
     );
 }
