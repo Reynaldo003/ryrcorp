@@ -1,2433 +1,1424 @@
 // src/pages/SalesForce/SalesForceBI.jsx
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-    Activity, ArrowLeft, ArrowRight, BarChart3, Building2,
-    ChevronDown, ChevronRight, Eraser, Funnel, Globe, ImageDown,
-    Layers, Loader2, RefreshCw, Search, Store, Table2, UserCheck, Users, X,
+    Activity, ArrowDownToLine, ArrowLeft, ArrowRight, BarChart3,
+    CalendarDays, CalendarRange, CheckCircle2, ChevronDown, ChevronRight,
+    CircleAlert, Clock3, Database, FileText, FilterX, Loader2,
+    Building2, Globe2, Store, History, CalendarCheck2, CalendarClock,
+    Layers3, CarFront, Car, Truck, SlidersHorizontal, RotateCcw, MonitorSmartphone, UsersRound,
+    MessageSquareText, RefreshCw, Search, UserRound, Users, X,
+    Phone, LayoutDashboard,
 } from "lucide-react";
 import {
     Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
-import html2canvas from "html2canvas-pro";
 import { apiSalesforceBI } from "../../lib/apiSalesforce";
 
-/* ==================== CATÁLOGOS Y CONSTANTES ==================== */
-
-const SUBMODULOS_PROSPECCION = [
-    { id: "Piso", label: "Piso", Icon: Store },
-    { id: "Digital", label: "Digital", Icon: Globe },
-    { id: "Tradicional", label: "Tradicional", Icon: Users },
-];
-
-const CATEGORIAS_TIPO_REGISTRO = [
-    "Autos Nuevos",
-    "Autos Usados",
-    "Flotillas",
-];
-
-const GRUPOS_CANAL = [
-    { id: "", label: "Todos", Icon: Layers },
-    { id: "Digital", label: "Digital", Icon: Globe },
-    { id: "Piso", label: "Piso", Icon: Store },
-    { id: "Tradicional", label: "Tradicional", Icon: Users },
-];
-
-const SUBCANALES_TRADICIONAL = [
-    { id: "Cambaceo", label: "Cambaceo", Icon: UserCheck },
-    { id: "Cartera", label: "Cartera", Icon: Building2 },
-    { id: "Recomendación", label: "Recomendación", Icon: Users },
-];
-
-const CONFIG_CRUCE_ACTIVIDADES = {
-    prospectos: {
-        moduloActividades: "actividades-prospectos",
-        obtenerId: (reg) => reg?.id_prospecto,
-        etiquetaSingular: "prospecto",
-    },
-    procesos: {
-        moduloActividades: "actividades-procesos",
-        obtenerId: (reg) => reg?.id_proceso_comercial,
-        etiquetaSingular: "proceso comercial",
-    },
+const DIMENSIONES = {
+    prospectos: [
+        ["asesor", "Asesores"], ["estado", "Estados"], ["modelo", "Modelos"],
+        ["canal", "Canales"], ["tipo_registro", "Tipos de registro"],
+        ["fuente", "Fuentes"], ["agencia", "Concesionarias"],
+    ],
+    procesos: [
+        ["asesor", "Asesores"], ["etapa", "Etapas"],
+        ["tipo_registro", "Tipos de registro"], ["canal", "Canales"],
+        ["agencia", "Concesionarias"],
+    ],
+    "procesos-detalle": [
+        ["forma_pago", "Formas de pago"], ["modelo", "Modelos"],
+        ["financiamiento", "Financiamiento"], ["agencia", "Concesionarias"],
+    ],
+    "actividades-prospectos": [
+        ["asesor", "Responsables"], ["tipo", "Tipos de actividad"],
+        ["estado", "Estados"], ["agencia", "Concesionarias"],
+    ],
+    "actividades-procesos": [
+        ["asesor", "Responsables"], ["tipo", "Tipos de actividad"],
+        ["estado", "Estados"], ["agencia", "Concesionarias"],
+    ],
+    facturas: [
+        ["asesor", "Asesores"], ["marca", "Marcas"],
+        ["canal", "Canales"], ["etapa", "Etapas"],
+        ["agencia", "Concesionarias"],
+    ],
+    entregas: [
+        ["asesor", "Asesores"], ["modelo", "Modelos entregados"],
+        ["forma_pago", "Formas de pago"], ["estatus", "Estatus"],
+        ["canal", "Canales"], ["marca", "Marcas"],
+        ["agencia", "Concesionarias"],
+    ],
 };
 
-const MESES_CORTOS = [
-    "ENE", "FEB", "MAR", "ABR", "MAY", "JUN",
-    "JUL", "AGO", "SEP", "OCT", "NOV", "DIC",
-];
-
-const AGENCIAS_MAP = {
-    "2923": "VW Córdoba",
-    "2924": "VW Orizaba",
-    "2927": "VW Poza Rica",
-    "2929": "VW Tuxpan",
-    "1905": "VW Tuxtepec",
+const AGENCIAS = {
+    "2923": "VW Córdoba", "2924": "VW Orizaba", "2927": "VW Poza Rica",
+    "2929": "VW Tuxpan", "1905": "VW Tuxtepec",
 };
 
-const COLORES_FUNNEL = [
-    "#001E50",
-    "#0A3478",
-    "#1452B0",
-    "#2574EA",
+const MESES = ["ENE", "FEB", "MAR", "ABR", "MAY", "JUN", "JUL", "AGO", "SEP", "OCT", "NOV", "DIC"];
+const CANALES = [
+    { valor: "", nombre: "Todos", Icono: Layers3 },
+    { valor: "Digital", nombre: "Digital", Icono: MonitorSmartphone },
+    { valor: "Piso", nombre: "Piso", Icono: Store },
+    { valor: "Tradicional", nombre: "Tradicional", Icono: UsersRound },
 ];
-
-const COLORES_BARRAS_CANAL = [
-    "#001E50",
-    "#1677FF",
-    "#0D9488",
-    "#2563EB",
-    "#E89526",
-    "#3B82F6",
-    "#0284C7",
-    "#64748B",
+const TIPOS_REGISTRO = [
+    { valor: "", nombre: "Todos", Icono: Layers3 },
+    { valor: "nuevos", nombre: "Nuevos", Icono: CarFront },
+    { valor: "usados", nombre: "Usados", Icono: Car },
+    { valor: "flotilla", nombre: "Flotilla", Icono: Truck },
 ];
+const ANIOS = Array.from({ length: 9 }, (_, indice) => new Date().getFullYear() - indice);
 
-const TOOLTIP_STYLE = {
-    border: "1px solid #E4E7F0",
-    borderRadius: 12,
-    boxShadow: "0 12px 30px rgba(0,30,80,.12)",
-    fontSize: 12,
-};
-
-/* ==================== UTILIDADES SEGURAS ==================== */
-
-function textoError(err, fallback = "Ocurrió un error inesperado.") {
-    if (!err) return "";
-    if (typeof err === "string") return err;
-    if (typeof err?.message === "string" && err.message.trim()) return err.message;
-    if (typeof err?.error === "string" && err.error.trim()) return err.error;
-    if (typeof err?.detail === "string" && err.detail.trim()) return err.detail;
-    try {
-        const serializado = JSON.stringify(err);
-        if (serializado && serializado !== "{}") return serializado;
-    } catch {
-        // Ignorar errores de serialización
-    }
-    return fallback;
-}
-
-function textoSeguro(valor, fallback = "—") {
-    if (valor === null || valor === undefined || valor === "") return fallback;
-    if (typeof valor === "string" || typeof valor === "number" || typeof valor === "boolean") {
-        return String(valor);
-    }
-    if (valor instanceof Error) {
-        return valor.message || fallback;
-    }
-    if (typeof valor === "object") {
-        if (typeof valor.message === "string" && valor.message.trim()) return valor.message;
-        if (typeof valor.label === "string" && valor.label.trim()) return valor.label;
-        if (typeof valor.nombre === "string" && valor.nombre.trim()) return valor.nombre;
-        try {
-            return JSON.stringify(valor);
-        } catch {
-            return fallback;
-        }
-    }
-    return fallback;
-}
-
-function numeroSeguro(valor, fallback = 0) {
-    if (typeof valor === "number") return Number.isFinite(valor) ? valor : fallback;
-    if (typeof valor === "string") {
-        const limpio = valor.replace(/[^0-9.-]/g, "");
-        const n = Number(limpio);
-        return Number.isFinite(n) ? n : fallback;
-    }
-    return fallback;
-}
-
-function normalizarTexto(str) {
-    return textoSeguro(str, "")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .replace(/\s+/g, " ")
-        .trim();
-}
-
-function unificarTipoRegistro(valorRaw) {
-    const limpio = normalizarTexto(valorRaw);
-    if (!limpio) return "";
-
-    if (
-        limpio === "flotillas vw" ||
-        limpio === "flotillas" ||
-        limpio.includes("flotilla")
-    ) {
-        return "Flotillas";
-    }
-
-    if (
-        limpio === "autos usados vw" ||
-        limpio === "vw usados vw" ||
-        limpio === "autos usados vw digital" ||
-        limpio.includes("usado") ||
-        limpio.includes("seminuevo")
-    ) {
-        return "Autos Usados";
-    }
-
-    if (
-        limpio === "autos nuevos vw" ||
-        limpio === "autos nuevos vw digital o telefonico" ||
-        limpio.includes("nuevo")
-    ) {
-        return "Autos Nuevos";
-    }
-
-    return "Autos Nuevos";
-}
-
-function obtenerCampoTipoRegistro(registro) {
-    if (!registro || typeof registro !== "object") return "";
-    const clavesPosibles = [
-        "tipo_registro",
-        "tipo de registro",
-        "Tipo de Registro",
-        "tipo_de_registro",
-        "tipo_de_registro_de_prospecto",
-        "tipo de registro de prospecto",
-        "Tipo de registro de prospecto",
-        "record_type",
-        "recordType",
-        "tipo",
-        "categoria",
-    ];
-    for (const clave of clavesPosibles) {
-        if (registro[clave] !== undefined && registro[clave] !== null && registro[clave] !== "") {
-            return textoSeguro(registro[clave], "");
-        }
-    }
-    const llaveDinamica = Object.keys(registro).find((k) => {
-        const norm = normalizarTexto(k).replaceAll("_", " ");
-        return (
-            norm === "tipo de registro" ||
-            norm === "tipo registro" ||
-            norm === "record type" ||
-            norm.includes("tipo de registro")
-        );
-    });
-    return llaveDinamica ? textoSeguro(registro[llaveDinamica], "") : "";
-}
-
-function esColumnaComentario(clave) {
-    const norm = normalizarTexto(clave).replaceAll("_", " ");
+function BotonFiltro({ activo, children, onClick, Icono, contador, titulo }) {
     return (
-        norm === "comentarios" ||
-        norm === "comentario" ||
-        norm === "comments" ||
-        norm === "comment" ||
-        norm.includes("comentario") ||
-        clave === "Unnamed: 35" ||
-        clave === "Unnamed: 36"
+        <button type="button" title={titulo} aria-pressed={activo} onClick={onClick}
+            className={`inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-[11px] font-bold transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0176D3]/40 ${activo
+                ? "border-[#0176D3] bg-[#0176D3] text-white shadow-sm shadow-[#0176D3]/20"
+                : "border-[#E4E7F0] bg-white text-[#515778] hover:border-[#0176D3]/50 hover:bg-[#F0F8FF] hover:text-[#0176D3]"}`}>
+            {Icono && <Icono size={14} className="shrink-0" />}
+            <span>{children}</span>
+            {contador !== undefined && contador !== null && (
+                <span className={`ml-0.5 rounded-md px-1.5 py-0.5 text-[10px] tabular-nums ${activo
+                    ? "bg-white/20 text-white"
+                    : "bg-[#F0F3F9] text-[#515778]"}`}>{typeof contador === "number" ? numero(contador) : contador}</span>
+            )}
+        </button>
     );
 }
 
-function obtenerCampoComentarios(actividad) {
-    if (!actividad || typeof actividad !== "object") return "—";
+function GrupoFiltros({ titulo, descripcion, Icono, children, clase = "" }) {
+    return (
+        <div className={`min-w-0 space-y-3 p-4 sm:p-5 ${clase}`}>
+            <div className="flex items-center gap-2.5">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#EAF5FF] text-[#0176D3]">
+                    <Icono size={16} />
+                </span>
+                <div className="min-w-0">
+                    <h3 className="text-xs font-bold text-[#1A1F3C]">{titulo}</h3>
+                    {descripcion && <p className="text-[10px] text-[#8891AD]">{descripcion}</p>}
+                </div>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">{children}</div>
+        </div>
+    );
+}
 
-    const posiblesCampos = [
-        "comentarios",
-        "Comentarios",
-        "Unnamed: 35",
-        "Unnamed: 36",
-        "comentario",
-        "Comentario",
-        "comments",
-        "comment",
-    ];
+const MODULOS_CON_ACTIVIDADES = new Set([
+    "prospectos", "procesos", "procesos-detalle", "facturas", "entregas",
+]);
 
-    for (const campo of posiblesCampos) {
-        if (
-            actividad[campo] !== undefined &&
-            actividad[campo] !== null &&
-            String(actividad[campo]).trim() !== ""
-        ) {
-            return textoSeguro(actividad[campo], "—");
-        }
-    }
+const CAMPOS_RESUMEN = {
+    prospectos: ["fecha_creacion", "modelo_interes", "estado", "canal", "propietario", "telefono", "email"],
+    procesos: ["fecha_creacion", "etapa", "propietario", "nombre_cuenta", "importe", "canal"],
+    "procesos-detalle": ["forma_pago", "modelo_auto", "tipo_financiamiento", "monto_financiar"],
+    facturas: ["fecha_facturacion", "propietario_proceso", "marca", "vin", "total"],
+    entregas: ["fecha_entrega", "propietario_proceso", "modelo", "estatus", "forma_pago", "cliente_venta", "vin"],
+};
 
-    const llaveDinamica = Object.keys(actividad).find((k) => esColumnaComentario(k));
-    if (
-        llaveDinamica &&
-        actividad[llaveDinamica] !== undefined &&
-        actividad[llaveDinamica] !== null &&
-        String(actividad[llaveDinamica]).trim() !== ""
-    ) {
-        return textoSeguro(actividad[llaveDinamica], "—");
-    }
+function numero(valor) {
+    return Number(valor || 0).toLocaleString("es-MX");
+}
 
-    return "—";
+function moneda(valor) {
+    return new Intl.NumberFormat("es-MX", {
+        style: "currency", currency: "MXN", maximumFractionDigits: 0,
+    }).format(Number(valor || 0));
+}
+
+function texto(valor) {
+    if (valor === null || valor === undefined || valor === "") return "—";
+    if (typeof valor === "boolean") return valor ? "Sí" : "No";
+    if (typeof valor === "object") return JSON.stringify(valor);
+    return String(valor);
+}
+
+function mensajeError(error) {
+    return error?.message || error?.detail || "No fue posible consultar los datos.";
 }
 
 function nombreAgencia(valor) {
-    const texto = textoSeguro(valor, "");
-    if (!texto) return "—";
-    const clave = texto.trim();
-    return AGENCIAS_MAP[clave] || clave;
+    return AGENCIAS[String(valor)] || texto(valor);
 }
 
-function formatoValor(valor, formato = "numero") {
-    const numero = numeroSeguro(valor, 0);
-    if (formato === "moneda") {
-        return new Intl.NumberFormat("es-MX", {
-            style: "currency",
-            currency: "MXN",
-            maximumFractionDigits: 0,
-        }).format(numero);
+function mostrarValor(valor, campo) {
+    if (campo === "numero_concesionaria" || campo === "proceso__numero_concesionaria") {
+        return nombreAgencia(valor);
     }
-    if (formato === "porcentaje") return `${numero.toFixed(1)}%`;
-    if (formato === "decimal") {
-        return numero.toLocaleString("es-MX", { maximumFractionDigits: 1 });
+    if (["importe", "total", "monto_financiar"].includes(campo)) {
+        return valor == null ? "—" : moneda(valor);
     }
-    return numero.toLocaleString("es-MX", { maximumFractionDigits: 0 });
+    return texto(valor);
 }
 
-function fechaInput(date) {
-    const y = date.getFullYear();
-    const m = String(date.getMonth() + 1).padStart(2, "0");
-    const d = String(date.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
-}
-
-function obtenerRangoMes(mes, anio) {
-    const anioN = Number(anio) || new Date().getFullYear();
-    const mesN = Number(mes);
-    if (mesN < 1 || mesN > 12) return { fecha_desde: "", fecha_hasta: "" };
-    const desde = new Date(anioN, mesN - 1, 1);
-    const hasta = new Date(anioN, mesN, 0);
-    return { fecha_desde: fechaInput(desde), fecha_hasta: fechaInput(hasta) };
-}
-
-function mostrarCelda(valor, campo) {
-    if (valor === null || valor === undefined || valor === "") return "—";
-    if (typeof valor === "boolean") return valor ? "Sí" : "No";
-    if (["total", "importe", "monto_financiar"].includes(campo)) {
-        return formatoValor(valor, "moneda");
+function tituloRegistro(modulo, registro) {
+    if (modulo === "prospectos") {
+        return `${registro.nombre || ""} ${registro.apellido_paterno || ""}`.trim() || registro.id_prospecto;
     }
-    const texto = textoSeguro(valor, "—");
-    return ["numero_concesionaria", "proceso__numero_concesionaria"].includes(campo)
-        ? nombreAgencia(texto)
-        : texto;
+    if (modulo === "entregas") {
+        return registro.cliente_venta || registro.nombre_cuenta || registro.nombre_proceso || registro.id_factura;
+    }
+    if (modulo === "facturas") return registro.nombre_cuenta || registro.nombre_proceso || registro.id_factura;
+    if (modulo === "procesos") return registro.nombre_proceso || registro.id_proceso_comercial;
+    if (modulo === "procesos-detalle") return registro.proceso__nombre_proceso || registro.proceso_id;
+    return registro.asunto || registro.id_actividad || "Registro";
 }
 
-function extraerListaRespuesta(resp) {
-    if (Array.isArray(resp)) return resp;
-    if (Array.isArray(resp?.registros)) return resp.registros;
-    if (Array.isArray(resp?.results)) return resp.results;
-    if (Array.isArray(resp?.data)) return resp.data;
-    if (Array.isArray(resp?.items)) return resp.items;
-    return [];
+function idRegistro(registro) {
+    return String(registro.id_prospecto || registro.id_proceso_comercial ||
+        registro.id_factura || registro.proceso_id || registro.id_actividad || "");
 }
 
-function extraerFuenteAsesores(resumenObj) {
-    if (!resumenObj || typeof resumenObj !== "object") return [];
-    const candidatos = [
-        resumenObj.asesores_propietario,
-        resumenObj.asesores_por_propietario,
-        resumenObj.propietario_del_prospecto,
-        resumenObj["propietario del prospecto"],
-        resumenObj["Propietario del prospecto"],
-        resumenObj.por_propietario_del_prospecto,
-        resumenObj.por_propietario,
-        resumenObj.propietarios,
-        resumenObj.asesores,
-        resumenObj.por_asesor,
-        resumenObj.ranking_asesores,
-        resumenObj.responsables,
-        resumenObj.por_responsable,
-        resumenObj.graficas?.asesores_propietario,
-        resumenObj.graficas?.propietario_del_prospecto,
-        resumenObj.graficas?.propietarios,
-        resumenObj.graficas?.asesores,
-        resumenObj.series?.asesores_propietario,
-        resumenObj.series?.propietario_del_prospecto,
-        resumenObj.series?.propietarios,
-        resumenObj.series?.asesores,
+function idParaActividades(modulo, registro) {
+    if (modulo === "prospectos") return registro.id_prospecto;
+    if (modulo === "procesos") return registro.id_proceso_comercial;
+    if (["procesos-detalle", "facturas", "entregas"].includes(modulo)) return registro.proceso_id;
+    return "";
+}
+
+function exportarCsv(respuesta, modulo, vista) {
+    const columnas = respuesta?.columnas || [];
+    const registros = respuesta?.registros || [];
+    if (!registros.length) return;
+
+    const escapar = (valor) => {
+        let cadena = valor == null ? "" : String(valor);
+        if (/^[=+\-@\t\r]/.test(cadena)) cadena = `'${cadena}`;
+        return `"${cadena.replaceAll('"', '""')}"`;
+    };
+
+    const filas = [
+        columnas.map((campo) => escapar(campo.etiqueta)).join(","),
+        ...registros.map((registro) => columnas.map((campo) => escapar(registro[campo.clave])).join(",")),
     ];
-
-    for (const cand of candidatos) {
-        if (Array.isArray(cand) && cand.length > 0) return cand;
-        if (Array.isArray(cand?.datos) && cand.datos.length > 0) return cand.datos;
-        if (Array.isArray(cand?.items) && cand.items.length > 0) return cand.items;
-        if (cand && typeof cand === "object" && !Array.isArray(cand)) {
-            const entradas = Object.entries(cand).filter(
-                ([, v]) => typeof v === "number" || (!Number.isNaN(Number(v)) && v !== "")
-            );
-            if (entradas.length > 0) {
-                return entradas.map(([nombre, total]) => ({
-                    nombre,
-                    total: Number(total) || 0,
-                }));
-            }
-        }
-    }
-    return [];
+    const archivo = new Blob(["\uFEFF", filas.join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(archivo);
+    const enlace = document.createElement("a");
+    enlace.href = url;
+    enlace.download = `salesforce_${modulo}_${vista}_pagina_${respuesta?.pagina || 1}.csv`;
+    enlace.click();
+    URL.revokeObjectURL(url);
 }
 
-function obtenerNombreAsesorRegistro(reg) {
-    if (!reg || typeof reg !== "object") return "Sin asignar";
-    const candidato =
-        reg.propietario_del_prospecto ??
-        reg["propietario del prospecto"] ??
-        reg["Propietario del prospecto"] ??
-        reg.propietario ??
-        reg.asesor ??
-        reg.responsable ??
-        reg.alias_del_propietario_del_prospecto ??
-        reg["Alias del propietario del prospecto"] ??
-        reg.creado_por;
-    const limpio = String(candidato ?? "").trim();
-    return limpio || "Sin asignar";
-}
-
-function agruparRegistrosPorAsesor(lista) {
-    if (!Array.isArray(lista) || !lista.length) return [];
-    const mapa = new Map();
-    for (const fila of lista) {
-        const asesor = obtenerNombreAsesorRegistro(fila);
-        mapa.set(asesor, (mapa.get(asesor) || 0) + 1);
-    }
-    return Array.from(mapa.entries())
-        .map(([nombre, total]) => ({ nombre, valor: nombre, total }))
-        .sort((a, b) => b.total - a.total);
-}
-
-function normalizarSerieBarras(fuente) {
-    if (!Array.isArray(fuente)) return [];
-    return fuente
-        .map((item, idx) => {
-            if (typeof item === "string") {
-                return { nombre: item.trim(), valor: item.trim(), total: 0 };
-            }
-            const nombre = textoSeguro(
-                item?.nombre ??
-                item?.propietario_del_prospecto ??
-                item?.["propietario del prospecto"] ??
-                item?.["Propietario del prospecto"] ??
-                item?.propietario ??
-                item?.asesor ??
-                item?.responsable ??
-                item?.usuario ??
-                item?.vendedor ??
-                item?.tipo_registro ??
-                item?.["tipo de registro"] ??
-                item?.valor ??
-                item?.etiqueta ??
-                item?.label,
-                `Elemento ${idx + 1}`
-            ).trim();
-            const valor = textoSeguro(
-                item?.valor ??
-                item?.propietario_del_prospecto ??
-                item?.asesor ??
-                item?.tipo_registro ??
-                item?.["tipo de registro"] ??
-                item?.nombre,
-                nombre
-            ).trim();
-            const total = numeroSeguro(
-                item?.total ??
-                item?.cantidad ??
-                item?.prospectos ??
-                item?.conteo ??
-                item?.count ??
-                item?.valor_numerico,
-                0
-            );
-            return {
-                nombre,
-                valor,
-                total,
-            };
-        })
-        .filter((d) => d.nombre);
-}
-
-/* ==================== PANEL ÚNICO: TOTAL DE LEADS ==================== */
-
-function PanelTotalLeads({
-    nombreModulo,
-    submoduloActivo,
-    asesorActivo,
-    onLimpiarAsesor,
-    etiquetaPeriodo,
-    grupoCanalActivo,
-    onLimpiarGrupoCanal,
-    tipoRegistroActivo,
-    onLimpiarTipoRegistro,
-    totalLeads,
-    opcionesAgencias,
-    agenciaActiva,
-    onSeleccionarAgencia,
-    cargandoResumen,
-}) {
-    const tituloSubmodulo = submoduloActivo
-        ? `${textoSeguro(nombreModulo, "Módulo")} · ${textoSeguro(submoduloActivo)}`
-        : textoSeguro(nombreModulo, "Módulo");
-
+function Indicador({ titulo, valor, detalle, Icono }) {
     return (
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1677FF] px-3 py-1 text-[11px] font-extrabold text-white shadow-sm">
-                            <BarChart3 className="h-3.5 w-3.5" />
-                            <span>{tituloSubmodulo}</span>
-                        </span>
-                        <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[10px] font-bold text-slate-600">
-                            {textoSeguro(etiquetaPeriodo)}
-                        </span>
-
-                        {grupoCanalActivo && (
-                            <button
-                                type="button"
-                                onClick={onLimpiarGrupoCanal}
-                                className="inline-flex items-center gap-1 rounded-full bg-[#1677FF] px-2.5 py-0.5 text-[10px] font-extrabold text-white hover:bg-[#1264D6]"
-                            >
-                                Canal: {textoSeguro(grupoCanalActivo)} <X className="h-2.5 w-2.5" />
-                            </button>
-                        )}
-                        {tipoRegistroActivo && (
-                            <button
-                                type="button"
-                                onClick={onLimpiarTipoRegistro}
-                                className="inline-flex items-center gap-1 rounded-full bg-[#1677FF] px-2.5 py-0.5 text-[10px] font-extrabold text-white hover:bg-[#1264D6]"
-                            >
-                                Tipo: {textoSeguro(tipoRegistroActivo)} <X className="h-2.5 w-2.5" />
-                            </button>
-                        )}
-                        {asesorActivo && (
-                            <button
-                                type="button"
-                                onClick={onLimpiarAsesor}
-                                className="inline-flex items-center gap-1 rounded-full bg-[#1677FF] px-2.5 py-0.5 text-[10px] font-extrabold text-white hover:bg-[#1264D6]"
-                            >
-                                Asesor: {textoSeguro(asesorActivo)} <X className="h-2.5 w-2.5" />
-                            </button>
-                        )}
-                    </div>
-
-                    <div className="mt-2.5 flex items-baseline gap-3">
-                        <span className="text-xs font-black uppercase tracking-wider text-slate-400">
-                            Total de Leads
-                        </span>
-                        <span className="text-3xl font-black tracking-tight text-[#001E50]">
-                            {cargandoResumen ? (
-                                <Loader2 className="inline h-6 w-6 animate-spin text-[#1677FF]" />
-                            ) : (
-                                formatoValor(totalLeads)
-                            )}
-                        </span>
-                    </div>
+        <div className="rounded-2xl border border-[#E4E7F0] bg-white p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#8891AD]">{titulo}</p>
+                    <p className="mt-2 truncate font-vw-header text-2xl font-bold text-[#1A1F3C]" title={String(valor)}>{valor}</p>
+                    <p className="mt-1 text-xs text-[#8891AD]">{detalle}</p>
                 </div>
-
-                <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                    VW Automotriz R&R · CRM
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-[#131E5C]/[0.06] text-[#131E5C]">
+                    <Icono size={18} />
                 </span>
             </div>
-
-            <div className="mt-3.5 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-                <span className="mr-1 text-[10px] font-black uppercase tracking-wider text-slate-400">
-                    Concesionarios:
-                </span>
-                {["Todos", ...opcionesAgencias].map((item, i) => {
-                    const valorItem = textoSeguro(item, "");
-                    const activa =
-                        valorItem === "Todos"
-                            ? !agenciaActiva
-                            : String(agenciaActiva) === valorItem;
-                    return (
-                        <button
-                            key={`${valorItem}-${i}`}
-                            type="button"
-                            onClick={() =>
-                                onSeleccionarAgencia(valorItem === "Todos" ? "" : valorItem)
-                            }
-                            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-[11px] font-bold transition-all ${activa
-                                ? "bg-[#1677FF] text-white shadow-sm"
-                                : "border border-slate-200 bg-slate-50 text-slate-600 hover:border-[#1677FF] hover:text-[#1677FF]"
-                                }`}
-                        >
-                            <Building2 className="h-3 w-3 shrink-0" />
-                            <span>{valorItem === "Todos" ? "Todas las agencias" : nombreAgencia(valorItem)}</span>
-                        </button>
-                    );
-                })}
-            </div>
-        </section>
+        </div>
     );
 }
 
-/* ==================== GRÁFICA DE BARRAS POR CANAL ==================== */
-
-function GraficaBarrasCanal({
-    submoduloActivo,
-    datosDetallados,
-    datos3Grupos,
-    cargando,
-    onExportar,
-    exportando,
-}) {
-    const [vista, setVista] = useState("detallado");
-    const datosActivos = vista === "grupos" ? datos3Grupos : datosDetallados;
-
+function Paginacion({ pagina, paginas, total, cargando, cambiar }) {
+    if (total === 0) return null;
     return (
-        <section className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div>
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                    <div>
-                        <div className="inline-flex items-center gap-2 rounded-full bg-[#1677FF] px-3.5 py-1 text-xs font-bold text-white shadow-sm">
-                            <BarChart3 className="h-3.5 w-3.5" />
-                            <span>
-                                Prospectos por Canal {submoduloActivo ? `· ${textoSeguro(submoduloActivo)}` : ""}
-                            </span>
-                        </div>
-                        <p className="mt-1 text-[11px] font-medium text-slate-400">
-                            {submoduloActivo
-                                ? `Desglose del submódulo ${textoSeguro(submoduloActivo)} según los filtros superiores.`
-                                : "Desglose por canal según los filtros superiores."}
-                        </p>
-                    </div>
-
-                    <div className="flex items-center gap-1.5">
-                        <div className="flex rounded-full border border-slate-200 bg-slate-50 p-0.5 text-[10px] font-bold">
-                            <button
-                                type="button"
-                                onClick={() => setVista("detallado")}
-                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${vista === "detallado"
-                                    ? "bg-[#1677FF] text-white"
-                                    : "text-slate-600 hover:text-[#1677FF]"
-                                    }`}
-                            >
-                                <Layers className="h-3 w-3" />
-                                <span>Detalle</span>
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setVista("grupos")}
-                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 transition ${vista === "grupos"
-                                    ? "bg-[#1677FF] text-white"
-                                    : "text-slate-600 hover:text-[#1677FF]"
-                                    }`}
-                            >
-                                <Users className="h-3 w-3" />
-                                <span>3 Grupos</span>
-                            </button>
-                        </div>
-
-                        <button
-                            type="button"
-                            disabled={exportando}
-                            onClick={onExportar}
-                            title="Descargar gráfica como PNG"
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#1677FF] text-white shadow-sm transition hover:bg-[#1264D6] disabled:opacity-50"
-                        >
-                            <ImageDown className="h-3.5 w-3.5" />
-                        </button>
-                    </div>
-                </div>
-
-                {cargando && !datosActivos.length ? (
-                    <div className="flex h-[250px] items-center justify-center gap-2 text-xs font-bold text-[#001E50]">
-                        <Loader2 className="h-4 w-4 animate-spin text-[#1677FF]" />
-                        Consultando canales en PostgreSQL...
-                    </div>
-                ) : !datosActivos.length ? (
-                    <div className="flex h-[250px] items-center justify-center text-xs font-medium text-slate-400">
-                        Sin datos en la columna Canal para este filtro.
-                    </div>
-                ) : (
-                    <div className="h-[250px] w-full min-w-0">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <BarChart
-                                data={datosActivos}
-                                layout="vertical"
-                                margin={{ top: 5, right: 24, bottom: 5, left: 8 }}
-                            >
-                                <CartesianGrid
-                                    stroke="#E4E7F0"
-                                    strokeDasharray="3 3"
-                                    horizontal={false}
-                                />
-                                <XAxis
-                                    type="number"
-                                    allowDecimals={false}
-                                    tick={{ fontSize: 11, fill: "#64748B" }}
-                                />
-                                <YAxis
-                                    dataKey="nombre"
-                                    type="category"
-                                    width={150}
-                                    tick={{ fontSize: 11, fontWeight: 700, fill: "#1A1F3C" }}
-                                    tickFormatter={(v) => {
-                                        const s = textoSeguro(v, "");
-                                        return s.length > 23 ? `${s.slice(0, 22)}…` : s;
-                                    }}
-                                />
-                                <Tooltip
-                                    contentStyle={TOOLTIP_STYLE}
-                                    formatter={(valor) => [
-                                        `${formatoValor(valor)} prospectos`,
-                                        "Cantidad",
-                                    ]}
-                                />
-                                <Bar
-                                    dataKey="total"
-                                    name="Prospectos"
-                                    radius={[0, 6, 6, 0]}
-                                    maxBarSize={26}
-                                >
-                                    {datosActivos.map((entry, index) => (
-                                        <Cell
-                                            key={`bar-${textoSeguro(entry?.nombre, "canal")}-${index}`}
-                                            fill={
-                                                COLORES_BARRAS_CANAL[index % COLORES_BARRAS_CANAL.length]
-                                            }
-                                        />
-                                    ))}
-                                </Bar>
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </div>
-                )}
-            </div>
-        </section>
-    );
-}
-
-/* ==================== GRÁFICA DE BARRAS POR ASESOR ==================== */
-
-function GraficaBarrasAsesor({
-    datos,
-    submoduloActivo,
-    asesorSeleccionado,
-    onSeleccionarAsesor,
-    cargando,
-    onExportar,
-    exportando,
-}) {
-    const alturaGrafica = useMemo(() => {
-        if (!datos?.length) return 300;
-        return Math.max(300, datos.length * 36 + 56);
-    }, [datos?.length]);
-
-    function alternarAsesor(nombre) {
-        const limpio = textoSeguro(nombre, "");
-        if (!limpio) return;
-        onSeleccionarAsesor(asesorSeleccionado === limpio ? "" : limpio);
-    }
-
-    return (
-        <section className="flex w-full flex-col justify-between overflow-visible rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="overflow-visible">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3.5">
-                    <div>
-                        <div className="inline-flex items-center gap-2 rounded-full bg-[#1677FF] px-3.5 py-1 text-xs font-bold text-white shadow-sm">
-                            <Users className="h-3.5 w-3.5" />
-                            <span>
-                                Prospectos por Asesor (Propietario del Prospecto)
-                                {submoduloActivo ? ` · ${textoSeguro(submoduloActivo)}` : ""}
-                            </span>
-                        </div>
-                        <p className="mt-1 text-[11px] font-medium text-slate-400">
-                            Total acumulado por &ldquo;Propietario del Prospecto&rdquo; sobre el universo filtrado · Filtra &ldquo;Responsable&rdquo; en actividades.
-                        </p>
-                    </div>
-
-                    <button
-                        type="button"
-                        disabled={exportando || !datos?.length}
-                        onClick={onExportar}
-                        title="Descargar gráfica de asesores como PNG"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#1677FF] text-white shadow-sm transition hover:bg-[#1264D6] disabled:opacity-50"
-                    >
-                        <ImageDown className="h-3.5 w-3.5" />
-                    </button>
-                </div>
-
-                {cargando && !datos?.length ? (
-                    <div className="flex h-[280px] items-center justify-center gap-2 text-xs font-bold text-[#001E50]">
-                        <Loader2 className="h-4 w-4 animate-spin text-[#1677FF]" />
-                        Consultando &ldquo;Propietario del Prospecto&rdquo;...
-                    </div>
-                ) : !datos?.length ? (
-                    <div className="flex h-[280px] items-center justify-center text-center text-xs font-medium text-slate-400">
-                        Sin datos de &ldquo;Propietario del Prospecto&rdquo; para los filtros seleccionados.
-                    </div>
-                ) : (
-                    <div style={{ height: `${alturaGrafica}px` }} className="w-full min-w-0 overflow-visible">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <BarChart
-                                data={datos}
-                                layout="vertical"
-                                margin={{ top: 8, right: 32, bottom: 16, left: 8 }}
-                            >
-                                <CartesianGrid
-                                    stroke="#E4E7F0"
-                                    strokeDasharray="3 3"
-                                    horizontal={false}
-                                />
-                                <XAxis
-                                    type="number"
-                                    allowDecimals={false}
-                                    tick={{ fontSize: 11, fill: "#64748B" }}
-                                />
-                                <YAxis
-                                    dataKey="nombre"
-                                    type="category"
-                                    width={210}
-                                    interval={0}
-                                    tick={{ fontSize: 11, fontWeight: 700, fill: "#1A1F3C" }}
-                                    tickFormatter={(v) => {
-                                        const s = textoSeguro(v, "");
-                                        return s.length > 30 ? `${s.slice(0, 29)}…` : s;
-                                    }}
-                                />
-                                <Tooltip
-                                    contentStyle={TOOLTIP_STYLE}
-                                    formatter={(valor) => [
-                                        `${formatoValor(valor)} prospectos`,
-                                        "Propietario del Prospecto",
-                                    ]}
-                                />
-                                <Bar
-                                    dataKey="total"
-                                    name="Prospectos"
-                                    radius={[0, 6, 6, 0]}
-                                    maxBarSize={26}
-                                    cursor="pointer"
-                                    onClick={(entrada) => {
-                                        const nombre = entrada?.payload?.nombre ?? entrada?.nombre;
-                                        alternarAsesor(nombre);
-                                    }}
-                                >
-                                    {datos.map((entry, index) => {
-                                        const seleccionado =
-                                            Boolean(asesorSeleccionado) &&
-                                            entry.nombre === asesorSeleccionado;
-                                        return (
-                                            <Cell
-                                                key={`asesor-${textoSeguro(entry?.nombre, "asesor")}-${index}`}
-                                                fill={
-                                                    seleccionado
-                                                        ? "#001E50"
-                                                        : COLORES_BARRAS_CANAL[index % COLORES_BARRAS_CANAL.length]
-                                                }
-                                                opacity={
-                                                    asesorSeleccionado && !seleccionado ? 0.45 : 1
-                                                }
-                                            />
-                                        );
-                                    })}
-                                </Bar>
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </div>
-                )}
-            </div>
-        </section>
-    );
-}
-
-/* ==================== GRÁFICA DE BARRAS POR TIPO DE REGISTRO ==================== */
-
-function GraficaBarrasTipoRegistro({
-    datos,
-    modulo,
-    submoduloActivo,
-    tipoRegistroSeleccionado,
-    onSeleccionarTipoRegistro,
-    onExportar,
-    exportando,
-}) {
-    const etiquetaModulo = modulo === "prospectos" ? "prospectos" : "procesos comerciales";
-
-    return (
-        <section className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div>
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                    <div>
-                        <div className="inline-flex items-center gap-2 rounded-full bg-[#1677FF] px-3.5 py-1 text-xs font-bold text-white shadow-sm">
-                            <BarChart3 className="h-3.5 w-3.5" />
-                            <span>
-                                {modulo === "prospectos" ? "Prospectos" : "Procesos comerciales"} por tipo de registro
-                                {submoduloActivo ? ` · ${textoSeguro(submoduloActivo)}` : ""}
-                            </span>
-                        </div>
-                        <p className="mt-1 text-[11px] font-medium text-slate-400">
-                            3 categorías unificadas: Autos Nuevos (+ desviaciones), Autos Usados y Flotillas VW.
-                        </p>
-                    </div>
-
-                    <button
-                        type="button"
-                        disabled={exportando || !datos.length}
-                        onClick={onExportar}
-                        title="Descargar gráfica como PNG"
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#1677FF] text-white shadow-sm transition hover:bg-[#1264D6] disabled:opacity-50"
-                    >
-                        <ImageDown className="h-3.5 w-3.5" />
-                    </button>
-                </div>
-
-                {!datos.length ? (
-                    <div className="flex h-[240px] items-center justify-center text-xs font-medium text-slate-400">
-                        Sin datos de tipo de registro para los filtros seleccionados.
-                    </div>
-                ) : (
-                    <div className="h-[240px] w-full min-w-0">
-                        <ResponsiveContainer width="100%" height="100%">
-                            <BarChart
-                                data={datos}
-                                layout="vertical"
-                                margin={{ top: 5, right: 24, bottom: 5, left: 8 }}
-                            >
-                                <CartesianGrid
-                                    stroke="#E4E7F0"
-                                    strokeDasharray="3 3"
-                                    horizontal={false}
-                                />
-                                <XAxis
-                                    type="number"
-                                    allowDecimals={false}
-                                    tick={{ fontSize: 11, fill: "#64748B" }}
-                                />
-                                <YAxis
-                                    dataKey="nombre"
-                                    type="category"
-                                    width={180}
-                                    tick={{ fontSize: 11, fontWeight: 700, fill: "#1A1F3C" }}
-                                />
-                                <Tooltip
-                                    contentStyle={TOOLTIP_STYLE}
-                                    formatter={(valor) => [
-                                        `${formatoValor(valor)} ${etiquetaModulo}`,
-                                        "Cantidad",
-                                    ]}
-                                />
-                                <Bar
-                                    dataKey="total"
-                                    name={modulo === "prospectos" ? "Prospectos" : "Procesos"}
-                                    radius={[0, 6, 6, 0]}
-                                    maxBarSize={28}
-                                    cursor="pointer"
-                                    onClick={(entrada) => {
-                                        const cat = entrada?.payload?.valor || entrada?.payload?.nombre || entrada?.nombre;
-                                        if (!cat || !onSeleccionarTipoRegistro) return;
-                                        const esMismo =
-                                            Boolean(tipoRegistroSeleccionado) &&
-                                            normalizarTexto(tipoRegistroSeleccionado) === normalizarTexto(cat);
-                                        onSeleccionarTipoRegistro(esMismo ? "" : cat);
-                                    }}
-                                >
-                                    {datos.map((entrada, index) => {
-                                        const seleccionado =
-                                            Boolean(tipoRegistroSeleccionado) &&
-                                            normalizarTexto(entrada?.valor || entrada?.nombre) ===
-                                            normalizarTexto(tipoRegistroSeleccionado);
-                                        return (
-                                            <Cell
-                                                key={`tipo-${textoSeguro(entrada?.nombre, "tipo")}-${index}`}
-                                                fill={
-                                                    seleccionado
-                                                        ? "#001E50"
-                                                        : COLORES_BARRAS_CANAL[index % COLORES_BARRAS_CANAL.length]
-                                                }
-                                                opacity={
-                                                    tipoRegistroSeleccionado && !seleccionado
-                                                        ? 0.45
-                                                        : 1
-                                                }
-                                            />
-                                        );
-                                    })}
-                                </Bar>
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </div>
-                )}
-            </div>
-        </section>
-    );
-}
-
-/* ==================== COMPONENTE VISUAL DEL FUNNEL DE PROSPECTOS ==================== */
-
-function FunnelProspectosCRM({
-    resumen,
-    submoduloActivo,
-    onExportar,
-    exportando,
-}) {
-    const etapas = useMemo(() => {
-        const totalLeads = numeroSeguro(resumen?.funnel?.leads, 0);
-        const descalificados = numeroSeguro(resumen?.funnel?.descalificados, 0);
-        const abiertos = numeroSeguro(resumen?.funnel?.abiertos, 0);
-        const calificados = numeroSeguro(resumen?.funnel?.calificados, 0);
-
-        if (totalLeads === 0) return [];
-
-        const niveles = [
-            {
-                clave: "leads",
-                titulo: "LEADS",
-                valor: totalLeads,
-                subtitulo: "Etapa inicial · Sumatoria total",
-            },
-            {
-                clave: "descalificados",
-                titulo: "DESCALIFICADOS",
-                valor: descalificados,
-                subtitulo: null,
-            },
-            {
-                clave: "abiertos",
-                titulo: "ABIERTOS / OTROS",
-                valor: abiertos,
-                subtitulo: null,
-            },
-            {
-                clave: "calificados",
-                titulo: "CALIFICADOS",
-                valor: calificados,
-                subtitulo: null,
-            },
-        ];
-
-        const maxInset = 24;
-        const paso = maxInset / niveles.length;
-
-        return niveles.map((nivel, idx) => {
-            const pctDelTotal = totalLeads > 0 ? (nivel.valor / totalLeads) * 100 : 0;
-
-            let textoComparativo = nivel.subtitulo;
-            if (!textoComparativo && idx > 0) {
-                textoComparativo = "Respecto al total de leads";
-            }
-
-            return {
-                ...nivel,
-                color: COLORES_FUNNEL[idx % COLORES_FUNNEL.length],
-                pctDelTotal,
-                textoComparativo,
-                topInset: idx * paso,
-                bottomInset: (idx + 1) * paso,
-            };
-        });
-    }, [resumen]);
-
-    if (!etapas.length || etapas[0].valor === 0) {
-        return (
-            <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                <div className="flex h-64 items-center justify-center text-xs font-medium text-slate-400">
-                    Sin datos de prospección para construir el funnel en el submódulo o periodo seleccionado.
-                </div>
-            </section>
-        );
-    }
-
-    return (
-        <section className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div>
-                    <div className="inline-flex items-center gap-2 rounded-full bg-[#1677FF] px-3.5 py-1 text-xs font-bold text-white shadow-sm">
-                        <Funnel className="h-3.5 w-3.5" />
-                        <span>
-                            Distribución de estados · Prospectos {submoduloActivo ? `· ${textoSeguro(submoduloActivo)}` : ""}
-                        </span>
-                    </div>
-                    <p className="mt-1 text-[11px] font-medium text-slate-400">
-                        Fracción de cada etapa respecto a la sumatoria total de Leads
-                    </p>
-                </div>
-
-                <button
-                    type="button"
-                    disabled={exportando}
-                    onClick={onExportar}
-                    title="Descargar funnel como imagen PNG"
-                    className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[#1677FF] text-white shadow-sm transition hover:bg-[#1264D6] disabled:opacity-50"
-                >
-                    <ImageDown className="h-3.5 w-3.5" />
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E7F0] px-4 py-3">
+            <span className="text-xs text-[#8891AD]">
+                {numero(total)} elementos · Página {pagina} de {paginas}
+            </span>
+            <div className="flex gap-2">
+                <button type="button" disabled={cargando || pagina <= 1} onClick={() => cambiar(pagina - 1)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E4E7F0] px-3 py-2 text-xs font-semibold text-[#515778] hover:bg-[#F7F8FC] disabled:opacity-40">
+                    <ArrowLeft size={13} /> Anterior
+                </button>
+                <button type="button" disabled={cargando || pagina >= paginas} onClick={() => cambiar(pagina + 1)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E4E7F0] px-3 py-2 text-xs font-semibold text-[#515778] hover:bg-[#F7F8FC] disabled:opacity-40">
+                    Siguiente <ArrowRight size={13} />
                 </button>
             </div>
+        </div>
+    );
+}
 
-            <div className="my-auto py-1">
-                <div className="flex flex-col divide-y divide-white/15">
-                    {etapas.map((etapa, idx) => {
-                        const clipPath = `polygon(${etapa.topInset}% 0%, ${100 - etapa.topInset
-                            }% 0%, ${100 - etapa.bottomInset}% 100%, ${etapa.bottomInset}% 100%)`;
+function TarjetaActividad({ actividad, indice = null }) {
+    const comentarios = String(actividad.comentarios || "").trim();
+    const comentariosCompletos = String(actividad.comentarios_completos || "").trim();
+    const tieneComentarios = Boolean(comentarios || comentariosCompletos);
 
-                        const anchoContenido = 100 - etapa.bottomInset * 2 - 6;
+    return (
+        <article className="relative rounded-xl border border-[#E4E7F0] bg-white p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                        {indice !== null && (
+                            <span className="rounded-md bg-[#EAF5FF] px-2 py-1 text-[10px] font-bold text-[#0176D3]">
+                                Actividad {indice + 1}
+                            </span>
+                        )}
+                        <span className="text-[11px] text-[#8891AD]">{texto(actividad.fecha)}</span>
+                    </div>
+                    <h5 className="mt-2 break-words font-vw-header text-sm text-[#131E5C]">
+                        {texto(actividad.asunto)}
+                    </h5>
+                </div>
+                <span className="rounded-lg border border-[#E4E7F0] bg-[#F7F8FC] px-2 py-1 text-[10px] font-bold text-[#515778]">
+                    {texto(actividad.estado)}
+                </span>
+            </div>
+
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-[#515778]">
+                <span className="inline-flex items-center gap-1.5"><Activity size={12} />{texto(actividad.tipo)}</span>
+                <span className="inline-flex items-center gap-1.5"><UserRound size={12} />{texto(actividad.asignado)}</span>
+                {actividad.duracion_minutos != null && (
+                    <span className="inline-flex items-center gap-1.5"><Clock3 size={12} />{texto(actividad.duracion_minutos)} minutos</span>
+                )}
+            </div>
+
+            <div className="mt-3 rounded-lg border border-[#D8EAFB] bg-[#F5FAFF] p-3">
+                <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-[#0176D3]">
+                    <MessageSquareText size={13} /> Comentarios del seguimiento
+                </p>
+                {tieneComentarios ? (
+                    <div className="mt-1.5 space-y-2 text-xs leading-relaxed text-[#1A1F3C]">
+                        {comentarios && <p className="whitespace-pre-wrap break-words">{comentarios}</p>}
+                        {comentariosCompletos && comentariosCompletos !== comentarios && (
+                            <p className="whitespace-pre-wrap break-words">{comentariosCompletos}</p>
+                        )}
+                    </div>
+                ) : (
+                    <p className="mt-1.5 text-xs italic text-[#8891AD]">Sin comentarios registrados para esta actividad.</p>
+                )}
+                {actividad.resultado_llamada && (
+                    <p className="mt-2 border-t border-[#D8EAFB] pt-2 text-xs text-[#515778]">
+                        Resultado de llamada: <strong>{texto(actividad.resultado_llamada)}</strong>
+                    </p>
+                )}
+            </div>
+        </article>
+    );
+}
+
+function ActividadesLead({ total, datos, idFila, idCruce, cambiarPagina }) {
+    if (!idCruce) {
+        return <p className="rounded-lg bg-white p-4 text-xs text-[#8891AD]">No hay un ID de Salesforce válido para relacionar este registro.</p>;
+    }
+    if (!total) {
+        return <p className="rounded-lg bg-white p-4 text-xs text-[#8891AD]">Este registro no tiene actividades importadas.</p>;
+    }
+    if (!datos || datos.cargando) {
+        return <p className="flex items-center gap-2 py-6 text-xs text-[#515778]"><Loader2 size={16} className="animate-spin" /> Consultando actividades y comentarios…</p>;
+    }
+    if (datos.error) {
+        return <p className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs text-red-700">{datos.error}</p>;
+    }
+    return (
+        <div className="space-y-3">
+            <ol className="relative space-y-3 border-l-2 border-[#D8EAFB] pl-5">
+                {(datos.registros || []).map((actividad, indice) => (
+                    <li key={actividad.id_actividad || `${idFila}-${indice}`} className="relative">
+                        <span className="absolute -left-[28px] top-4 h-3 w-3 rounded-full border-[3px] border-white bg-[#0176D3] shadow-sm" />
+                        <TarjetaActividad actividad={actividad} indice={((datos.pagina || 1) - 1) * 8 + indice} />
+                    </li>
+                ))}
+            </ol>
+            {!datos.registros?.length && <p className="text-xs text-[#8891AD]">No se encontraron actividades para este ID.</p>}
+            <div className="overflow-hidden rounded-lg border border-[#E4E7F0] bg-white">
+                <Paginacion
+                    pagina={datos.pagina || 1}
+                    paginas={datos.paginas || 1}
+                    total={datos.total || 0}
+                    cargando={datos.cargando}
+                    cambiar={(pagina) => cambiarPagina(idFila, idCruce, pagina)}
+                />
+            </div>
+        </div>
+    );
+}
+
+function TarjetaRegistro({ modulo, registro, columnas, expandido, abrir, relacion, cargarRelacion }) {
+    const id = idRegistro(registro);
+    const idCruce = idParaActividades(modulo, registro);
+    const tieneActividades = MODULOS_CON_ACTIVIDADES.has(modulo);
+    const totalActividades = Number(registro.total_actividades || 0);
+    const prospecto = modulo === "prospectos";
+    const campos = (CAMPOS_RESUMEN[modulo] || [])
+        .map((clave) => columnas.find((columna) => columna.clave === clave))
+        .filter(Boolean);
+    const nombre = tituloRegistro(modulo, registro);
+
+    if (modulo.startsWith("actividades-")) return <TarjetaActividad actividad={registro} />;
+
+    return (
+        <article className={`overflow-hidden rounded-xl border bg-white transition ${expandido
+            ? "border-[#0176D3]/50 shadow-[0_8px_24px_rgba(1,118,211,0.08)]"
+            : "border-[#E4E7F0] hover:border-[#0176D3]/30"}`}>
+            <button
+                type="button"
+                onClick={abrir}
+                aria-expanded={expandido}
+                className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 p-3.5 text-left sm:p-4 lg:grid-cols-[auto_minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+            >
+                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${expandido
+                    ? "bg-[#0176D3] text-white" : "bg-[#EAF5FF] text-[#0176D3]"}`}>
+                    {expandido ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+                </span>
+                <div className="min-w-0">
+                    <p className="truncate font-vw-header text-sm text-[#131E5C]" title={nombre}>{nombre}</p>
+                    <p className="mt-1 truncate text-[11px] text-[#8891AD]">
+                        {prospecto ? `${texto(registro.fecha_creacion)} · ${texto(registro.numero_concesionaria && nombreAgencia(registro.numero_concesionaria))}`
+                            : `${texto(registro.fecha_entrega || registro.fecha_creacion)} · ID ${id}`}
+                    </p>
+                    {prospecto && registro.telefono && (
+                        <p className="mt-1 flex items-center gap-1 text-[11px] text-[#515778]"><Phone size={11} />{texto(registro.telefono)}</p>
+                    )}
+                </div>
+                <div className="hidden min-w-0 lg:block">
+                    <p className="text-[10px] uppercase tracking-wide text-[#8891AD]">{prospecto ? "Modelo de interés" : "Modelo / detalle"}</p>
+                    <p className="mt-1 truncate text-xs font-semibold text-[#515778]">{texto(registro.modelo_interes || registro.modelo || registro.nombre_proceso)}</p>
+                </div>
+                <div className="hidden min-w-0 lg:block">
+                    <p className="text-[10px] uppercase tracking-wide text-[#8891AD]">{prospecto ? "Propietario / asesor" : "Estado"}</p>
+                    <p className="mt-1 truncate text-xs font-semibold text-[#515778]">{texto(prospecto ? registro.propietario : registro.estatus || registro.etapa || registro.estado)}</p>
+                    {prospecto && <p className="mt-1 truncate text-[10px] text-[#8891AD]">{texto(registro.estado)}</p>}
+                </div>
+                <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-bold ${totalActividades
+                    ? "bg-[#EAF5FF] text-[#0176D3]" : "bg-[#F3F4F8] text-[#8891AD]"}`}>
+                    <MessageSquareText size={14} />
+                    {tieneActividades ? `${numero(totalActividades)} actividades` : "Ver detalle"}
+                </span>
+            </button>
+
+            {expandido && (
+                <div className="grid gap-4 border-t border-[#E4E7F0] bg-[#F8FAFD] p-3.5 sm:p-4 xl:grid-cols-[240px_minmax(0,1fr)]">
+                    <aside className="self-start rounded-xl border border-[#E4E7F0] bg-white p-4">
+                        <div className="flex items-center gap-2 text-[#131E5C]">
+                            <FileText size={16} />
+                            <h4 className="font-vw-header text-sm">Ficha del {prospecto ? "prospecto" : "registro"}</h4>
+                        </div>
+                        <dl className="mt-3 space-y-3">
+                            <div>
+                                <dt className="text-[10px] font-bold uppercase tracking-wider text-[#8891AD]">ID Salesforce</dt>
+                                <dd className="mt-1 break-all text-[11px] text-[#515778]">{id || "—"}</dd>
+                            </div>
+                            {campos.map((campo) => (
+                                <div key={campo.clave}>
+                                    <dt className="text-[10px] font-bold uppercase tracking-wider text-[#8891AD]">{campo.etiqueta}</dt>
+                                    <dd className="mt-1 break-words text-xs font-semibold text-[#1A1F3C]">
+                                        {mostrarValor(registro[campo.clave], campo.clave)}
+                                    </dd>
+                                </div>
+                            ))}
+                        </dl>
+                    </aside>
+                    <section className="min-w-0">
+                        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h4 className="flex items-center gap-2 font-vw-header text-sm text-[#131E5C]">
+                                    <Activity size={16} className="text-[#0176D3]" /> Historial de actividades
+                                </h4>
+                                <p className="mt-1 text-[11px] text-[#8891AD]">
+                                    {numero(totalActividades)} tareas vinculadas por ID de Salesforce · Cada comentario se muestra completo.
+                                </p>
+                            </div>
+                            {totalActividades > 0 && (
+                                <span className="rounded-lg bg-[#EAF5FF] px-2.5 py-1.5 text-[11px] font-bold text-[#0176D3]">
+                                    {numero(totalActividades)} seguimientos
+                                </span>
+                            )}
+                        </div>
+                        {tieneActividades ? (
+                            <ActividadesLead
+                                total={totalActividades}
+                                datos={relacion}
+                                idFila={id}
+                                idCruce={idCruce}
+                                cambiarPagina={cargarRelacion}
+                            />
+                        ) : <p className="text-xs text-[#8891AD]">Este módulo no contiene actividades vinculadas.</p>}
+                    </section>
+                </div>
+            )}
+        </article>
+    );
+}
+
+function TarjetaGrafica({ titulo, descripcion, Icono = BarChart3, children, extra }) {
+    return (
+        <section className="min-w-0 overflow-hidden rounded-2xl border border-[#E4E7F0] bg-white p-4 shadow-sm">
+            <header className="mb-3 flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7F0] pb-3">
+                <div className="min-w-0">
+                    <h3 className="flex items-center gap-2 font-vw-header text-sm text-[#131E5C]">
+                        <Icono size={16} className="text-[#0176D3]" />{titulo}
+                    </h3>
+                    <p className="mt-1 text-[11px] text-[#8891AD]">{descripcion}</p>
+                </div>
+                {extra}
+            </header>
+            {children}
+        </section>
+    );
+}
+
+function GraficasProspectos({ datos, cargando, error, seleccionarAsesor, seleccionarCanal, seleccionarTipo }) {
+    const [vistaCanal, setVistaCanal] = useState("grupos");
+    const total = Number(datos?.total || 0);
+    const funnel = datos?.funnel || {};
+    const etapas = [
+        { id: "leads", nombre: "LEADS", total, color: "#001E50" },
+        { id: "descalificados", nombre: "DESCALIFICADOS", total: Number(funnel.descalificados || 0), color: "#0A3478" },
+        { id: "abiertos", nombre: "ABIERTOS / OTROS", total: Number(funnel.abiertos || 0), color: "#1452B0" },
+        { id: "calificados", nombre: "CALIFICADOS", total: Number(funnel.calificados || 0), color: "#2574EA" },
+    ];
+    const canales = (vistaCanal === "grupos" ? datos?.canales?.grupos : datos?.canales?.detallado) || [];
+    const asesores = datos?.asesores || [];
+    const tipos = datos?.tipos_registro || [];
+    const graficoVacio = !total && !cargando;
+
+    if (error) return <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700">No se pudieron cargar las gráficas: {error}</div>;
+    if (cargando) return <div className="flex items-center gap-2 rounded-xl border bg-white p-5 text-xs text-[#515778]"><Loader2 size={16} className="animate-spin" /> Calculando gráficas en PostgreSQL…</div>;
+    if (graficoVacio) return <div className="rounded-xl border bg-white p-5 text-xs text-[#8891AD]">No existen prospectos para construir gráficas con estos filtros.</div>;
+
+    return (
+        <div className="grid gap-4 xl:grid-cols-2">
+
+            <TarjetaGrafica
+                titulo="Distribución de estados"
+                Icono={LayoutDashboard}
+            >
+                <div className="space-y-0.5 py-2">
+                    {etapas.map((etapa, indice) => {
+                        const superior = indice * 6;
+                        const inferior = (indice + 1) * 6;
+
+                        const porcentaje = total
+                            ? (etapa.total / total) * 100
+                            : 0;
+
+                        // El contenido siempre queda dentro de la zona visible.
+                        const anchoContenido = 100 - inferior * 2 - 6;
 
                         return (
                             <div
-                                key={etapa.clave}
-                                className="relative flex h-[74px] w-full items-center justify-center transition-all duration-300 hover:brightness-110"
+                                key={etapa.id}
+                                className="relative mx-auto h-[76px] w-full text-white"
                             >
+                                {/* FONDO TRAPEZOIDAL */}
                                 <div
-                                    style={{ clipPath, backgroundColor: etapa.color }}
-                                    className="absolute inset-0"
+                                    className="pointer-events-none absolute inset-0"
+                                    style={{
+                                        backgroundColor: etapa.color,
+                                        clipPath: `polygon(
+                                ${superior}% 0%,
+                                ${100 - superior}% 0%,
+                                ${100 - inferior}% 100%,
+                                ${inferior}% 100%
+                            )`,
+                                    }}
                                 />
 
+                                {/* CONTENIDO SIN RECORTE */}
                                 <div
-                                    style={{ width: `${anchoContenido}%` }}
-                                    className="relative z-10 flex items-center justify-between gap-3 text-white"
+                                    className="relative z-10 mx-auto flex h-full flex-col items-center justify-center gap-1 text-center sm:flex-row sm:justify-between sm:gap-3 sm:text-left"
+                                    style={{
+                                        width: `${anchoContenido}%`,
+                                    }}
                                 >
+                                    {/* NOMBRE DE LA ETAPA */}
                                     <div className="min-w-0">
-                                        <div className="truncate text-xs font-black uppercase tracking-wider sm:text-sm">
-                                            {etapa.titulo}
-                                        </div>
-                                        <div className="truncate text-[10px] font-medium text-sky-100/85">
-                                            {etapa.textoComparativo}
-                                        </div>
+                                        <p className="font-vw-header text-[10px] font-bold uppercase tracking-wide sm:text-xs">
+                                            {etapa.nombre}
+                                        </p>
+
+                                        <p className="mt-0.5 hidden text-[10px] text-blue-100 sm:block">
+                                            {indice === 0
+                                                ? "Total de prospectos"
+                                                : "Respecto al total de leads"}
+                                        </p>
                                     </div>
 
-                                    <div className="shrink-0 text-right">
-                                        <div className="text-lg font-black leading-none tracking-tight sm:text-xl">
-                                            {formatoValor(etapa.valor)}
-                                        </div>
-                                        <div className="mt-1 text-[10px] font-extrabold text-sky-200">
-                                            {idx === 0 ? "100%" : `${etapa.pctDelTotal.toFixed(1)}%`}
-                                        </div>
+                                    {/* CANTIDAD Y PORCENTAJE */}
+                                    <div className="shrink-0 text-center sm:text-right">
+                                        <p className="font-vw-header text-base font-bold leading-none sm:text-lg">
+                                            {numero(etapa.total)}
+                                        </p>
+
+                                        <p className="mt-1 text-[10px] font-semibold text-blue-100">
+                                            {porcentaje.toFixed(1)}%
+                                        </p>
                                     </div>
                                 </div>
                             </div>
                         );
                     })}
                 </div>
-            </div>
-        </section>
+            </TarjetaGrafica>
+
+
+            <TarjetaGrafica titulo="Prospectos por canal" Icono={Globe2} extra={
+                <div className="flex rounded-lg border border-[#E4E7F0] bg-[#F7F8FC] p-0.5">
+                    <button type="button" onClick={() => setVistaCanal("grupos")} className={`rounded-md px-2.5 py-1.5 text-[10px] font-bold ${vistaCanal === "grupos" ? "bg-[#0176D3] text-white" : "text-[#515778]"}`}>3 grupos</button>
+                    <button type="button" onClick={() => setVistaCanal("detalle")} className={`rounded-md px-2.5 py-1.5 text-[10px] font-bold ${vistaCanal === "detalle" ? "bg-[#0176D3] text-white" : "text-[#515778]"}`}>Detalle</button>
+                </div>
+            }>
+                <div className="h-[290px] w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={canales} layout="vertical" margin={{ top: 5, right: 25, bottom: 5, left: 5 }}>
+                            <CartesianGrid stroke="#E7EAF2" strokeDasharray="3 3" horizontal={false} />
+                            <XAxis type="number" allowDecimals={false} tick={{ fontSize: 10, fill: "#8891AD" }} />
+                            <YAxis dataKey="nombre" type="category" width={138} tick={{ fontSize: 10, fill: "#515778" }} tickFormatter={(n) => String(n).slice(0, 22)} />
+                            <Tooltip formatter={(valor) => [numero(valor), "Prospectos"]} />
+                            <Bar dataKey="total" maxBarSize={26} radius={[0, 6, 6, 0]} cursor="pointer" onClick={(entrada) => {
+                                const canal = entrada?.payload?.grupo || entrada?.grupo;
+                                if (canal && ["Digital", "Piso", "Tradicional"].includes(canal)) seleccionarCanal(canal);
+                            }}>
+                                {canales.map((canal, i) => <Cell key={`${canal.nombre}-${i}`} fill={["#001E50", "#0176D3", "#3B82F6", "#64748B"][i % 4]} />)}
+                            </Bar>
+                        </BarChart>
+                    </ResponsiveContainer>
+                </div>
+            </TarjetaGrafica>
+
+            <TarjetaGrafica titulo="Prospectos por asesor" Icono={Users}>
+                {asesores.length ? (
+                    <div className="max-h-[480px] overflow-y-auto">
+                        <div style={{ height: Math.max(280, asesores.length * 39) }} className="min-w-0">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={asesores} layout="vertical" margin={{ top: 5, right: 25, bottom: 5, left: 4 }}>
+                                    <CartesianGrid stroke="#E7EAF2" strokeDasharray="3 3" horizontal={false} />
+                                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 10, fill: "#8891AD" }} />
+                                    <YAxis dataKey="nombre" type="category" width={155} tick={{ fontSize: 10, fill: "#515778" }} tickFormatter={(n) => String(n).slice(0, 24)} />
+                                    <Tooltip formatter={(valor) => [numero(valor), "Prospectos"]} />
+                                    <Bar dataKey="total" fill="#001E50" maxBarSize={23} radius={[0, 5, 5, 0]} cursor="pointer" onClick={(entrada) => {
+                                        if (entrada?.payload) seleccionarAsesor(entrada.payload);
+                                    }} />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        </div>
+                    </div>
+                ) : <p className="py-12 text-center text-xs text-[#8891AD]">Sin asesores para este período.</p>}
+            </TarjetaGrafica>
+
+
+            <TarjetaGrafica titulo="Prospectos por tipo de registro" Icono={CarFront}>
+                <div className="h-[300px] w-full min-w-0">
+                    <ResponsiveContainer width="100%" height="100%">
+                        <BarChart
+                            data={tipos}
+                            layout="horizontal"
+                            margin={{ top: 25, right: 20, bottom: 10, left: 0 }}
+                            barCategoryGap="25%"
+                        >
+                            <CartesianGrid
+                                stroke="#E7EAF2"
+                                strokeDasharray="3 3"
+                                vertical={false}
+                            />
+
+                            <XAxis
+                                dataKey="nombre"
+                                type="category"
+                                tick={{ fontSize: 11, fill: "#515778" }}
+                                tickLine={false}
+                                axisLine={false}
+                                interval={0}
+                            />
+
+                            <YAxis
+                                type="number"
+                                allowDecimals={false}
+                                tick={{ fontSize: 10, fill: "#8891AD" }}
+                                tickLine={false}
+                                axisLine={false}
+                                width={45}
+                            />
+
+                            <Tooltip
+                                formatter={(valor) => [numero(valor), "Prospectos"]}
+                                cursor={{ fill: "#F0F8FF" }}
+                            />
+
+                            <Bar
+                                dataKey="total"
+                                maxBarSize={85}
+                                radius={[7, 7, 0, 0]}
+                                cursor="pointer"
+                                onClick={(entrada) => {
+                                    if (entrada?.payload?.valor) {
+                                        seleccionarTipo(entrada.payload.valor);
+                                    }
+                                }}
+                                label={{
+                                    position: "top",
+                                    fill: "#131E5C",
+                                    fontSize: 12,
+                                    fontWeight: 700,
+                                    formatter: (valor) => numero(valor),
+                                }}
+                            >
+                                {tipos.map((tipo, i) => (
+                                    <Cell
+                                        key={tipo.valor || i}
+                                        fill={
+                                            ["#001E50", "#0176D3", "#0D9488"][i % 3]
+                                        }
+                                    />
+                                ))}
+                            </Bar>
+                        </BarChart>
+                    </ResponsiveContainer>
+                </div>
+
+                {!!datos?.sin_clasificar && (
+                    <p className="mt-2 text-[10px] text-[#8891AD]">
+                        {numero(datos.sin_clasificar)} registros tienen un tipo diferente o sin clasificar.
+                    </p>
+                )}
+            </TarjetaGrafica>
+        </div>
     );
 }
 
-/* ==================== COMPONENTE PRINCIPAL ==================== */
+export default function SalesForceBI({ modulo = "prospectos", nombreModuloActivo, filtros = {}, setFiltros }) {
+    const moduloActivo = modulo === "general" ? "procesos" : modulo;
+    const dimensiones = DIMENSIONES[moduloActivo] || DIMENSIONES.prospectos;
+    const [dimension, setDimension] = useState("asesor");
+    const dimensionActiva = dimensiones.some(([clave]) => clave === dimension) ? dimension : dimensiones[0][0];
+    const tieneActividades = MODULOS_CON_ACTIVIDADES.has(moduloActivo);
 
-export default function SalesForceBI({ modulo, nombreModuloActivo, filtros, setFiltros }) {
-    const hoy = useMemo(() => new Date(), []);
-    const anioActual = hoy.getFullYear();
-    const mesActual = hoy.getMonth();
-    const anios = useMemo(
-        () => Array.from({ length: 5 }, (_, i) => anioActual - i),
-        [anioActual]
-    );
-
-    const { agencia, anioSel, mesSel, fechaDesde, fechaHasta } = filtros || {};
-    const esModuloProspectos = modulo === "prospectos";
-
-    const [submoduloProspeccion, setSubmoduloProspeccion] = useState("Piso");
-    const [grupoCanal, setGrupoCanal] = useState("");
-    const [asesorSeleccionado, setAsesorSeleccionado] = useState("");
-    const [tipoRegistro, setTipoRegistro] = useState("");
-
-    const soportaTipoRegistro = ["prospectos", "procesos"].includes(modulo);
-    const [opcionesAgencias, setOpcionesAgencias] = useState([]);
+    const [paginaGrupos, setPaginaGrupos] = useState(1);
+    const [buscarGrupo, setBuscarGrupo] = useState("");
+    const [busquedaGrupo, setBusquedaGrupo] = useState("");
+    const [grupoActivo, setGrupoActivo] = useState(null);
     const [resumen, setResumen] = useState(null);
-    const [tabla, setTabla] = useState(null);
-    const [registrosUniversoAsesores, setRegistrosUniversoAsesores] = useState([]);
-    const [cargandoAsesores, setCargandoAsesores] = useState(false);
+    const [cargandoGrupos, setCargandoGrupos] = useState(false);
+    const [errorGrupos, setErrorGrupos] = useState("");
 
-    const [cargandoResumen, setCargandoResumen] = useState(true);
-    const [cargandoTabla, setCargandoTabla] = useState(true);
-    const [errorResumen, setErrorResumen] = useState("");
-    const [errorTabla, setErrorTabla] = useState("");
-
-    const [pagina, setPagina] = useState(1);
-    const [buscar, setBuscar] = useState("");
-    const [busquedaAplicada, setBusquedaAplicada] = useState("");
+    const [soloConActividades, setSoloConActividades] = useState(false);
+    const [paginaDetalle, setPaginaDetalle] = useState(1);
+    const [buscarDetalle, setBuscarDetalle] = useState("");
+    const [busquedaDetalle, setBusquedaDetalle] = useState("");
+    const [detalle, setDetalle] = useState(null);
+    const [cargandoDetalle, setCargandoDetalle] = useState(false);
+    const [errorDetalle, setErrorDetalle] = useState("");
+    const [filaExpandida, setFilaExpandida] = useState("");
+    const [relaciones, setRelaciones] = useState({});
     const [recarga, setRecarga] = useState(0);
-    const [filasExpandidas, setFilasExpandidas] = useState({});
-    const [actividadesCache, setActividadesCache] = useState({});
+    const [panoramaGeneral, setPanoramaGeneral] = useState(null);
+    const [graficas, setGraficas] = useState(null);
+    const [cargandoGraficas, setCargandoGraficas] = useState(false);
+    const [errorGraficas, setErrorGraficas] = useState("");
+    const solicitudRelacion = useRef(0);
+    const abrirPrimero = useRef(false);
 
-    const funnelRef = useRef(null);
-    const canalBarRef = useRef(null);
-    const asesorBarRef = useRef(null);
-    const tipoRegistroBarRef = useRef(null);
-    const [exportandoKey, setExportandoKey] = useState(null);
+    const parametros = useMemo(() => ({
+        modulo: moduloActivo,
+        dimension: dimensionActiva,
+        agencia: filtros.agencia || "",
+        fecha_desde: filtros.fechaDesde || "",
+        fecha_hasta: filtros.fechaHasta || "",
+        grupo_canal: moduloActivo === "prospectos" ? filtros.grupoCanal || "" : "",
+        tipo_registro: ["prospectos", "procesos"].includes(moduloActivo) ? filtros.tipoRegistro || "" : "",
+        anio_referencia: filtros.anioSel || new Date().getFullYear(),
+    }), [moduloActivo, dimensionActiva, filtros.agencia, filtros.fechaDesde, filtros.fechaHasta, filtros.grupoCanal, filtros.tipoRegistro, filtros.anioSel]);
 
-    function actualizarFiltros(cambios) {
-        setFiltros((prev) => ({ ...(prev || {}), ...cambios }));
-        setPagina(1);
+    const fechasInvalidas = Boolean(parametros.fecha_desde && parametros.fecha_hasta && parametros.fecha_desde > parametros.fecha_hasta);
+    const etiquetaDimension = dimensiones.find(([clave]) => clave === dimensionActiva)?.[1] || "Grupos";
+    const periodo = parametros.fecha_desde || parametros.fecha_hasta
+        ? `${parametros.fecha_desde || "Inicio"} — ${parametros.fecha_hasta || "Hoy"}`
+        : "Histórico completo";
+
+    function reiniciarDetalle() {
+        solicitudRelacion.current += 1;
+        setPaginaDetalle(1);
+        setDetalle(null);
+        setFilaExpandida("");
+        setRelaciones({});
+        setBuscarDetalle("");
+        setBusquedaDetalle("");
     }
 
-    const canalEfectivo = esModuloProspectos
-        ? (grupoCanal || submoduloProspeccion)
-        : grupoCanal;
+    function cambiarDimension(nuevaDimension) {
+        setDimension(nuevaDimension);
+        setPaginaGrupos(1);
+        setGrupoActivo(null);
+        setBuscarGrupo("");
+        setBusquedaGrupo("");
+        reiniciarDetalle();
+    }
 
-    const tipoRegistroEfectivo = soportaTipoRegistro ? tipoRegistro : "";
-
-    const filtrosBackend = useMemo(() => ({
-        modulo,
-        agencia: textoSeguro(agencia, ""),
-        fecha_desde: textoSeguro(fechaDesde, ""),
-        fecha_hasta: textoSeguro(fechaHasta, ""),
-        grupo_canal: textoSeguro(canalEfectivo, ""),
-        ...(tipoRegistroEfectivo ? { tipo_registro: tipoRegistroEfectivo } : {}),
-        ...(esModuloProspectos ? { submodulo: submoduloProspeccion } : {}),
-        ...(asesorSeleccionado ? { asesor: asesorSeleccionado, propietario: asesorSeleccionado } : {}),
-    }), [
-        modulo,
-        agencia,
-        fechaDesde,
-        fechaHasta,
-        canalEfectivo,
-        tipoRegistroEfectivo,
-        esModuloProspectos,
-        submoduloProspeccion,
-        asesorSeleccionado,
-    ]);
-
-    const fechasInvalidas = Boolean(fechaDesde && fechaHasta && fechaDesde > fechaHasta);
-    const configCruce = CONFIG_CRUCE_ACTIVIDADES[modulo] || null;
-    const soportaActividades = Boolean(configCruce);
-    const hayFiltroCanal = Boolean(grupoCanal);
-    const hayFiltros = Boolean(
-        agencia ||
-        hayFiltroCanal ||
-        Boolean(asesorSeleccionado) ||
-        Boolean(tipoRegistroEfectivo) ||
-        fechaDesde !== `${anioActual}-01-01` ||
-        fechaHasta !== `${anioActual}-12-31` ||
-        busquedaAplicada
-    );
-
-    /* 1. Consulta del Panel Principal */
-    useEffect(() => {
-        let activo = true;
-        setCargandoResumen(true);
-        setErrorResumen("");
+    function cambiarFiltros(cambios) {
+        setFiltros?.((anterior) => ({ ...(anterior || {}), ...cambios }));
+        setPaginaGrupos(1);
         setResumen(null);
+        setGrupoActivo(null);
+        reiniciarDetalle();
+        abrirPrimero.current = false;
+    }
 
-        if (fechasInvalidas) {
-            setCargandoResumen(false);
-            setErrorResumen("La fecha inicial no puede ser posterior a la final.");
-            return;
-        }
+    function seleccionarGrupo(grupo) {
+        abrirPrimero.current = Boolean(grupo);
+        setGrupoActivo(grupo);
+        reiniciarDetalle();
+    }
 
-        apiSalesforceBI
-            .resumen({ ...filtrosBackend, ligero: "1" })
-            .then((datos) => {
-                if (!activo) return;
-                setResumen(datos && typeof datos === "object" ? datos : null);
-                setOpcionesAgencias(Array.isArray(datos?.opciones_agencias) ? datos.opciones_agencias : []);
-            })
-            .catch((error) => {
-                if (activo) {
-                    setErrorResumen(textoError(error, "No se pudo consultar el resumen."));
-                }
-            })
-            .finally(() => {
-                if (activo) setCargandoResumen(false);
-            });
-
-        return () => {
-            activo = false;
-        };
-    }, [filtrosBackend, fechasInvalidas, recarga]);
-
-    /* 2. Consulta paginada de la lista visualizable en tabla */
-    useEffect(() => {
-        let activo = true;
-        setCargandoTabla(true);
-        setErrorTabla("");
-        setTabla(null);
-        setFilasExpandidas({});
-
-        if (fechasInvalidas) {
-            setCargandoTabla(false);
-            return;
-        }
-
-        apiSalesforceBI
-            .registros({
-                ...filtrosBackend,
-                pagina,
-                tamano: 25,
-                buscar: busquedaAplicada,
-            })
-            .then((datos) => {
-                if (activo) {
-                    setTabla(datos && typeof datos === "object" ? datos : null);
-                }
-            })
-            .catch((error) => {
-                if (activo) {
-                    setErrorTabla(textoError(error, "No se pudieron consultar los registros."));
-                }
-            })
-            .finally(() => {
-                if (activo) setCargandoTabla(false);
-            });
-
-        return () => {
-            activo = false;
-        };
-    }, [filtrosBackend, pagina, busquedaAplicada, fechasInvalidas, recarga]);
-
-    /* 3. Consulta completa (multipágina, independiente de la lista visible de 25 filas) para gráfica de asesores */
-    const serieAsesoresDesdeResumen = useMemo(() => {
-        const desdeResumen = normalizarSerieBarras(extraerFuenteAsesores(resumen));
-        if (desdeResumen.length > 0) return desdeResumen;
-        if (Array.isArray(resumen?.desgloses) && resumen.desgloses.length > 0) {
-            return normalizarSerieBarras(resumen.desgloses);
-        }
-        return [];
-    }, [resumen]);
-
-    useEffect(() => {
-        if (!esModuloProspectos || fechasInvalidas || !resumen) {
-            setRegistrosUniversoAsesores([]);
-            setCargandoAsesores(false);
-            return;
-        }
-        if (serieAsesoresDesdeResumen.length > 0) {
-            setRegistrosUniversoAsesores([]);
-            setCargandoAsesores(false);
-            return;
-        }
-
-        let activo = true;
-        setCargandoAsesores(true);
-
-        async function cargarUniversoCompleto() {
-            const tamanoLote = 500;
-            const maxPaginas = 120;
-            const acumulado = [];
-
-            const primeraResp = await apiSalesforceBI.registros({
-                ...filtrosBackend,
-                pagina: 1,
-                tamano: tamanoLote,
-                buscar: busquedaAplicada,
-            });
-            if (!activo) return [];
-
-            const primeraLista = extraerListaRespuesta(primeraResp);
-            acumulado.push(...primeraLista);
-
-            const totalServidor = numeroSeguro(primeraResp?.total, acumulado.length);
-            const paginasServidor = numeroSeguro(primeraResp?.paginas, 1);
-            const tamanoRealPagina = primeraLista.length > 0 ? primeraLista.length : tamanoLote;
-
-            const paginasEstimadasPorTotal =
-                totalServidor > acumulado.length
-                    ? Math.ceil(totalServidor / tamanoRealPagina)
-                    : 1;
-            const limitePaginas = Math.min(
-                Math.max(paginasServidor, paginasEstimadasPorTotal),
-                maxPaginas
-            );
-
-            for (let p = 2; p <= limitePaginas; p += 1) {
-                if (!activo) return [];
-                if (totalServidor > 0 && acumulado.length >= totalServidor) break;
-
-                const respPag = await apiSalesforceBI.registros({
-                    ...filtrosBackend,
-                    pagina: p,
-                    tamano: tamanoLote,
-                    buscar: busquedaAplicada,
-                });
-                if (!activo) return [];
-
-                const listaPag = extraerListaRespuesta(respPag);
-                if (!listaPag.length) break;
-                acumulado.push(...listaPag);
-
-                if (listaPag.length < tamanoRealPagina) break;
-            }
-
-            return acumulado;
-        }
-
-        cargarUniversoCompleto()
-            .then((listaTotal) => {
-                if (activo) setRegistrosUniversoAsesores(listaTotal);
-            })
-            .catch(() => {
-                if (activo) setRegistrosUniversoAsesores([]);
-            })
-            .finally(() => {
-                if (activo) setCargandoAsesores(false);
-            });
-
-        return () => {
-            activo = false;
-        };
-    }, [esModuloProspectos, fechasInvalidas, resumen, serieAsesoresDesdeResumen, filtrosBackend, busquedaAplicada, recarga]);
-
-    useEffect(() => {
-        versionActividades.current += 1;
-        setActividadesCache({});
-    }, [asesorSeleccionado, submoduloProspeccion, tipoRegistroEfectivo, grupoCanal, agencia, fechaDesde, fechaHasta]);
-
-    const columnasTabla = Array.isArray(tabla?.columnas) ? tabla.columnas : [];
-    const registrosCrudosTabla = extraerListaRespuesta(tabla);
-
-    const registrosTabla = useMemo(() => {
-        if (!soportaTipoRegistro || !tipoRegistroEfectivo) return registrosCrudosTabla;
-        const objetivo = unificarTipoRegistro(tipoRegistroEfectivo);
-        return registrosCrudosTabla.filter((reg) => {
-            const rawTipo = obtenerCampoTipoRegistro(reg);
-            if (!rawTipo) return true;
-            return unificarTipoRegistro(rawTipo) === objetivo;
+    function seleccionarAnio(anio) {
+        cambiarFiltros({
+            anioSel: anio, mesSel: null,
+            fechaDesde: `${anio}-01-01`, fechaHasta: `${anio}-12-31`,
         });
-    }, [registrosCrudosTabla, soportaTipoRegistro, tipoRegistroEfectivo]);
+    }
 
-    const datosCanalDetallado = useMemo(() => {
-        const base = Array.isArray(resumen?.canales?.detallado) ? resumen.canales.detallado : [];
-        if (base.length > 0) return base;
-        if (tipoRegistroEfectivo && registrosTabla.length > 0) {
-            const mapa = new Map();
-            for (const reg of registrosTabla) {
-                const canalVal = textoSeguro(
-                    reg?.canal ?? reg?.subcanal ?? reg?.grupo_canal ?? submoduloProspeccion,
-                    submoduloProspeccion || "General"
-                );
-                mapa.set(canalVal, (mapa.get(canalVal) || 0) + 1);
-            }
-            return Array.from(mapa.entries()).map(([nombre, total]) => ({ nombre, total }));
+    function seleccionarMes(indice) {
+        const anio = Number(filtros.anioSel) || new Date().getFullYear();
+        const mes = String(indice + 1).padStart(2, "0");
+        const fin = String(new Date(anio, indice + 1, 0).getDate()).padStart(2, "0");
+        cambiarFiltros({
+            anioSel: anio, mesSel: indice + 1,
+            fechaDesde: `${anio}-${mes}-01`, fechaHasta: `${anio}-${mes}-${fin}`,
+        });
+    }
+
+    // Las gráficas consultan el universo filtrado completo, no los 20 registros visibles.
+    useEffect(() => {
+        let activo = true;
+        if (moduloActivo !== "prospectos" || fechasInvalidas) {
+            setGraficas(null);
+            setCargandoGraficas(false);
+            return;
         }
-        return [];
-    }, [resumen, tipoRegistroEfectivo, registrosTabla, submoduloProspeccion]);
+        setCargandoGraficas(true);
+        setErrorGraficas("");
+        apiSalesforceBI.graficas(parametros)
+            .then((datos) => { if (activo) setGraficas(datos); })
+            .catch((error) => { if (activo) { setGraficas(null); setErrorGraficas(mensajeError(error)); } })
+            .finally(() => { if (activo) setCargandoGraficas(false); });
+        return () => { activo = false; };
+    }, [moduloActivo, parametros, fechasInvalidas, recarga]);
 
-    const datosCanal3Grupos = useMemo(() => {
-        const base = Array.isArray(resumen?.canales?.grupos) ? resumen.canales.grupos : [];
-        if (base.length > 0) return base;
-        if (datosCanalDetallado.length > 0) return datosCanalDetallado;
-        return [];
-    }, [resumen, datosCanalDetallado]);
-
-    const conteoGruposCanal = resumen?.canales?.conteos && typeof resumen.canales.conteos === "object"
-        ? resumen.canales.conteos
-        : {};
-
-    const datosTipoRegistro = useMemo(() => {
-        const fuenteTipos =
-            resumen?.tipos_registro ??
-            resumen?.tiposDeRegistro ??
-            resumen?.por_tipo_registro ??
-            [];
-        const serie = normalizarSerieBarras(fuenteTipos);
-        const acumulados = {
-            "Autos Nuevos": 0,
-            "Autos Usados": 0,
-            "Flotillas": 0,
-        };
-
-        for (const item of serie) {
-            const cat = unificarTipoRegistro(item.valor || item.nombre);
-            if (cat && acumulados[cat] !== undefined) {
-                acumulados[cat] += numeroSeguro(item.total, 0);
-            }
+    useEffect(() => {
+        let activo = true;
+        if (modulo !== "general" || fechasInvalidas) {
+            setPanoramaGeneral(null);
+            return;
         }
+        apiSalesforceBI.resumen({
+            modulo: "general", agencia: filtros.agencia || "",
+            fecha_desde: filtros.fechaDesde || "", fecha_hasta: filtros.fechaHasta || "", ligero: "1",
+        })
+            .then((datos) => { if (activo) setPanoramaGeneral(datos); })
+            .catch(() => { if (activo) setPanoramaGeneral(null); });
+        return () => { activo = false; };
+    }, [modulo, filtros.agencia, filtros.fechaDesde, filtros.fechaHasta, fechasInvalidas, recarga]);
 
-        return CATEGORIAS_TIPO_REGISTRO.map((cat) => ({
-            nombre: cat,
-            valor: cat,
-            total: acumulados[cat],
-        }));
-    }, [resumen]);
-
-    const conteoTipoSeleccionado = useMemo(() => {
-        if (!tipoRegistroEfectivo) return null;
-        const encontrado = datosTipoRegistro.find(
-            (d) => normalizarTexto(d.nombre) === normalizarTexto(tipoRegistroEfectivo)
-        );
-        return encontrado ? numeroSeguro(encontrado.total, 0) : null;
-    }, [datosTipoRegistro, tipoRegistroEfectivo]);
-
-    const totalLeads = useMemo(() => {
-        if (tipoRegistroEfectivo && conteoTipoSeleccionado !== null && conteoTipoSeleccionado > 0) {
-            return conteoTipoSeleccionado;
+    useEffect(() => {
+        let activo = true;
+        if (fechasInvalidas) {
+            setResumen(null);
+            setErrorGrupos("La fecha inicial debe ser anterior o igual a la fecha final.");
+            setCargandoGrupos(false);
+            return;
         }
-        if (resumen?.funnel?.leads !== undefined && numeroSeguro(resumen.funnel.leads, 0) > 0) {
-            return numeroSeguro(resumen.funnel.leads, 0);
+        setCargandoGrupos(true);
+        setErrorGrupos("");
+        apiSalesforceBI.exploradorGrupos({
+            ...parametros, pagina: paginaGrupos, tamano: 20, buscar_grupo: busquedaGrupo,
+        })
+            .then((datos) => { if (activo) setResumen(datos); })
+            .catch((error) => { if (activo) { setResumen(null); setErrorGrupos(mensajeError(error)); } })
+            .finally(() => { if (activo) setCargandoGrupos(false); });
+        return () => { activo = false; };
+    }, [parametros, paginaGrupos, busquedaGrupo, fechasInvalidas, recarga]);
+
+    useEffect(() => {
+        let activo = true;
+        if (!grupoActivo || fechasInvalidas) {
+            setDetalle(null);
+            setCargandoDetalle(false);
+            return;
         }
-        if (tipoRegistroEfectivo && registrosTabla.length > 0) {
-            return numeroSeguro(tabla?.total, registrosTabla.length);
-        }
-        const primerIndicador = Array.isArray(resumen?.indicadores) ? resumen.indicadores[0] : null;
-        return numeroSeguro(primerIndicador?.valor, 0);
-    }, [resumen, tipoRegistroEfectivo, conteoTipoSeleccionado, registrosTabla, tabla]);
+        setCargandoDetalle(true);
+        setErrorDetalle("");
+        apiSalesforceBI.exploradorRegistros({
+            ...parametros,
+            valor_grupo: grupoActivo.valor,
+            vista: "registros",
+            pagina: paginaDetalle,
+            tamano: 20,
+            buscar: busquedaDetalle,
+            solo_con_actividades: soloConActividades ? "1" : "0",
+        })
+            .then((datos) => { if (activo) setDetalle(datos); })
+            .catch((error) => { if (activo) { setDetalle(null); setErrorDetalle(mensajeError(error)); } })
+            .finally(() => { if (activo) setCargandoDetalle(false); });
+        return () => { activo = false; };
+    }, [parametros, grupoActivo, paginaDetalle, busquedaDetalle, soloConActividades, fechasInvalidas, recarga]);
 
-    const funnelEfectivo = useMemo(() => {
-        const base = resumen?.funnel || {};
-        const leadsRes = numeroSeguro(base.leads, 0);
-        if (leadsRes > 0) return base;
+    useEffect(() => {
+        if (!abrirPrimero.current || !detalle?.registros?.length || !tieneActividades) return;
+        abrirPrimero.current = false;
+        const registro = detalle.registros.find((fila) => Number(fila.total_actividades || 0) > 0);
+        if (!registro) return;
+        const id = idRegistro(registro);
+        const idCruce = idParaActividades(moduloActivo, registro);
+        if (!idCruce) return;
+        setFilaExpandida(id);
+        cargarRelacion(id, idCruce);
+    }, [detalle, moduloActivo]);
 
-        if (totalLeads > 0) {
-            let calificados = 0;
-            let descalificados = 0;
-            let abiertos = 0;
-
-            for (const reg of registrosTabla) {
-                const estado = normalizarTexto(
-                    reg?.estado_de_prospecto ?? reg?.["estado de prospecto"] ?? reg?.estado ?? ""
-                );
-                const esCalificado = Boolean(reg?.calificado) || estado.includes("calific");
-                const esDescalificado = estado.includes("descalific");
-
-                if (esCalificado) calificados += 1;
-                else if (esDescalificado) descalificados += 1;
-                else abiertos += 1;
-            }
-
-            if (calificados + descalificados + abiertos === 0) {
-                abiertos = totalLeads;
-            }
-
-            return {
-                leads: totalLeads,
-                descalificados,
-                abiertos,
-                calificados,
-            };
-        }
-
-        return base;
-    }, [resumen, totalLeads, registrosTabla]);
-
-    const datosAsesores = useMemo(() => {
-        if (serieAsesoresDesdeResumen.length > 0) {
-            return [...serieAsesoresDesdeResumen].sort((a, b) => b.total - a.total);
-        }
-
-        const baseFiltrada = soportaTipoRegistro && tipoRegistroEfectivo
-            ? registrosUniversoAsesores.filter((reg) => {
-                const rawTipo = obtenerCampoTipoRegistro(reg);
-                if (!rawTipo) return true;
-                return unificarTipoRegistro(rawTipo) === unificarTipoRegistro(tipoRegistroEfectivo);
-            })
-            : registrosUniversoAsesores;
-
-        if (baseFiltrada.length > 0) {
-            return agruparRegistrosPorAsesor(baseFiltrada);
-        }
-
-        return [];
-    }, [serieAsesoresDesdeResumen, registrosUniversoAsesores, soportaTipoRegistro, tipoRegistroEfectivo]);
-
-    const opcionesAsesores = useMemo(() => {
-        const nombres = datosAsesores.map((d) => textoSeguro(d?.nombre, "")).filter(Boolean);
-        if (asesorSeleccionado && !nombres.includes(asesorSeleccionado)) {
-            return [asesorSeleccionado, ...nombres];
-        }
-        return nombres;
-    }, [datosAsesores, asesorSeleccionado]);
-
-    const versionActividades = useRef(0);
-
-    async function cargarActividades(idCruce, paginaAct = 1) {
-        if (!configCruce || !idCruce) return;
-        const claveFila = textoSeguro(idCruce, "");
-        if (!claveFila) return;
-        const version = versionActividades.current;
-        setActividadesCache((prev) => ({
-            ...prev,
-            [claveFila]: { ...prev[claveFila], cargando: true, error: "" },
+    async function cargarRelacion(idFila, idCruce, pagina = 1) {
+        const version = solicitudRelacion.current;
+        setRelaciones((previo) => ({
+            ...previo,
+            [idFila]: { ...previo[idFila], cargando: true, error: "" },
         }));
         try {
-            const resp = await apiSalesforceBI.registros({
-                modulo: configCruce.moduloActividades,
-                id_relacion: claveFila,
-                ...(asesorSeleccionado ? { responsable: asesorSeleccionado, asesor: asesorSeleccionado } : {}),
-                ...(canalEfectivo ? { grupo_canal: canalEfectivo } : {}),
-                pagina: paginaAct,
-                tamano: 25,
+            const datos = await apiSalesforceBI.exploradorRegistros({
+                ...parametros,
+                valor_grupo: grupoActivo?.valor,
+                vista: "actividades",
+                id_relacion: idCruce,
+                pagina,
+                tamano: 8,
             });
-            if (version !== versionActividades.current) return;
-
-            const colsBase = Array.isArray(resp?.columnas) ? [...resp.columnas] : [];
-            const tieneComentarios = colsBase.some((c) => esColumnaComentario(c?.clave) || esColumnaComentario(c?.etiqueta));
-            const cols = tieneComentarios
-                ? colsBase
-                : [...colsBase, { clave: "comentarios", etiqueta: "Comentarios" }];
-
-            setActividadesCache((prev) => ({
-                ...prev,
-                [claveFila]: {
-                    cargando: false,
-                    cargado: true,
-                    error: "",
-                    columnas: cols,
-                    registros: extraerListaRespuesta(resp),
-                    total: numeroSeguro(resp?.total, 0),
-                    pagina: numeroSeguro(resp?.pagina, 1),
-                    paginas: numeroSeguro(resp?.paginas, 1),
-                },
-            }));
-        } catch (err) {
-            if (version !== versionActividades.current) return;
-            setActividadesCache((prev) => ({
-                ...prev,
-                [claveFila]: {
-                    ...prev[claveFila],
-                    cargando: false,
-                    cargado: false,
-                    error: textoError(err, "No se pudieron cargar las actividades vinculadas."),
-                },
+            if (version !== solicitudRelacion.current) return;
+            setRelaciones((previo) => ({ ...previo, [idFila]: { ...datos, cargando: false } }));
+        } catch (error) {
+            if (version !== solicitudRelacion.current) return;
+            setRelaciones((previo) => ({
+                ...previo, [idFila]: { ...previo[idFila], cargando: false, error: mensajeError(error) },
             }));
         }
     }
 
-    function alternarActividades(registro, fallbackId) {
-        if (!configCruce) return;
-        const idCruce = configCruce.obtenerId(registro);
-        const claveFila = textoSeguro(idCruce || fallbackId, "");
-        if (!claveFila) return;
-        const expandida = Boolean(filasExpandidas[claveFila]);
-        setFilasExpandidas((prev) => ({ ...prev, [claveFila]: !expandida }));
-        if (!expandida && idCruce && !actividadesCache[claveFila]?.cargado && !actividadesCache[claveFila]?.cargando) {
-            cargarActividades(idCruce);
+    function alternarFila(registro) {
+        const id = idRegistro(registro);
+        if (filaExpandida === id) {
+            setFilaExpandida("");
+            return;
         }
+        setFilaExpandida(id);
+        const idCruce = idParaActividades(moduloActivo, registro);
+        if (tieneActividades && idCruce && Number(registro.total_actividades || 0) > 0 && !relaciones[id]) {
+            cargarRelacion(id, idCruce);
+        }
+    }
+
+    function abrirAsesorDesdeGrafica(asesor) {
+        // Evita filtrar por "asignado": el propietario del lead es independiente
+        // del responsable que realizó la actividad.
+        setDimension("asesor");
+        setPaginaGrupos(1);
+        setBuscarGrupo("");
+        setBusquedaGrupo("");
+        seleccionarGrupo({
+            valor: asesor.valor,
+            nombre: asesor.nombre,
+            total: asesor.total,
+        });
     }
 
     function actualizarDatos() {
-        versionActividades.current += 1;
-        setActividadesCache({});
-        setRecarga((n) => n + 1);
+        abrirPrimero.current = Boolean(grupoActivo);
+        solicitudRelacion.current += 1;
+        setRelaciones({});
+        setFilaExpandida("");
+        setRecarga((actual) => actual + 1);
     }
 
-    async function exportarNodoPNG(ref, key, nombreArchivo) {
-        if (!ref?.current) return;
-        setExportandoKey(key);
-        try {
-            if (document.fonts?.ready) await document.fonts.ready;
-            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-            const canvas = await html2canvas(ref.current, {
-                scale: 1.6,
-                useCORS: true,
-                backgroundColor: "#ffffff",
-                logging: false,
-            });
-            const enlace = document.createElement("a");
-            enlace.download = `${nombreArchivo}_${new Date().toISOString().slice(0, 10)}.png`;
-            enlace.href = canvas.toDataURL("image/png");
-            enlace.click();
-        } catch (err) {
-            console.error("Error exportando imagen:", textoError(err));
-        } finally {
-            setExportandoKey(null);
-        }
-    }
+    const grupos = resumen?.grupos || [];
+    const registros = detalle?.registros || [];
+    const columnas = detalle?.columnas || [];
+    const actividadesPagina = tieneActividades
+        ? registros.reduce((suma, registro) => suma + Number(registro.total_actividades || 0), 0)
+        : 0;
+    const leadsConActividadPagina = tieneActividades
+        ? registros.filter((r) => Number(r.total_actividades || 0) > 0).length
+        : 0;
 
-    const totalRegistrosTabla =
-        soportaTipoRegistro && tipoRegistroEfectivo && conteoTipoSeleccionado !== null && conteoTipoSeleccionado > 0
-            ? conteoTipoSeleccionado
-            : numeroSeguro(tabla?.total, registrosTabla.length);
-    const paginasTotalesTabla = Math.max(1, numeroSeguro(tabla?.paginas, 1));
+    const conteos = resumen?.conteos_filtros || {};
+    const personalizado = filtros.mesSel === "personalizado" || filtros.mesSel === "";
+    const rangoActivo = Boolean(filtros.fechaDesde || filtros.fechaHasta);
+    const anioElegido = Number(filtros.anioSel) || new Date().getFullYear();
 
-    const etiquetaPeriodoActivo = useMemo(() => {
-        if (fechaDesde && fechaHasta) {
-            if (mesSel === null) return `TODO EL AÑO ${textoSeguro(anioSel, String(anioActual))}`;
-            if (typeof mesSel === "number" && MESES_CORTOS[mesSel]) {
-                return `${MESES_CORTOS[mesSel]} ${textoSeguro(anioSel, String(anioActual))}`;
-            }
-            return `${textoSeguro(fechaDesde)} — ${textoSeguro(fechaHasta)}`;
-        }
-        if (fechaDesde) return `Desde ${textoSeguro(fechaDesde)}`;
-        if (fechaHasta) return `Hasta ${textoSeguro(fechaHasta)}`;
-        return "HISTÓRICO COMPLETO";
-    }, [fechaDesde, fechaHasta, mesSel, anioSel, anioActual]);
-
-    function aplicarSubmodulo(nuevoSub) {
-        setSubmoduloProspeccion(nuevoSub);
-        setGrupoCanal("");
-        setPagina(1);
-    }
-
-    function aplicarAgencia(nuevaAgencia) {
-        actualizarFiltros({ agencia: nuevaAgencia });
-    }
-
-    function aplicarGrupoCanal(nuevoGrupo) {
-        setGrupoCanal(nuevoGrupo);
-        setPagina(1);
-    }
-
-    function aplicarAsesor(nuevoAsesor) {
-        setAsesorSeleccionado(nuevoAsesor);
-        setPagina(1);
-    }
-
-    function aplicarTipoRegistro(nuevoTipo) {
-        setTipoRegistro(nuevoTipo ? unificarTipoRegistro(nuevoTipo) : "");
-        setPagina(1);
-    }
-
-    function aplicarMes(mesIndex, anio = anioSel) {
-        if (mesIndex === null) {
-            actualizarFiltros({
-                anioSel: anio,
-                mesSel: null,
-                fechaDesde: `${anio}-01-01`,
-                fechaHasta: `${anio}-12-31`,
-            });
-            return;
-        }
-        const rango = obtenerRangoMes(mesIndex + 1, anio);
-        actualizarFiltros({
-            anioSel: anio,
-            mesSel: mesIndex,
-            fechaDesde: rango.fecha_desde,
-            fechaHasta: rango.fecha_hasta,
-        });
-    }
-
-    function aplicarAnio(nuevoAnioStr) {
-        const anio = Number(nuevoAnioStr);
-        const mes = typeof mesSel === "number" && !(anio === anioActual && mesSel > mesActual)
-            ? mesSel
-            : null;
-        aplicarMes(mes, anio);
+    function contarOpcion(valor) {
+        if (cargandoGrupos) return "…";
+        if (!resumen) return "—";
+        return valor ?? 0;
     }
 
     function limpiarFiltros() {
-        actualizarFiltros({
-            agencia: "",
-            anioSel: anioActual,
-            mesSel: null,
-            fechaDesde: `${anioActual}-01-01`,
-            fechaHasta: `${anioActual}-12-31`,
+        cambiarFiltros({
+            agencia: "", grupoCanal: "", tipoRegistro: "",
+            anioSel: new Date().getFullYear(), mesSel: null,
+            fechaDesde: "", fechaHasta: "",
         });
-        setGrupoCanal("");
-        setAsesorSeleccionado("");
-        setTipoRegistro("");
-        setBuscar("");
-        setBusquedaAplicada("");
     }
-
-    function limpiarBusqueda() {
-        setBuscar("");
-        setBusquedaAplicada("");
-        setPagina(1);
-    }
-
-    function buscarRegistros(evento) {
-        evento.preventDefault();
-        setPagina(1);
-        setBusquedaAplicada(buscar.trim());
-    }
-
-    const mostrarSubcanalesTradicional =
-        submoduloProspeccion === "Tradicional" ||
-        grupoCanal === "Tradicional" ||
-        ["Cambaceo", "Cartera", "Recomendación"].includes(grupoCanal);
-
-    const sufijoArchivo = esModuloProspectos
-        ? `_${normalizarTexto(submoduloProspeccion)}`
-        : "";
 
     return (
-        <div className="min-h-screen bg-[#F8FAFC] text-[#1A1F3C]">
-            <main className="space-y-4 py-3 px-1 sm:px-2">
-                {/* ENCABEZADO SUPERIOR + SUBMÓDULOS */}
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                    <div>
-                        <h1 className="text-xl font-extrabold tracking-tight text-[#001E50]">
-                            Inteligencia de Negocio · Salesforce CRM
-                        </h1>
-                        <p className="text-[11px] font-medium text-slate-500">
-                            Indicadores calculados desde PostgreSQL · Fuente: archivos Salesforce importados
-                        </p>
-                    </div>
+        <main className="space-y-5">
+            <section className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h2 className="mt-1 font-vw-header text-xl font-bold text-[#1A1F3C] md:text-2xl">
+                        {nombreModuloActivo || "Análisis comercial"}
+                    </h2>
+                </div>
+                <button type="button" onClick={actualizarDatos} disabled={cargandoGrupos || cargandoDetalle}
+                    className="inline-flex items-center gap-2 rounded-lg bg-[#131E5C] px-4 py-2.5 text-xs font-bold text-white hover:bg-[#0a1340] disabled:opacity-50">
+                    <RefreshCw size={15} className={cargandoGrupos ? "animate-spin" : ""} /> Actualizar
+                </button>
+            </section>
 
-                    <div className="flex flex-wrap items-center gap-2">
-                        {esModuloProspectos && (
-                            <div
-                                role="tablist"
-                                aria-label="Submódulos de prospectos y actividades"
-                                className="inline-flex flex-wrap items-center gap-1 rounded-full border border-slate-200 bg-white p-1 shadow-sm"
-                            >
-                                {SUBMODULOS_PROSPECCION.map((sub) => {
-                                    const IconoSub = sub.Icon;
-                                    const activo = submoduloProspeccion === sub.id;
-                                    return (
-                                        <button
-                                            key={sub.id}
-                                            type="button"
-                                            role="tab"
-                                            aria-selected={activo}
-                                            onClick={() => aplicarSubmodulo(sub.id)}
-                                            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-extrabold transition-all ${activo
-                                                ? "bg-[#1677FF] text-white shadow-sm"
-                                                : "text-slate-600 hover:bg-slate-100 hover:text-[#1677FF]"
-                                                }`}
-                                        >
-                                            <IconoSub className="h-3.5 w-3.5 shrink-0" />
-                                            <span>{sub.label}</span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
 
-                        <button
-                            type="button"
-                            onClick={actualizarDatos}
-                            disabled={cargandoResumen || cargandoTabla}
-                            className="inline-flex h-9 items-center justify-center gap-2 rounded-full bg-[#1677FF] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#1264D6] disabled:opacity-50"
+            {/* FILTROS COMERCIALES COMPACTOS */}
+            <section className="rounded-2xl border border-[#E4E7F0] bg-white px-3 py-2.5 shadow-sm sm:px-4">
+
+                {/* FILA 1: AÑO, MESES Y FECHAS */}
+                <div className="flex min-w-0 items-center gap-2">
+
+                    {/* AÑO DESPLEGABLE */}
+                    <div className="relative shrink-0">
+                        <CalendarRange
+                            size={14}
+                            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[#0176D3]"
+                        />
+
+                        <select
+                            value={rangoActivo ? String(anioElegido) : "historico"}
+                            onChange={(e) => {
+                                if (e.target.value === "historico") {
+                                    cambiarFiltros({
+                                        fechaDesde: "",
+                                        fechaHasta: "",
+                                        mesSel: null,
+                                    });
+                                } else {
+                                    seleccionarAnio(Number(e.target.value));
+                                }
+                            }}
+                            className="h-9 cursor-pointer appearance-none rounded-lg border border-[#E4E7F0] bg-[#F7F8FC] pl-8 pr-7 text-[11px] font-bold text-[#131E5C] outline-none focus:border-[#0176D3]"
                         >
-                            {cargandoResumen || cargandoTabla ? (
-                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                                <RefreshCw className="h-3.5 w-3.5" />
-                            )}
-                            <span>Actualizar</span>
-                        </button>
+                            <option value="historico">Histórico</option>
+
+                            {ANIOS.map((anio) => (
+                                <option key={anio} value={anio}>
+                                    {anio}
+                                </option>
+                            ))}
+                        </select>
+
+                        <ChevronDown
+                            size={13}
+                            className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[#515778]"
+                        />
+                    </div>
+
+                    <div className="h-6 w-px shrink-0 bg-[#E4E7F0]" />
+
+                    {/* FILTRO DE MESES */}
+                    <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto whitespace-nowrap py-0.5">
+
+                        <BotonFiltro
+                            Icono={CalendarCheck2}
+                            activo={rangoActivo && !personalizado && !filtros.mesSel}
+                            contador={contarOpcion(conteos.todo_anio)}
+                            onClick={() => seleccionarAnio(anioElegido)}
+                        >
+                            Todo el año
+                        </BotonFiltro>
+
+                        {MESES.map((mes, indice) => (
+                            <BotonFiltro
+                                key={mes}
+                                Icono={CalendarDays}
+                                activo={
+                                    rangoActivo &&
+                                    !personalizado &&
+                                    Number(filtros.mesSel) === indice + 1
+                                }
+                                contador={contarOpcion(conteos.meses?.[String(indice + 1)])}
+                                onClick={() => seleccionarMes(indice)}
+                            >
+                                {mes}
+                            </BotonFiltro>
+                        ))}
+                    </div>
+
+                </div>
+
+                {/* FILA 2: AGENCIA, CANAL Y TIPO */}
+                <div className="mt-2 flex min-w-0 items-center gap-4 overflow-x-auto whitespace-nowrap border-t border-[#E4E7F0] pt-2">
+
+                    {/* AGENCIAS */}
+                    <div className="flex shrink-0 items-center gap-1.5">
+
+                        <Building2 size={14} className="text-[#0176D3]" />
+
+                        <span className="mr-1 text-[10px] font-bold uppercase text-[#8891AD]">
+                            Agencia
+                        </span>
+
+                        <BotonFiltro
+                            Icono={Layers3}
+                            activo={!filtros.agencia}
+                            contador={contarOpcion(conteos.todas_agencias)}
+                            onClick={() => cambiarFiltros({ agencia: "" })}
+                        >
+                            Todas
+                        </BotonFiltro>
+
+                        {[
+                            ...new Set([
+                                "2923",
+                                "2924",
+                                "2927",
+                                "2929",
+                                "1905",
+                                ...(resumen?.opciones_agencias || []),
+                            ]),
+                        ].map((agencia) => (
+                            <BotonFiltro
+                                key={agencia}
+                                Icono={Store}
+                                activo={String(filtros.agencia) === String(agencia)}
+                                contador={contarOpcion(conteos.agencias?.[String(agencia)])}
+                                onClick={() => cambiarFiltros({ agencia })}
+                            >
+                                {nombreAgencia(agencia)}
+                            </BotonFiltro>
+                        ))}
+                    </div>
+
+                    {/* RANGO DE FECHAS EN PANTALLAS GRANDES */}
+                    <div className="hidden shrink-0 items-center gap-1.5 border-l border-[#E4E7F0] pl-3 2xl:flex">
+
+                        <CalendarDays size={14} className="text-[#0176D3]" />
+
+                        <input
+                            aria-label="Fecha desde"
+                            type="date"
+                            value={filtros.fechaDesde || ""}
+                            onChange={(e) =>
+                                cambiarFiltros({
+                                    fechaDesde: e.target.value,
+                                    mesSel: "personalizado",
+                                })
+                            }
+                            className="h-8 rounded-lg border border-[#E4E7F0] bg-[#F7F8FC] px-2 text-[11px] text-[#515778] outline-none focus:border-[#0176D3]"
+                        />
+
+                        <span className="text-[11px] text-[#8891AD]">a</span>
+
+                        <input
+                            aria-label="Fecha hasta"
+                            type="date"
+                            value={filtros.fechaHasta || ""}
+                            onChange={(e) =>
+                                cambiarFiltros({
+                                    fechaHasta: e.target.value,
+                                    mesSel: "personalizado",
+                                })
+                            }
+                            className="h-8 rounded-lg border border-[#E4E7F0] bg-[#F7F8FC] px-2 text-[11px] text-[#515778] outline-none focus:border-[#0176D3]"
+                        />
                     </div>
                 </div>
 
-                {/* BARRA SUPERIOR UNIFICADA DE TODOS LOS FILTROS */}
-                <div className="space-y-2.5 rounded-2xl border border-slate-200 bg-white p-3 shadow-sm">
-                    <div className="flex flex-wrap items-center justify-between gap-2.5">
-                        <div className="flex w-full items-center gap-1.5 overflow-x-auto pb-1 xl:w-auto xl:pb-0 scrollbar-thin">
-                            <div className="relative inline-block shrink-0">
-                                <select
-                                    value={anioSel ?? anioActual}
-                                    onChange={(e) => aplicarAnio(e.target.value)}
-                                    className="cursor-pointer appearance-none rounded-lg border border-slate-300 bg-slate-100 px-3 py-1.5 pr-7 text-xs font-bold text-[#001E50] transition hover:bg-slate-200 focus:outline-none"
-                                >
-                                    {anios.map((anio) => (
-                                        <option key={anio} value={anio}>
-                                            {anio}
-                                        </option>
-                                    ))}
-                                </select>
-                                <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-600" />
-                            </div>
+                <div className="mt-2 flex min-w-0 items-center gap-4 overflow-x-auto whitespace-nowrap border-t border-[#E4E7F0] pt-2">
+                    {/* CANALES */}
+                    {moduloActivo === "prospectos" && (
+                        <div className="flex shrink-0 items-center gap-1.5 border-l border-[#E4E7F0] pl-4">
 
-                            <div className="mx-0.5 h-4 w-[1px] shrink-0 bg-slate-200" />
+                            <Globe2 size={14} className="text-[#0176D3]" />
 
-                            <button
-                                type="button"
-                                onClick={() => aplicarMes(null)}
-                                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold transition-all ${mesSel === null
-                                    ? "bg-[#1677FF] text-white shadow-sm"
-                                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                                    }`}
-                            >
-                                Todo el año
-                            </button>
-
-                            <button
-                                type="button"
-                                onClick={() => actualizarFiltros({ mesSel: "sin_filtro", fechaDesde: "", fechaHasta: "" })}
-                                className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-bold ${!fechaDesde && !fechaHasta ? "bg-[#1677FF] text-white shadow-sm" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-                            >
-                                Histórico
-                            </button>
-
-                            {MESES_CORTOS.map((mes, index) => {
-                                const futuro = (anioSel ?? anioActual) === anioActual && index > mesActual;
-                                const activo = mesSel === index;
-                                return (
-                                    <button
-                                        key={mes}
-                                        type="button"
-                                        disabled={futuro}
-                                        onClick={() => aplicarMes(index)}
-                                        className={`shrink-0 rounded-full px-2.5 py-1.5 text-xs font-bold transition-all ${activo
-                                            ? "bg-[#1677FF] text-white shadow-sm"
-                                            : futuro
-                                                ? "cursor-not-allowed bg-slate-50 text-slate-300"
-                                                : "text-slate-600 hover:bg-slate-100"
-                                            }`}
-                                    >
-                                        {mes}
-                                    </button>
-                                );
-                            })}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold text-slate-500">
-                            <span>Desde:</span>
-                            <input
-                                type="date"
-                                value={textoSeguro(fechaDesde, "")}
-                                max={fechaHasta || undefined}
-                                onChange={(e) => {
-                                    actualizarFiltros({ mesSel: "sin_filtro", fechaDesde: e.target.value });
-                                }}
-                                className="h-7 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-semibold text-[#001E50] outline-none focus:border-[#1677FF]"
-                            />
-                            <span>Hasta:</span>
-                            <input
-                                type="date"
-                                value={textoSeguro(fechaHasta, "")}
-                                min={fechaDesde || undefined}
-                                onChange={(e) => {
-                                    actualizarFiltros({ mesSel: "sin_filtro", fechaHasta: e.target.value });
-                                }}
-                                className="h-7 rounded-lg border border-slate-200 bg-slate-50 px-2 text-[11px] font-semibold text-[#001E50] outline-none focus:border-[#1677FF]"
-                            />
-                        </div>
-                    </div>
-
-                    {/* Fila 2: Filtro por Canal, Tipo de Registro, Asesor y Restablecer */}
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-2.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">
-                                Canal:
+                            <span className="mr-1 text-[10px] font-bold uppercase text-[#8891AD]">
+                                Canal
                             </span>
-                            {GRUPOS_CANAL.map((gc) => {
-                                const IconoCanal = gc.Icon;
-                                const activo =
-                                    grupoCanal === gc.id ||
-                                    (gc.id === "Tradicional" &&
-                                        ["Cambaceo", "Cartera", "Recomendación"].includes(grupoCanal));
-                                const totalGrupo = gc.id ? numeroSeguro(conteoGruposCanal?.[gc.id], 0) : null;
 
-                                return (
-                                    <button
-                                        key={gc.label}
-                                        type="button"
-                                        onClick={() =>
-                                            aplicarGrupoCanal(grupoCanal === gc.id && gc.id !== "" ? "" : gc.id)
-                                        }
-                                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-extrabold transition-all ${activo
-                                            ? "bg-[#1677FF] text-white shadow-sm"
-                                            : "border border-slate-200 bg-slate-50 text-slate-700 hover:border-[#1677FF] hover:text-[#1677FF]"
-                                            }`}
-                                    >
-                                        <IconoCanal className="h-3.5 w-3.5 shrink-0" />
-                                        <span>{gc.label}</span>
-                                        {totalGrupo !== null && (
-                                            <span
-                                                className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none ${activo ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
-                                                    }`}
-                                            >
-                                                {totalGrupo.toLocaleString("es-MX")}
-                                            </span>
-                                        )}
-                                    </button>
-                                );
-                            })}
-
-                            {mostrarSubcanalesTradicional &&
-                                SUBCANALES_TRADICIONAL.map((sub) => {
-                                    const IconoSub = sub.Icon;
-                                    const activo = grupoCanal === sub.id;
-                                    const countSub = numeroSeguro(conteoGruposCanal?.[sub.id], 0);
-                                    return (
-                                        <button
-                                            key={sub.id}
-                                            type="button"
-                                            onClick={() => aplicarGrupoCanal(activo ? "" : sub.id)}
-                                            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-bold transition-all ${activo
-                                                ? "bg-[#1677FF] text-white shadow-sm"
-                                                : "border border-slate-200 bg-white text-slate-600 hover:border-[#1677FF] hover:text-[#1677FF]"
-                                                }`}
-                                        >
-                                            <IconoSub className="h-3 w-3 shrink-0" />
-                                            <span>{sub.label}</span>
-                                            <span className="text-[10px] opacity-80">
-                                                ({countSub.toLocaleString("es-MX")})
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                            {soportaTipoRegistro && (
-                                <div className="flex flex-wrap items-center gap-1 rounded-full border border-slate-200 bg-slate-50 p-1">
-                                    <button
-                                        type="button"
-                                        onClick={() => aplicarTipoRegistro("")}
-                                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${!tipoRegistro
-                                            ? "bg-[#1677FF] text-white shadow-sm"
-                                            : "text-slate-600 hover:text-[#1677FF]"
-                                            }`}
-                                    >
-                                        <Layers className="h-3 w-3 shrink-0" />
-                                        <span>Todos</span>
-                                    </button>
-                                    {datosTipoRegistro.map((item) => {
-                                        const cat = textoSeguro(item?.nombre, "");
-                                        const activo = normalizarTexto(tipoRegistro) === normalizarTexto(cat);
-                                        return (
-                                            <button
-                                                key={cat}
-                                                type="button"
-                                                onClick={() => aplicarTipoRegistro(activo ? "" : cat)}
-                                                className={`inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-extrabold transition ${activo
-                                                    ? "bg-[#1677FF] text-white shadow-sm"
-                                                    : "text-slate-700 hover:bg-white hover:text-[#1677FF]"
-                                                    }`}
-                                            >
-                                                <span>{cat}</span>
-                                                <span className={`rounded-full px-1.5 py-0.5 text-[9px] leading-none ${activo ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"}`}>
-                                                    {formatoValor(item?.total)}
-                                                </span>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            )}
-
-                            {esModuloProspectos && (
-                                <select
-                                    aria-label="Filtrar por asesor"
-                                    value={asesorSeleccionado}
-                                    onChange={(e) => aplicarAsesor(e.target.value)}
-                                    className="h-8 max-w-[220px] rounded-xl border border-slate-200 bg-slate-50 px-2.5 text-xs font-bold text-[#001E50] outline-none focus:border-[#1677FF]"
+                            {CANALES.map(({ valor, nombre, Icono }) => (
+                                <BotonFiltro
+                                    key={valor || "todos"}
+                                    Icono={Icono}
+                                    activo={(filtros.grupoCanal || "") === valor}
+                                    contador={contarOpcion(
+                                        valor
+                                            ? conteos.canales?.[valor]
+                                            : conteos.todos_canales
+                                    )}
+                                    onClick={() => cambiarFiltros({ grupoCanal: valor })}
                                 >
-                                    <option value="">Todos los asesores</option>
-                                    {opcionesAsesores.map((nombre) => (
-                                        <option key={nombre} value={nombre}>
-                                            {nombre}
-                                        </option>
-                                    ))}
-                                </select>
-                            )}
-
-                            {hayFiltros && (
-                                <button
-                                    type="button"
-                                    onClick={limpiarFiltros}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#1677FF] px-3.5 text-[11px] font-bold text-white shadow-sm transition hover:bg-[#1264D6]"
-                                >
-                                    <Eraser className="h-3 w-3" />
-                                    <span>Restablecer</span>
-                                </button>
-                            )}
+                                    {nombre}
+                                </BotonFiltro>
+                            ))}
                         </div>
-                    </div>
-                </div>
-
-                {errorResumen && (
-                    <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-bold text-red-700">
-                        {textoError(errorResumen)}
-                    </div>
-                )}
-
-                {/* PANEL ÚNICO: TOTAL DE LEADS */}
-                <PanelTotalLeads
-                    nombreModulo={textoSeguro(nombreModuloActivo, "Módulo")}
-                    submoduloActivo={esModuloProspectos ? submoduloProspeccion : ""}
-                    asesorActivo={asesorSeleccionado}
-                    onLimpiarAsesor={() => aplicarAsesor("")}
-                    etiquetaPeriodo={etiquetaPeriodoActivo}
-                    grupoCanalActivo={grupoCanal}
-                    onLimpiarGrupoCanal={() => aplicarGrupoCanal("")}
-                    tipoRegistroActivo={tipoRegistro}
-                    onLimpiarTipoRegistro={() => aplicarTipoRegistro("")}
-                    totalLeads={totalLeads}
-                    opcionesAgencias={Array.from(new Set([...opcionesAgencias, ...(agencia ? [agencia] : [])]))}
-                    agenciaActiva={agencia}
-                    onSeleccionarAgencia={aplicarAgencia}
-                    cargandoResumen={cargandoResumen}
-                />
-
-                {/* SECCIÓN DE GRÁFICAS DE PROSPECCIÓN POR SUBMÓDULO: FUNNEL + CANAL */}
-                {esModuloProspectos && !cargandoResumen && resumen && (
-                    <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-                        <div ref={funnelRef} className="lg:col-span-6">
-                            <FunnelProspectosCRM
-                                resumen={{ ...(resumen || {}), funnel: funnelEfectivo }}
-                                submoduloActivo={submoduloProspeccion}
-                                onExportar={() =>
-                                    exportarNodoPNG(funnelRef, "funnel", `funnel_prospectos${sufijoArchivo}`)
-                                }
-                                exportando={exportandoKey === "funnel"}
-                            />
-                        </div>
-
-                        <div ref={canalBarRef} className="lg:col-span-6">
-                            <GraficaBarrasCanal
-                                submoduloActivo={submoduloProspeccion}
-                                datosDetallados={datosCanalDetallado}
-                                datos3Grupos={datosCanal3Grupos}
-                                cargando={cargandoResumen}
-                                onExportar={() =>
-                                    exportarNodoPNG(canalBarRef, "canal", `prospectos_por_canal${sufijoArchivo}`)
-                                }
-                                exportando={exportandoKey === "canal"}
-                            />
-                        </div>
-                    </div>
-                )}
-
-                {/* GRÁFICA COMPLETA POR ASESOR ("Propietario del Prospecto") */}
-                {esModuloProspectos && !cargandoResumen && resumen && (
-                    <div ref={asesorBarRef} className="w-full overflow-visible">
-                        <GraficaBarrasAsesor
-                            datos={datosAsesores}
-                            submoduloActivo={submoduloProspeccion}
-                            asesorSeleccionado={asesorSeleccionado}
-                            onSeleccionarAsesor={aplicarAsesor}
-                            cargando={cargandoResumen || cargandoAsesores}
-                            onExportar={() =>
-                                exportarNodoPNG(asesorBarRef, "asesor", `prospectos_por_asesor${sufijoArchivo}`)
-                            }
-                            exportando={exportandoKey === "asesor"}
-                        />
-                    </div>
-                )}
-
-                {/* DISTRIBUCIÓN POR TIPO DE REGISTRO */}
-                {soportaTipoRegistro && !cargandoResumen && resumen && (
-                    <div ref={tipoRegistroBarRef}>
-                        <GraficaBarrasTipoRegistro
-                            datos={datosTipoRegistro}
-                            modulo={modulo}
-                            submoduloActivo={esModuloProspectos ? submoduloProspeccion : ""}
-                            tipoRegistroSeleccionado={tipoRegistro}
-                            onSeleccionarTipoRegistro={aplicarTipoRegistro}
-                            onExportar={() =>
-                                exportarNodoPNG(
-                                    tipoRegistroBarRef,
-                                    "tipo-registro",
-                                    `${modulo}_por_tipo_de_registro${sufijoArchivo}`
-                                )
-                            }
-                            exportando={exportandoKey === "tipo-registro"}
-                        />
-                    </div>
-                )}
-
-                {/* LISTA DE PROSPECTOS / PROCESOS CON CRUCE DESPLEGABLE DE TAREAS */}
-                <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-                    <div className="flex flex-col justify-between gap-3 border-b border-slate-100 p-5 md:flex-row md:items-center">
-                        <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                                <div className="inline-flex items-center gap-2 rounded-full bg-[#1677FF] px-3.5 py-1 text-xs font-bold text-white shadow-sm">
-                                    <Table2 className="h-3.5 w-3.5" />
-                                    <span>
-                                        Lista · {modulo === "general" ? "Procesos comerciales" : textoSeguro(nombreModuloActivo, "Módulo")}
-                                        {esModuloProspectos ? ` · ${textoSeguro(submoduloProspeccion)}` : ""}
-                                    </span>
-                                </div>
-                                {soportaActividades && (
-                                    <span className="rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[10px] font-bold text-[#001E50]">
-                                        Haz clic en cualquier fila para desplegar sus tareas vinculadas
-                                    </span>
-                                )}
-                            </div>
-                            <p className="mt-1.5 text-xs font-medium text-slate-500">
-                                {cargandoTabla || errorTabla || fechasInvalidas
-                                    ? "—"
-                                    : numeroSeguro(totalRegistrosTabla, 0).toLocaleString("es-MX")}{" "}
-                                registros encontrados{" "}
-                                {esModuloProspectos && `(submódulo: ${textoSeguro(submoduloProspeccion)}) `}
-                                {asesorSeleccionado && `(asesor / responsable: ${textoSeguro(asesorSeleccionado)}) `}
-                                {hayFiltroCanal && `(subcanal/grupo: ${textoSeguro(grupoCanal)}) `}
-                                {soportaTipoRegistro && tipoRegistro && `· Tipo: ${textoSeguro(tipoRegistro)}`}
-                            </p>
-                        </div>
-
-                        <form onSubmit={buscarRegistros} className="flex w-full gap-2 md:w-80">
-                            <div className="relative flex min-w-0 flex-1 items-center">
-                                <Search
-                                    size={14}
-                                    className="pointer-events-none absolute left-3 text-slate-400"
-                                />
-                                <input
-                                    value={buscar}
-                                    onChange={(e) => setBuscar(e.target.value)}
-                                    placeholder="Buscar por ID, nombre..."
-                                    className="h-9 w-full rounded-xl border border-slate-200 pl-8 pr-7 text-xs font-medium text-[#001E50] outline-none transition focus:border-[#1677FF]"
-                                />
-                                {(buscar || busquedaAplicada) && (
-                                    <button
-                                        type="button"
-                                        onClick={limpiarBusqueda}
-                                        className="absolute right-2.5 text-slate-400 hover:text-red-500"
-                                    >
-                                        <X className="h-3.5 w-3.5" />
-                                    </button>
-                                )}
-                            </div>
-                            <button
-                                type="submit"
-                                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#1677FF] px-4 text-xs font-bold text-white shadow-sm transition hover:bg-[#1264D6]"
-                            >
-                                <Search className="h-3.5 w-3.5" />
-                                <span>Buscar</span>
-                            </button>
-                        </form>
-                    </div>
-
-                    {errorTabla && (
-                        <p className="border-b border-red-100 bg-red-50 px-5 py-3 text-xs font-bold text-red-700">
-                            {textoError(errorTabla)}
-                        </p>
                     )}
 
-                    <div className="min-h-[220px] overflow-x-auto">
-                        <table className="min-w-full text-left text-[11px]">
-                            <thead className="border-b border-slate-200 bg-slate-50 text-[#001E50]">
-                                <tr>
-                                    {soportaActividades && (
-                                        <th className="w-10 px-3 py-3 text-center text-[10px] font-extrabold uppercase tracking-wider">
-                                            Tareas
-                                        </th>
+                    {/* TIPO DE REGISTRO */}
+                    {["prospectos", "procesos"].includes(moduloActivo) && (
+                        <div className="flex shrink-0 items-center gap-1.5 border-l border-[#E4E7F0] pl-4">
+
+                            <CarFront size={14} className="text-[#0176D3]" />
+
+                            <span className="mr-1 text-[10px] font-bold uppercase text-[#8891AD]">
+                                Registro
+                            </span>
+
+                            {TIPOS_REGISTRO.map(({ valor, nombre, Icono }) => (
+                                <BotonFiltro
+                                    key={valor || "todos"}
+                                    Icono={Icono}
+                                    activo={(filtros.tipoRegistro || "") === valor}
+                                    contador={contarOpcion(
+                                        valor
+                                            ? conteos.tipos_registro?.[valor]
+                                            : conteos.todos_tipos
                                     )}
-                                    {columnasTabla.map((columna, idxCol) => (
-                                        <th
-                                            key={`${textoSeguro(columna?.clave, "col")}-${idxCol}`}
-                                            className="whitespace-nowrap px-3.5 py-3 text-[10px] font-extrabold uppercase tracking-wider"
-                                        >
-                                            {textoSeguro(columna?.etiqueta, "Columna")}
-                                        </th>
-                                    ))}
-                                </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-100">
-                                {registrosTabla.map((registro, i) => {
-                                    const rowKey = textoSeguro(
-                                        registro?.id_prospecto ??
-                                        registro?.id_proceso_comercial ??
-                                        registro?.id_actividad ??
-                                        registro?.id_factura ??
-                                        registro?.proceso_id ??
-                                        registro?.id,
-                                        String(i)
-                                    );
-                                    const idCruce = soportaActividades
-                                        ? configCruce.obtenerId(registro)
-                                        : null;
-                                    const claveFila = textoSeguro(idCruce || rowKey, String(i));
-                                    const expandida =
-                                        soportaActividades && Boolean(filasExpandidas[claveFila]);
-                                    const estadoAct = actividadesCache[claveFila];
+                                    onClick={() => cambiarFiltros({ tipoRegistro: valor })}
+                                >
+                                    {nombre}
+                                </BotonFiltro>
+                            ))}
+                        </div>
+                    )}
+                </div>
 
+                {/* FECHAS PERSONALIZADAS EN PANTALLAS MÁS PEQUEÑAS */}
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#E4E7F0] pt-2 2xl:hidden">
+
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-[#8891AD]">
+                        <CalendarDays size={13} className="text-[#0176D3]" />
+                        {periodo}
+                    </span>
+
+                    <div className="flex items-center gap-1.5">
+                        <input
+                            aria-label="Fecha desde"
+                            type="date"
+                            value={filtros.fechaDesde || ""}
+                            onChange={(e) =>
+                                cambiarFiltros({
+                                    fechaDesde: e.target.value,
+                                    mesSel: "personalizado",
+                                })
+                            }
+                            className="h-8 min-w-0 rounded-lg border border-[#E4E7F0] bg-white px-2 text-[11px] outline-none focus:border-[#0176D3]"
+                        />
+
+                        <span className="text-xs text-[#8891AD]">a</span>
+
+                        <input
+                            aria-label="Fecha hasta"
+                            type="date"
+                            value={filtros.fechaHasta || ""}
+                            onChange={(e) =>
+                                cambiarFiltros({
+                                    fechaHasta: e.target.value,
+                                    mesSel: "personalizado",
+                                })
+                            }
+                            className="h-8 min-w-0 rounded-lg border border-[#E4E7F0] bg-white px-2 text-[11px] outline-none focus:border-[#0176D3]"
+                        />
+                    </div>
+                </div>
+            </section>
+
+            {errorGrupos && (
+                <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700">
+                    <CircleAlert size={17} /> {errorGrupos}
+                </div>
+            )}
+
+            {modulo === "general" && panoramaGeneral?.indicadores?.length > 0 && (
+                <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {panoramaGeneral.indicadores.map((item) => (
+                        <Indicador key={item.etiqueta} Icono={BarChart3} titulo={item.etiqueta}
+                            valor={item.formato === "moneda" ? moneda(item.valor) : numero(item.valor)} detalle="Panorama comercial" />
+                    ))}
+                </section>
+            )}
+
+            <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                <Indicador Icono={Database} titulo="Registros del período" valor={cargandoGrupos ? "…" : numero(resumen?.total)} detalle="Total de la selección" />
+                <Indicador Icono={Users} titulo={etiquetaDimension} valor={cargandoGrupos ? "…" : numero(resumen?.cantidad_grupos)} detalle="Grupos disponibles" />
+                <Indicador Icono={MessageSquareText} titulo="Actividades de página" valor={cargandoDetalle ? "…" : numero(actividadesPagina)}
+                    detalle="Suma de actividades de los registros visibles" />
+                <Indicador Icono={CheckCircle2} titulo="Con seguimiento · página" valor={cargandoDetalle ? "…" : numero(leadsConActividadPagina)}
+                    detalle="Registros visibles con actividades" />
+            </section>
+
+            {moduloActivo === "prospectos" && !fechasInvalidas && (
+                <GraficasProspectos
+                    datos={graficas}
+                    cargando={cargandoGraficas}
+                    error={errorGraficas}
+                    seleccionarAsesor={abrirAsesorDesdeGrafica}
+                    seleccionarCanal={(grupoCanal) => cambiarFiltros({ grupoCanal })}
+                    seleccionarTipo={(tipoRegistro) => cambiarFiltros({ tipoRegistro })}
+                />
+            )}
+
+            <section className="rounded-2xl border border-[#E4E7F0] bg-white px-4 py-4">
+                <div className="mb-3 flex items-center gap-2">
+                    <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#131E5C]/[0.06] text-[#131E5C]"><BarChart3 size={17} /></span>
+                    <div>
+                        <h3 className="text-sm font-bold text-[#1A1F3C]">Explorar por dimensión</h3>
+                    </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                    {dimensiones.map(([clave, nombre]) => (
+                        <button key={clave} type="button" aria-pressed={dimensionActiva === clave} onClick={() => cambiarDimension(clave)}
+                            className={`rounded-lg border px-3.5 py-2 text-xs font-bold ${dimensionActiva === clave
+                                ? "border-[#131E5C] bg-[#131E5C] text-white"
+                                : "border-[#E4E7F0] bg-white text-[#515778] hover:border-[#131E5C]/30 hover:text-[#131E5C]"
+                                }`}>{nombre}</button>
+                    ))}
+                </div>
+            </section>
+
+            <div className="grid items-start gap-4 xl:grid-cols-[320px_minmax(0,1fr)]">
+                <aside className="overflow-hidden rounded-2xl border border-[#E4E7F0] bg-white">
+                    <div className="border-b border-[#E4E7F0] px-4 py-4">
+                        <h3 className="font-vw-header text-sm font-bold text-[#1A1F3C]">Listado de {etiquetaDimension.toLowerCase()}</h3>
+                        <form onSubmit={(e) => { e.preventDefault(); setPaginaGrupos(1); setBusquedaGrupo(buscarGrupo.trim()); }}
+                            className="mt-3 flex gap-2">
+                            <div className="relative min-w-0 flex-1">
+                                <Search size={14} className="pointer-events-none absolute left-3 top-2.5 text-[#8891AD]" />
+                                <input value={buscarGrupo} onChange={(e) => setBuscarGrupo(e.target.value)} placeholder="Buscar asesor o grupo..."
+                                    className="w-full rounded-lg border border-[#E4E7F0] py-2 pl-9 pr-2 text-xs focus:border-[#131E5C] focus:outline-none" />
+                            </div>
+                            <button type="submit" className="rounded-lg bg-[#131E5C] px-3 text-xs font-bold text-white">Buscar</button>
+                        </form>
+                    </div>
+                    <div className="max-h-[640px] space-y-1 overflow-y-auto p-2">
+                        {cargandoGrupos && <div className="flex items-center justify-center gap-2 py-12 text-xs text-[#8891AD]"><Loader2 size={16} className="animate-spin" /> Consultando...</div>}
+                        {!cargandoGrupos && !grupos.length && <p className="px-4 py-12 text-center text-xs text-[#8891AD]">Sin datos para estos filtros.</p>}
+                        {!cargandoGrupos && grupos.map((grupo) => {
+                            const seleccionado = grupoActivo?.valor === grupo.valor;
+                            return (
+                                <button key={String(grupo.valor)} type="button" onClick={() => seleccionarGrupo(grupo)}
+                                    className={`w-full rounded-xl border px-3 py-3 text-left transition-colors ${seleccionado ? "border-[#131E5C]/30 bg-[#131E5C]/[0.05]" : "border-transparent hover:border-[#E4E7F0] hover:bg-[#F7F8FC]"
+                                        }`}>
+                                    <div className="flex items-start gap-2">
+                                        <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-[#F7F8FC] text-[#131E5C]">
+                                            <UserRound size={14} />
+                                        </span>
+                                        <div className="min-w-0 flex-1">
+                                            <p className="break-words text-xs font-bold text-[#1A1F3C]">
+                                                {dimensionActiva === "agencia" ? nombreAgencia(grupo.nombre) : grupo.nombre}
+                                            </p>
+                                            <p className="mt-1 text-[11px] text-[#8891AD]">{grupo.porcentaje}% del total</p>
+                                        </div>
+                                        <span className={`rounded-lg px-2 py-1 text-xs font-bold ${seleccionado ? "bg-[#131E5C] text-white" : "bg-[#F7F8FC] text-[#515778]"}`}>
+                                            {numero(grupo.total)}
+                                        </span>
+                                    </div>
+                                    <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[#E4E7F0]">
+                                        <div className="h-full rounded-full bg-[#131E5C]" style={{ width: `${Math.min(100, Math.max(0, grupo.porcentaje))}%` }} />
+                                    </div>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <Paginacion pagina={resumen?.pagina || paginaGrupos} paginas={resumen?.paginas || 1}
+                        total={resumen?.cantidad_grupos || 0} cargando={cargandoGrupos} cambiar={setPaginaGrupos} />
+                </aside>
+
+                <section className="min-w-0 overflow-hidden rounded-2xl border border-[#E4E7F0] bg-white">
+                    {!grupoActivo ? (
+                        <div className="flex min-h-[430px] flex-col items-center justify-center px-6 text-center">
+                            <span className="grid h-14 w-14 place-items-center rounded-2xl bg-[#131E5C]/[0.06] text-[#131E5C]"><Users size={25} /></span>
+                            <h3 className="mt-4 font-vw-header text-base font-bold text-[#1A1F3C]">Selecciona un asesor o categoría</h3>
+                            <p className="mt-2 max-w-md text-sm leading-6 text-[#8891AD]">
+                                Verás cada prospecto con su número de actividades. Abre un registro para leer el historial y los comentarios completos.
+                            </p>
+                        </div>
+                    ) : (
+                        <>
+                            <div className="border-b border-[#E4E7F0] px-4 py-4 sm:px-5">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                    <div>
+                                        <p className="text-[10px] font-bold uppercase tracking-[0.13em] text-[#8891AD]">Desglose seleccionado</p>
+                                        <h3 className="mt-1 font-vw-header text-lg font-bold text-[#131E5C]">
+                                            {dimensionActiva === "agencia" ? nombreAgencia(grupoActivo.nombre) : grupoActivo.nombre}
+                                        </h3>
+                                        <p className="mt-1 text-xs text-[#8891AD]">{numero(grupoActivo.total)} registros · Seguimientos incluidos en cada ficha</p>
+                                    </div>
+                                    <button type="button" onClick={() => seleccionarGrupo(null)} aria-label="Cerrar detalle"
+                                        className="rounded-lg border border-[#E4E7F0] p-2 text-[#8891AD] hover:bg-[#F7F8FC]"><X size={16} /></button>
+                                </div>
+
+                                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                        {tieneActividades && (
+                                            <BotonFiltro activo={soloConActividades} onClick={() => {
+                                                setSoloConActividades((valor) => !valor);
+                                                abrirPrimero.current = true;
+                                                setPaginaDetalle(1);
+                                                setFilaExpandida("");
+                                                setRelaciones({});
+                                            }}>
+                                                <MessageSquareText size={13} className="mr-1 inline" /> Solo con actividades
+                                            </BotonFiltro>
+                                        )}
+                                        <span className="text-[11px] text-[#8891AD]">Prospectos ordenados por actividades, de mayor a menor</span>
+                                    </div>
+                                    <button type="button" onClick={() => exportarCsv(detalle, moduloActivo, "registros")}
+                                        disabled={!registros.length}
+                                        className="inline-flex items-center gap-2 rounded-lg border border-[#E4E7F0] px-3 py-2 text-xs font-semibold text-[#515778] hover:bg-[#F7F8FC] disabled:opacity-40">
+                                        <ArrowDownToLine size={14} /> CSV de esta página
+                                    </button>
+                                </div>
+                                <form onSubmit={(e) => {
+                                    e.preventDefault();
+                                    abrirPrimero.current = true;
+                                    setPaginaDetalle(1);
+                                    setBusquedaDetalle(buscarDetalle.trim());
+                                }} className="mt-3 flex max-w-xl items-center gap-2">
+                                    <div className="relative min-w-0 flex-1">
+                                        <Search size={14} className="pointer-events-none absolute left-3 top-2.5 text-[#8891AD]" />
+                                        <input value={buscarDetalle} onChange={(e) => setBuscarDetalle(e.target.value)}
+                                            placeholder="Buscar cliente, modelo o ID de Salesforce..."
+                                            className="w-full rounded-lg border border-[#E4E7F0] py-2 pl-9 pr-2 text-xs focus:border-[#131E5C] focus:outline-none" />
+                                    </div>
+                                    <button type="submit" className="rounded-lg bg-[#131E5C] px-3 py-2 text-xs font-semibold text-white">Buscar</button>
+                                    {busquedaDetalle && (
+                                        <button type="button" onClick={() => {
+                                            abrirPrimero.current = true;
+                                            setBuscarDetalle(""); setBusquedaDetalle(""); setPaginaDetalle(1);
+                                        }} className="rounded-lg border border-[#E4E7F0] p-2 text-[#515778]" title="Limpiar búsqueda"><FilterX size={14} /></button>
+                                    )}
+                                </form>
+                            </div>
+
+                            {errorDetalle && <p className="border-b border-red-100 bg-red-50 px-5 py-3 text-xs font-semibold text-red-700">{errorDetalle}</p>}
+                            <div className="max-h-[980px] space-y-2.5 overflow-y-auto bg-[#FAFBFD] p-3 sm:p-4">
+                                {cargandoDetalle && <div className="flex justify-center gap-2 py-20 text-xs text-[#8891AD]"><Loader2 size={17} className="animate-spin" /> Cargando registros...</div>}
+                                {!cargandoDetalle && registros.length === 0 && <p className="py-16 text-center text-xs text-[#8891AD]">Sin registros para esta selección.</p>}
+                                {!cargandoDetalle && registros.map((registro, indice) => {
+                                    const id = idRegistro(registro) || `${indice}`;
+                                    if (moduloActivo.startsWith("actividades-")) {
+                                        return <TarjetaActividad key={`${id}-${indice}`} actividad={registro} />;
+                                    }
                                     return (
-                                        <Fragment key={`${rowKey}-${i}`}>
-                                            <tr
-                                                onClick={() =>
-                                                    soportaActividades && alternarActividades(registro, rowKey)
-                                                }
-                                                className={`transition ${soportaActividades ? "cursor-pointer" : ""
-                                                    } ${expandida
-                                                        ? "bg-sky-50/80 font-semibold"
-                                                        : "hover:bg-slate-50/90"
-                                                    }`}
-                                            >
-                                                {soportaActividades && (
-                                                    <td className="px-3 py-3 text-center">
-                                                        <button
-                                                            type="button"
-                                                            onClick={(e) => {
-                                                                e.stopPropagation();
-                                                                alternarActividades(registro, rowKey);
-                                                            }}
-                                                            title="Desplegar tareas vinculadas"
-                                                            className={`inline-flex h-6 w-6 items-center justify-center rounded-full transition ${expandida
-                                                                ? "bg-[#1677FF] text-white shadow-sm"
-                                                                : "bg-slate-100 text-[#001E50] hover:bg-[#1677FF] hover:text-white"
-                                                                }`}
-                                                        >
-                                                            {expandida ? (
-                                                                <ChevronDown className="h-3.5 w-3.5" />
-                                                            ) : (
-                                                                <ChevronRight className="h-3.5 w-3.5" />
-                                                            )}
-                                                        </button>
-                                                    </td>
-                                                )}
-
-                                                {columnasTabla.map((columna, idxCelda) => {
-                                                    const claveCol = textoSeguro(columna?.clave, "");
-                                                    const celdaTexto = mostrarCelda(
-                                                        registro?.[claveCol],
-                                                        claveCol
-                                                    );
-                                                    return (
-                                                        <td
-                                                            key={`${claveCol}-${idxCelda}`}
-                                                            className="max-w-60 truncate whitespace-nowrap px-3.5 py-3 font-medium text-slate-700"
-                                                            title={celdaTexto}
-                                                        >
-                                                            {celdaTexto}
-                                                        </td>
-                                                    );
-                                                })}
-                                            </tr>
-
-                                            {expandida && (
-                                                <tr className="bg-slate-50/90">
-                                                    <td
-                                                        colSpan={
-                                                            columnasTabla.length +
-                                                            (soportaActividades ? 1 : 0)
-                                                        }
-                                                        className="p-3 sm:px-6 sm:py-4"
-                                                    >
-                                                        <div className="overflow-hidden rounded-xl border border-[#001E50]/15 bg-white shadow-sm">
-                                                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-[#001E50]/[0.03] px-4 py-2.5">
-                                                                <div className="flex flex-wrap items-center gap-2">
-                                                                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#1677FF] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">
-                                                                        <Activity className="h-3 w-3" />
-                                                                        Tareas y actividades vinculadas
-                                                                    </span>
-                                                                    <span className="text-xs font-bold text-[#001E50]">
-                                                                        ID {configCruce.etiquetaSingular}:{" "}
-                                                                        <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] text-[#1677FF]">
-                                                                            {textoSeguro(idCruce, "Sin ID")}
-                                                                        </code>
-                                                                    </span>
-                                                                    {asesorSeleccionado && (
-                                                                        <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                                                                            Responsable: {textoSeguro(asesorSeleccionado)}
-                                                                        </span>
-                                                                    )}
-                                                                </div>
-
-                                                                {estadoAct?.cargado && (
-                                                                    <span className="text-[11px] font-bold text-slate-500">
-                                                                        {numeroSeguro(estadoAct.total, 0)}{" "}
-                                                                        {numeroSeguro(estadoAct.total, 0) === 1
-                                                                            ? "tarea encontrada"
-                                                                            : "tareas encontradas"}
-                                                                    </span>
-                                                                )}
-                                                            </div>
-
-                                                            {estadoAct?.cargado && estadoAct.paginas > 1 && (
-                                                                <div className="flex items-center justify-end gap-2 border-b border-slate-100 px-4 py-2 text-xs">
-                                                                    <button type="button" disabled={estadoAct.cargando || estadoAct.pagina <= 1}
-                                                                        onClick={() => cargarActividades(idCruce, estadoAct.pagina - 1)}
-                                                                        className="rounded border px-2 py-1 disabled:opacity-40">Anterior</button>
-                                                                    <span>{numeroSeguro(estadoAct.pagina, 1)} / {numeroSeguro(estadoAct.paginas, 1)}</span>
-                                                                    <button type="button" disabled={estadoAct.cargando || estadoAct.pagina >= estadoAct.paginas}
-                                                                        onClick={() => cargarActividades(idCruce, estadoAct.pagina + 1)}
-                                                                        className="rounded border px-2 py-1 disabled:opacity-40">Siguiente</button>
-                                                                </div>
-                                                            )}
-                                                            {!idCruce ? (
-                                                                <p className="p-4 text-xs text-slate-400">
-                                                                    Este registro no cuenta con un ID para cruzar tareas.
-                                                                </p>
-                                                            ) : estadoAct?.cargando ? (
-                                                                <div className="flex items-center gap-2 p-4 text-xs font-bold text-[#001E50]">
-                                                                    <Loader2 className="h-4 w-4 animate-spin text-[#1677FF]" />
-                                                                    Buscando tareas asociadas al ID {textoSeguro(idCruce)}...
-                                                                </div>
-                                                            ) : estadoAct?.error ? (
-                                                                <p className="p-4 text-xs font-bold text-red-600">
-                                                                    {textoError(estadoAct.error)}
-                                                                </p>
-                                                            ) : estadoAct?.registros?.length > 0 ? (
-                                                                <div className="max-h-72 overflow-x-auto overflow-y-auto">
-                                                                    <table className="min-w-full text-left text-[11px]">
-                                                                        <thead className="border-b border-slate-200 bg-slate-100/80 text-[#001E50]">
-                                                                            <tr>
-                                                                                {(estadoAct.columnas || []).map((colAct, idxActCol) => (
-                                                                                    <th
-                                                                                        key={`${textoSeguro(colAct?.clave, "actcol")}-${idxActCol}`}
-                                                                                        className="whitespace-nowrap px-3 py-2 text-[10px] font-extrabold uppercase tracking-wider"
-                                                                                    >
-                                                                                        {textoSeguro(colAct?.etiqueta, "Columna")}
-                                                                                    </th>
-                                                                                ))}
-                                                                            </tr>
-                                                                        </thead>
-                                                                        <tbody className="divide-y divide-slate-100">
-                                                                            {estadoAct.registros.map((act, idxAct) => (
-                                                                                <tr
-                                                                                    key={`${textoSeguro(act?.id_actividad ?? act?.id, String(idxAct))}-${idxAct}`}
-                                                                                    className="hover:bg-sky-50/40"
-                                                                                >
-                                                                                    {(estadoAct.columnas || []).map((colAct, idxActCelda) => {
-                                                                                        const claveAct = textoSeguro(colAct?.clave, "");
-                                                                                        const esComentario =
-                                                                                            esColumnaComentario(claveAct) ||
-                                                                                            esColumnaComentario(colAct?.etiqueta);
-
-                                                                                        const textoAct = esComentario
-                                                                                            ? obtenerCampoComentarios(act)
-                                                                                            : mostrarCelda(act?.[claveAct], claveAct);
-
-                                                                                        return (
-                                                                                            <td
-                                                                                                key={`${claveAct}-${idxActCelda}`}
-                                                                                                className={`px-3 py-2 text-slate-700 ${esComentario
-                                                                                                    ? "min-w-[260px] max-w-md whitespace-normal break-words font-normal text-slate-600"
-                                                                                                    : "max-w-56 truncate whitespace-nowrap font-medium"
-                                                                                                    }`}
-                                                                                                title={textoAct}
-                                                                                            >
-                                                                                                {textoAct}
-                                                                                            </td>
-                                                                                        );
-                                                                                    })}
-                                                                                </tr>
-                                                                            ))}
-                                                                        </tbody>
-                                                                    </table>
-                                                                </div>
-                                                            ) : (
-                                                                <p className="p-4 text-xs font-medium text-slate-400">
-                                                                    No se encontraron tareas registradas para este{" "}
-                                                                    {configCruce.etiquetaSingular}.
-                                                                </p>
-                                                            )}
-                                                        </div>
-                                                    </td>
-                                                </tr>
-                                            )}
-                                        </Fragment>
+                                        <TarjetaRegistro key={`${id}-${indice}`} modulo={moduloActivo} registro={registro} columnas={columnas}
+                                            expandido={filaExpandida === id} abrir={() => alternarFila(registro)}
+                                            relacion={relaciones[id]} cargarRelacion={cargarRelacion} />
                                     );
                                 })}
-
-                                {!cargandoTabla && !errorTabla && !fechasInvalidas && !registrosTabla.length && (
-                                    <tr>
-                                        <td
-                                            colSpan={Math.max(
-                                                1,
-                                                columnasTabla.length +
-                                                (soportaActividades ? 1 : 0)
-                                            )}
-                                            className="p-12 text-center text-xs text-slate-400"
-                                        >
-                                            No se encontraron registros para los filtros seleccionados.
-                                        </td>
-                                    </tr>
-                                )}
-                            </tbody>
-                        </table>
-                        {cargandoTabla && (
-                            <div className="flex items-center justify-center gap-2 p-8 text-xs font-bold text-[#001E50]">
-                                <Loader2 className="animate-spin" size={16} /> Cargando registros...
                             </div>
-                        )}
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/50 px-5 py-3 text-xs text-slate-600">
-                        <span className="font-medium">
-                            Página{" "}
-                            <strong className="text-[#001E50]">
-                                {numeroSeguro(tabla?.pagina, pagina)}
-                            </strong>{" "}
-                            de <strong className="text-[#001E50]">{paginasTotalesTabla}</strong> ·
-                            máximo 25 registros por página
-                        </span>
-                        <div className="flex gap-2">
-                            <button
-                                type="button"
-                                onClick={() => setPagina(Math.max(1, numeroSeguro(tabla?.pagina, pagina) - 1))}
-                                disabled={cargandoTabla || numeroSeguro(tabla?.pagina, pagina) <= 1}
-                                className="inline-flex items-center gap-1 rounded-full bg-[#1677FF] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1264D6] disabled:opacity-40"
-                            >
-                                <ArrowLeft size={14} /> Anterior
-                            </button>
-                            <button
-                                type="button"
-                                onClick={() => setPagina(numeroSeguro(tabla?.pagina, pagina) + 1)}
-                                disabled={cargandoTabla || numeroSeguro(tabla?.pagina, pagina) >= paginasTotalesTabla}
-                                className="inline-flex items-center gap-1 rounded-full bg-[#1677FF] px-3.5 py-1.5 text-xs font-bold text-white shadow-sm transition hover:bg-[#1264D6] disabled:opacity-40"
-                            >
-                                Siguiente <ArrowRight size={14} />
-                            </button>
-                        </div>
-                    </div>
+                            <Paginacion pagina={detalle?.pagina || paginaDetalle} paginas={detalle?.paginas || 1}
+                                total={detalle?.total || 0} cargando={cargandoDetalle}
+                                cambiar={(pagina) => {
+                                    abrirPrimero.current = true;
+                                    solicitudRelacion.current += 1;
+                                    setPaginaDetalle(pagina);
+                                    setFilaExpandida("");
+                                    setRelaciones({});
+                                }} />
+                        </>
+                    )}
                 </section>
-            </main>
-        </div>
+            </div>
+            <p className="text-[11px] text-[#8891AD]">
+                Los conteos de actividades se obtienen por identificador de Salesforce. Los datos y comentarios disponibles dependen de las últimas importaciones realizadas.
+            </p>
+        </main>
     );
 }
