@@ -44,6 +44,25 @@ const origenMeta = {
     Facebook: { Icon: ImgIcon(FB, "Facebook"), label: "Facebook" }, "Llamada Entrante": { Icon: ImgIcon(PHONE, "Llamada Entrante"), label: "Llamada Entrante" },
     "Base de Datos": { Icon: ImgIcon(DATABASE, "Base de Datos"), label: "Base de Datos" },
 };
+const VARIABLES_PLANTILLAS = {
+    primer_contacto: {
+        body_1: "nombre",
+        body_2: "asesor",
+        body_3: "agencia",
+        body_4: "modelo",
+    },
+
+    seguimiento_prospecto: {
+        body_1: "nombre",
+        body_2: "modelo",
+        body_3: "asesor",
+    },
+
+    bienvenida: {
+        body_1: "nombre",
+        body_2: "agencia",
+    },
+};
 
 function cls(...items) { return items.filter(Boolean).join(" "); }
 function normalizeText(value) { return String(value || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase(); }
@@ -113,13 +132,123 @@ function buildTemplatePreviewText(template, values) {
     return meta || interpolateNumberedText(template.help || "", template.fields || [], values);
 }
 function getTemplateFieldOptions(field) { if (Array.isArray(field?.options) && field.options.length) return field.options; const l = normalizeText(field?.label), k = normalizeText(field?.key); if (l.includes("dealer") || l.includes("agencia") || k.includes("dealer") || k.includes("agencia")) return DEALERS; if (l.includes("canal") || k.includes("canal")) return Object.keys(origenMeta); return []; }
-function getDefaultTemplateFieldValue(field, context) {
-    const l = normalizeText(field?.label), k = normalizeText(field?.key);
-    if (l.includes("asesor") || k.includes("asesor") || l.includes("quien eres")) return context.asesor || "";
-    if (l.includes("nombre") || l.includes("prospecto") || l.includes("cliente") || k.includes("nombre")) return context.nombre || "";
-    if (l.includes("dealer") || l.includes("agencia") || k.includes("dealer") || k.includes("agencia")) return context.agencia || "";
-    if (l.includes("modelo") || l.includes("auto") || l.includes("vehiculo") || k.includes("modelo") || k.includes("auto")) return context.modelo || "";
-    if (l.includes("canal") || k.includes("canal")) return context.canal || ""; if (l.includes("tema") || k.includes("tema")) return context.tema || ""; if (l.includes("dato") || k.includes("dato")) return context.dato || ""; return "";
+function getDefaultTemplateFieldValue(field, context, template) {
+    const nombrePlantilla = template?.key || template?.name || "";
+    const clave = field?.key || "";
+
+    // 1. Buscar una configuración específica de la plantilla.
+    const campoConfigurado =
+        VARIABLES_PLANTILLAS[nombrePlantilla]?.[clave];
+
+    if (campoConfigurado) {
+        return String(context[campoConfigurado] ?? "");
+    }
+
+    // 2. Identificar la variable por su etiqueta o clave.
+    const texto = normalizeText(
+        `${field?.label || ""} ${clave}`
+    ).replace(/_/g, " ");
+
+    if (/telefono.*asesor|numero.*asesor/.test(texto)) {
+        return context.telefono_asesor || "";
+    }
+
+    if (/asesor.*ventas|asesor.*asignado/.test(texto)) {
+        return context.asesor_ventas || "";
+    }
+
+    if (/asesor|quien eres|ejecutivo/.test(texto)) {
+        return context.asesor || "";
+    }
+
+    if (/correo|email/.test(texto)) {
+        return context.correo || "";
+    }
+
+    if (/telefono|celular/.test(texto)) {
+        return context.telefono || "";
+    }
+
+    if (/dealer|agencia|concesionario|sucursal/.test(texto)) {
+        return context.agencia || "";
+    }
+
+    if (/anio|año/.test(texto)) {
+        return context.anio || "";
+    }
+
+    if (/modelo|auto|vehiculo|unidad/.test(texto)) {
+        return context.modelo || "";
+    }
+
+    if (/canal|origen/.test(texto)) {
+        return context.canal || "";
+    }
+
+    if (/enganche/.test(texto)) {
+        return context.enganche || "";
+    }
+
+    if (/mensualidad|presupuesto/.test(texto)) {
+        return context.presupuesto || "";
+    }
+
+    if (/financiamiento|forma de pago/.test(texto)) {
+        return context.forma_pago || "";
+    }
+
+    if (/cotizacion/.test(texto)) {
+        return context.cotizacion || "";
+    }
+
+    if (/folio.*credito/.test(texto)) {
+        return context.folio_credito || "";
+    }
+
+    if (/tema/.test(texto)) {
+        return context.tema || "";
+    }
+
+    if (/nombre|prospecto|cliente/.test(texto)) {
+        return context.nombre || "";
+    }
+
+    // 3. Analizar el texto anterior a la variable.
+    const tipo = String(field?.component || "body").toLowerCase();
+    const indice = Number(field?.index || clave.split("_").pop());
+
+    const componente = (template?.components_meta || []).find(
+        (item) => String(item.type || "").toLowerCase() === tipo
+    );
+
+    const contenido = String(componente?.text || "");
+    const variable = `{{${indice}}}`;
+    const posicion = contenido.indexOf(variable);
+
+    if (posicion === -1) return "";
+
+    const textoAnterior = normalizeText(
+        contenido.slice(0, posicion).split("}}").pop()
+    );
+
+    if (/\b(hola|estimado|estimada|apreciado|apreciada)[\s,:]*$/.test(textoAnterior)) {
+        return context.nombre || "";
+    }
+
+    if (/(mi nombre es|mi nombre|soy tu asesor|soy tu asesora|te atiende)[\s,:]*$/.test(textoAnterior)) {
+        return context.asesor || "";
+    }
+
+    if (/(agencia|dealer|concesionario|sucursal)[\s,:]*$/.test(textoAnterior)) {
+        return context.agencia || "";
+    }
+
+    if (/(modelo|vehiculo|automovil|volkswagen)[\s,:]*$/.test(textoAnterior)) {
+        return context.modelo || "";
+    }
+
+    // Si no se reconoce la variable, dejarla para captura manual.
+    return "";
 }
 function buildDynamicTemplateComponents(template, values) {
     const grouped = (Array.isArray(template?.fields) ? template.fields : []).reduce((acc, f) => { const c = String(f.component || "body").toLowerCase(); (acc[c] ||= []).push(f); return acc; }, {});
@@ -359,23 +488,75 @@ export default function NuevoProspectoModal({ open, mode = "create", prospectoId
     }
 
     function seleccionarPlantilla(template) {
-        if (loadingTemplates || sendingTemplate || !lineaPlantillaAutorizada) return;
+        if (
+            loadingTemplates ||
+            sendingTemplate ||
+            !lineaPlantillaAutorizada
+        ) return;
+
         const contextoEnvio = getContexto(numeroPlantilla, user);
         const mismaLinea = numeroPlantilla === numeroLinea;
+
         const context = {
-            nombre: draft.tiene_nombre ? draft.nombre_cliente : "",
-            agencia: mismaLinea ? draft.agencia || contextoEnvio.agencia || ""
+            // Información del prospecto
+            nombre: draft.tiene_nombre
+                ? draft.nombre_cliente || ""
+                : "",
+
+            telefono: normalizaTelefonoMx(draft.telefono),
+            correo: draft.correo || "",
+
+            // Información de la línea de WhatsApp
+            agencia: mismaLinea
+                ? draft.agencia || contextoEnvio.agencia || ""
                 : contextoEnvio.agencia || "",
+
+            asesor:
+                (mismaLinea ? draft.asesor_digital : "") ||
+                contextoEnvio.asesor_digital ||
+                user?.nombre ||
+                user?.username ||
+                "",
+
+            telefono_asesor: numeroPlantilla,
+            asesor_ventas: draft.asesor_solicita || "",
+
+            // Información del vehículo
             modelo: draft.cliente_interes || "",
+            anio: String(draft.anio_auto || ""),
+            linea: draft.linea || "",
+
+            // Información comercial
             canal: draft.origen || "",
-            asesor: (mismaLinea ? draft.asesor_digital : "") || contextoEnvio.asesor_digital || user?.nombre || user?.username || "",
-            tema: draft.cliente_interes ? "vehículo de interés" : "solicitud de información",
-            dato: "horario",
+            pauta: draft.pauta || "",
+            estado: draft.estado || "",
+
+            // Información financiera
+            enganche: String(draft.enganche_monto || ""),
+            presupuesto: String(draft.presupuesto_mensual || ""),
+            forma_pago: draft.forma_pago || "",
+            plazo_compra: draft.plazo_compra || "",
+
+            // Información del proceso comercial
+            cotizacion: draft.id_cotizacion || "",
+            folio_credito: draft.folio_solicitud_credito || "",
+            vin: draft.vin_facturado || "",
+
+            tema: draft.cliente_interes
+                ? "vehículo de interés"
+                : "solicitud de información",
         };
+
         const values = {};
+
         for (const field of template.fields || []) {
-            values[field.key] = getDefaultTemplateFieldValue(field, context);
+            values[field.key] = getDefaultTemplateFieldValue(
+                field,
+                context,
+                template
+            );
         }
+
         setTemplatesError("");
         setTplSelected(template);
         setTplDraft(values);
@@ -490,16 +671,77 @@ export default function NuevoProspectoModal({ open, mode = "create", prospectoId
                                 <div className="whitespace-pre-wrap rounded-xl bg-neutral-50 p-3 text-xs font-semibold text-[#131E5C]">{templatePreview || tplSelected.help || "Sin texto visible."}</div>
                                 {(tplSelected.fields || []).map((field) => {
                                     const options = getTemplateFieldOptions(field);
+                                    const valor = tplDraft[field.key] || "";
+                                    const completo = Boolean(String(valor).trim());
+
                                     return (
                                         <div key={field.key}>
-                                            <div className="mb-1 text-[11px] font-extrabold text-[#131E5C]">{field.label || field.key}</div>
+                                            <div className="mb-1.5 flex items-center justify-between gap-2">
+
+                                                <label className="text-[11px] font-extrabold text-[#131E5C]">
+                                                    {field.label || field.key}
+                                                </label>
+
+                                                <span
+                                                    className={cls(
+                                                        "text-[10px] font-semibold",
+                                                        completo
+                                                            ? "text-emerald-600"
+                                                            : "text-amber-600"
+                                                    )}
+                                                >
+                                                    {completo ? "Completo" : "Pendiente"}
+                                                </span>
+
+                                            </div>
+
                                             {options.length ? (
-                                                <select disabled={sendingTemplate} value={tplDraft[field.key] || ""} onChange={(e) => setTplDraft((p) => ({ ...p, [field.key]: e.target.value }))} className={cls(inputBase, inputOk)}>
-                                                    <option value="">Selecciona…</option>
-                                                    {options.map((o) => <option key={o} value={o}>{o}</option>)}
+                                                <select
+                                                    disabled={sendingTemplate}
+                                                    value={valor}
+                                                    onChange={(e) =>
+                                                        setTplDraft((p) => ({
+                                                            ...p,
+                                                            [field.key]: e.target.value,
+                                                        }))
+                                                    }
+                                                    className={cls(
+                                                        inputBase,
+                                                        completo
+                                                            ? "border-emerald-200 bg-emerald-50/30"
+                                                            : "border-amber-300 bg-amber-50/30"
+                                                    )}
+                                                >
+                                                    <option value="">Selecciona...</option>
+
+                                                    {valor && !options.includes(valor) && (
+                                                        <option value={valor}>{valor}</option>
+                                                    )}
+
+                                                    {options.map((o) => (
+                                                        <option key={o} value={o}>
+                                                            {o}
+                                                        </option>
+                                                    ))}
                                                 </select>
                                             ) : (
-                                                <input disabled={sendingTemplate} value={tplDraft[field.key] || ""} onChange={(e) => setTplDraft((p) => ({ ...p, [field.key]: e.target.value }))} className={cls(inputBase, inputOk)} />
+                                                <input
+                                                    disabled={sendingTemplate}
+                                                    value={valor}
+                                                    placeholder="Completa este dato..."
+                                                    onChange={(e) =>
+                                                        setTplDraft((p) => ({
+                                                            ...p,
+                                                            [field.key]: e.target.value,
+                                                        }))
+                                                    }
+                                                    className={cls(
+                                                        inputBase,
+                                                        completo
+                                                            ? "border-emerald-200 bg-emerald-50/30"
+                                                            : "border-amber-300 bg-amber-50/30"
+                                                    )}
+                                                />
                                             )}
                                         </div>
                                     );
