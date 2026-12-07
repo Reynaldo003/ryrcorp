@@ -1,10 +1,13 @@
 // REPORTE_ASESORES_FECHA_COMPRA_V5: nueva columna en detalles de ventas; sin cambiar entregas.
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Users, CalendarDays, CarFront, KeyRound, FileDown, RefreshCw, Search, ChevronDown, ChevronRight } from 'lucide-react';
 import { apiReporteAsesores } from '../../lib/apiReporteAsesores';
 import { useAuth } from '../../auth/AuthContext';
 import { puedeVerReporteAsesores } from '../../config/interfaces';
+
+// Reutiliza ECharts, ya empleado por src/pages/Home.jsx.
+const EChartsEjecutivo = lazy(() => import('echarts-for-react'));
 
 const MESES = ['Todo el año','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
 const METRICAS = [ ['prospectos','Prospectos digitales',Users], ['citas','Citas concertadas',CalendarDays], ['pruebas','Pruebas registradas',CarFront], ['entregas','Entregas realizadas',KeyRound], ['piso','Registros de piso',Users], ['creditos','Solicitudes de crédito',FileDown], ['avaluos','Avalúos',CarFront], ['facturadas_digitales','Ventas digitales',KeyRound] ];
@@ -126,7 +129,7 @@ function ReporteContenido() {
   const [tipo,setTipo] = useState('');
   const [business,setBusiness] = useState('');
   const [orden,setOrden] = useState('entregas');
-  const [vistaProductividad,setVistaProductividad] = useState('graficos');
+  const [vistaProductividad,setVistaProductividad] = useState('tabla');
   const [recarga,setRecarga] = useState(0);
   const [expandido,setExpandido] = useState('');
   const [detalleVenta,setDetalleVenta] = useState(null);
@@ -134,6 +137,9 @@ function ReporteContenido() {
   const [anterior,setAnterior] = useState(null);
   const [compararIgual,setCompararIgual] = useState(true);
   const [data,setData] = useState(null);
+  // Snapshot por periodo para mantener seleccionables todas las agencias aun con filtros activos.
+  const [datosGlobalesEjecutivos,setDatosGlobalesEjecutivos] = useState(null);
+  const [ultimoDatoEjecutivo,setUltimoDatoEjecutivo] = useState(null);
   const [agenciasPermitidas,setAgenciasPermitidas] = useState([]);
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState('');
@@ -163,7 +169,7 @@ function ReporteContenido() {
   useEffect(() => {
     let activo = true;
     setLoading(true); setError(''); setData(null); setExpandido(''); setDetalleVenta(null);
-    apiReporteAsesores.list(parametros.paramsAct).then(res => { if(activo) { setData(res); setAgenciasPermitidas(Array.isArray(res?.agencias_permitidas) ? res.agencias_permitidas : []); } })
+    apiReporteAsesores.list(parametros.paramsAct).then(res => { if(activo) { setData(res); setUltimoDatoEjecutivo({clave:`${anio}|${mes}|${compararIgual}|${recarga}`,data:res}); if(!parametros.paramsAct.agencia) setDatosGlobalesEjecutivos({clave:`${anio}|${mes}|${compararIgual}|${recarga}`,data:res}); setAgenciasPermitidas(Array.isArray(res?.agencias_permitidas) ? res.agencias_permitidas : []); } })
       .catch(err => { if(activo) setError(err?.message || 'No se pudo consultar el reporte'); })
       .finally(() => { if(activo) setLoading(false); });
     return () => { activo = false; };
@@ -283,19 +289,68 @@ function ReporteContenido() {
       </div>
     </section>
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-4 text-base">{error}</div>}
-    <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-vw-head font-bold text-xl">Resumen del periodo</h2><span className="text-sm text-slate-600">{agencia || 'Todas las agencias autorizadas'} · {MESES[mes]} {anio} · independiente del filtro por asesor</span></div>
-    {data && !citasVisibles && <p role="alert" className="text-sm text-amber-700">Instala el backend actualizado para calcular citas únicas en el total visible.</p>}
-    {data && !resumen && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-base text-amber-800">El backend todavía no devuelve el resumen actualizado. Verifica que instalaste ambos archivos.</p>}
-    <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">{tarjetas.map(([label,valor,detalle],i)=><div key={label} className="bg-white rounded-xl border border-slate-200 p-3 min-w-0" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}><div className="text-sm font-semibold text-slate-600">{label}</div><strong className="text-xl block break-words mt-2" style={{color:COLORES[i%4]}}>{loading?'…':error || valor == null?'—':formato(valor)}</strong><div className="mt-1 text-xs text-slate-600">{resumen && !loading && !error ? detalle : '—'}</div></div>)}</section>
-    <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
-      <div className="flex items-center justify-between flex-wrap gap-2"><h2 className="font-vw-head font-bold text-xl">Rendimiento de ventas · Autos Nuevos</h2><span className="text-sm text-slate-600">Fecha de emisión · mismo periodo</span></div>
-      {!loading && !estadoVN?.disponible && <p role="status" className="text-sm text-amber-800">Fuente de Autos Nuevos no disponible. Los indicadores anteriores del CRM se mantienen.</p>}
-      {!loading && !estadoVN?.usadosDisponible && <p role="status" className="text-sm text-amber-800">Fuente de Autos Usados no disponible.</p>}
-      {!loading && estadoVN?.disponible && !estadoVN.finanzas_permitidas && <p className="text-sm text-slate-600">Los importes financieros se reservan al perfil administrador.</p>}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">{camposVN.filter(([k])=>k.startsWith('vn_')).map(([k,l,t],i)=><div key={k} className="rounded-xl border border-slate-200 p-3" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}><div className="text-sm font-semibold text-slate-600">{l}</div><strong className="text-xl block break-words mt-2" style={{color:COLORES[i%4]}}>{loading?'…':formatoVN(valorVN(resumen,k,estadoVN),t)}</strong></div>)}</div>
+    {/* DASHBOARD_EJECUTIVO_V1: filtros sincronizados de agencia, indicador y asesor. */}
+    <DashboardEjecutivoAsesores
+      data={data || (ultimoDatoEjecutivo?.clave===`${anio}|${mes}|${compararIgual}|${recarga}` ? ultimoDatoEjecutivo.data : null)}
+      datosGlobales={datosGlobalesEjecutivos?.clave===`${anio}|${mes}|${compararIgual}|${recarga}` ? datosGlobalesEjecutivos.data : null}
+      agencia={agencia}
+      setAgencia={setAgencia}
+      agenciasPermitidas={agenciasPermitidas}
+      anio={anio}
+      mes={mes}
+      loading={loading}
+      error={error}
+      estadoVN={estadoVN}
+      parametros={parametros.paramsAct}
+      abrirVentas={setDetalleVenta}
+    />
+    {/* PANEL_RESUMEN_COMPACTO_V1: únicamente presentación; datos, filtros y permisos intactos. */}
+    <section className="rounded-xl border border-slate-200 bg-white p-3 md:p-4 shadow-sm space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h2 className="font-vw-head font-bold text-lg">Resumen del periodo</h2>
+        <span className="text-xs text-slate-500">{agencia || 'Todas las agencias autorizadas'} · {MESES[mes]} {anio} · independiente del filtro por asesor</span>
+      </div>
+      {data && !citasVisibles && <p role="alert" className="text-sm text-amber-700">Instala el backend actualizado para calcular citas únicas en el total visible.</p>}
+      {data && !resumen && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">El backend todavía no devuelve el resumen actualizado. Verifica que instalaste ambos archivos.</p>}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        {tarjetas.map(([label,valor,detalle],i)=><div key={label} className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/40 px-3 py-2.5" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}>
+          <div className="text-xs font-semibold leading-snug text-slate-600 min-h-[2rem]">{label}</div>
+          <strong className="mt-0.5 block text-xl font-extrabold tabular-nums leading-tight" style={{color:COLORES[i%4]}}>{loading?'…':error || valor == null?'—':formato(valor)}</strong>
+          <div className="mt-1 text-[11px] leading-snug text-slate-500">{resumen && !loading && !error ? detalle : '—'}</div>
+        </div>)}
+      </div>
     </section>
-    <section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"><h2 className="font-vw-head font-bold text-xl">Rendimiento de ventas · Autos Usados</h2><div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">{camposVN.filter(([k])=>k.startsWith('vu_')).map(([k,l,t],i)=><div key={k} className="rounded-xl border border-slate-200 p-3" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}><div className="text-sm font-semibold text-slate-600">{l}</div><strong className="text-xl block break-words mt-2" style={{color:COLORES[i%4]}}>{loading?'…':formatoVN(valorVN(resumen,k,estadoVN),t)}</strong></div>)}</div></section>
-    {estadoSF?.permitido&&<section className="rounded-xl border border-slate-200 bg-white p-4 space-y-3"><h2 className="font-vw-head font-bold text-xl">Salesforce · Resumen del periodo</h2>{!estadoSF.disponible?<p className="text-sm text-amber-700">Fuente Salesforce no disponible.</p>:<TarjetasSF fila={resumen} estado={estadoSF} campos={CAMPOS_SF.filter(([k])=>['sf_prospectos','sf_calificados','sf_procesos','sf_facturas','sf_entregas','sf_facturado'].includes(k))}/>}</section>}
+    <div className="grid grid-cols-1 2xl:grid-cols-2 gap-3 items-stretch">
+      <section className="min-w-0 h-full rounded-xl border border-slate-200 bg-white p-3 md:p-4 shadow-sm space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-vw-head font-bold text-lg">Ventas · Autos Nuevos</h2>
+          <span className="text-xs text-slate-500">Fecha de emisión · mismo periodo</span>
+        </div>
+        {!loading && !estadoVN?.disponible && <p role="status" className="text-sm text-amber-800">Fuente de Autos Nuevos no disponible. Los indicadores anteriores del CRM se mantienen.</p>}
+        {!loading && estadoVN?.disponible && !estadoVN.finanzas_permitidas && <p className="text-xs text-slate-600">Los importes financieros se reservan al perfil administrador.</p>}
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2">
+          {camposVN.filter(([k])=>k.startsWith('vn_') && !['vn_margen','vn_penetracion'].includes(k)).map(([k,l,t],i)=><div key={k} className="min-w-0 min-h-[76px] rounded-lg border border-slate-200 px-2.5 py-2" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}>
+            <div className="text-xs font-medium leading-snug text-slate-600">{k==='vn_costo'?'Costo de ventas (subtotal sin IVA)':l}</div>
+            <strong className="mt-1 block break-words text-base font-bold tabular-nums leading-tight sm:text-lg" style={{color:COLORES[i%4]}}>{loading?'…':formatoVN(k==='vn_costo' && valorVN(resumen,k,estadoVN)!=null ? Number(valorVN(resumen,k,estadoVN))/1.16 : valorVN(resumen,k,estadoVN),t)}</strong>
+          </div>)}
+        </div>
+        <p className="text-[11px] text-slate-500">Costo de nuevos mostrado sin IVA (16%), suponiendo que el costo de origen incluye IVA. La utilidad estimada conserva el cálculo original.</p>
+      </section>
+      <section className="min-w-0 h-full rounded-xl border border-slate-200 bg-white p-3 md:p-4 shadow-sm space-y-2.5">
+        <h2 className="font-vw-head font-bold text-lg">Ventas · Autos Usados</h2>
+        {!loading && !estadoVN?.usadosDisponible && <p role="status" className="text-sm text-amber-800">Fuente de Autos Usados no disponible.</p>}
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2">
+          {camposVN.filter(([k])=>k.startsWith('vu_')).map(([k,l,t],i)=><div key={k} className="min-w-0 min-h-[76px] rounded-lg border border-slate-200 px-2.5 py-2" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}>
+            <div className="text-xs font-medium leading-snug text-slate-600">{l}</div>
+            <strong className="mt-1 block break-words text-base font-bold tabular-nums leading-tight sm:text-lg" style={{color:COLORES[i%4]}}>{loading?'…':formatoVN(valorVN(resumen,k,estadoVN),t)}</strong>
+          </div>)}
+        </div>
+      </section>
+    </div>
+    {estadoSF?.permitido&&<section className="rounded-xl border border-slate-200 bg-white p-3 md:p-4 shadow-sm space-y-2.5">
+      <h2 className="font-vw-head font-bold text-lg">Salesforce · Resumen del periodo</h2>
+      {!estadoSF.disponible?<p className="text-sm text-amber-700">Fuente Salesforce no disponible.</p>:<TarjetasSF fila={resumen} estado={estadoSF} campos={CAMPOS_SF.filter(([k])=>['sf_prospectos','sf_calificados','sf_procesos','sf_facturas','sf_entregas','sf_facturado'].includes(k))} compacto/>}
+    </section>}
     <section className="bg-white rounded-xl border border-slate-200 shadow-sm min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-3 p-4">
         <div><h2 className="font-vw-head font-bold text-lg">Productividad comercial por asesor</h2><p className="text-sm text-slate-600 mt-1">{loading?'Consultando registros…':`${filas.length} filas con actividad · ${formato(totalesVisibles.citas)} citas únicas visibles`}</p><p className="text-base text-blue-700 mt-1"></p></div>
@@ -376,6 +431,212 @@ function ReporteContenido() {
 }
 
 
+
+// DASHBOARD_EJECUTIVO_V1: dirección puede cambiar todas las vistas con un solo indicador.
+// Cifras por asesor = atribución de cada fila del backend; no confundir con totales únicos.
+const INDICADORES_EJECUTIVOS = [
+  {clave:'prospectos',titulo:'Prospectos digitales',corto:'Prospectos',color:'#2563eb'},
+  {clave:'citas',titulo:'Citas atribuidas',corto:'Citas',color:'#0891b2'},
+  {clave:'citas_asistidas',titulo:'Asistencias a citas',corto:'Asistencias',color:'#0d9488'},
+  {clave:'pruebas',titulo:'Pruebas registradas',corto:'Pruebas',color:'#d97706'},
+  {clave:'entregas',titulo:'Entregas realizadas',corto:'Entregas',color:'#059669'},
+  {clave:'vn_unidades',titulo:'Ventas autos nuevos',corto:'Nuevos',color:'#1d4ed8'},
+  {clave:'vu_unidades',titulo:'Ventas autos usados',corto:'Usados',color:'#7c3aed'},
+];
+
+// DASHBOARD_EJECUTIVO_V8: gráfica consolidada, selección incluso en columnas vacías y carga persistente.
+// Se usa exclusivamente la respuesta autorizada del endpoint de ReporteAsesores.
+function GraficaEjecutiva({option,onEvents,onEmptyCategoryClick,height=280}) {
+  return <Suspense fallback={<div className="animate-pulse rounded-lg bg-slate-100" style={{height}}/>}>
+    <EChartsEjecutivo option={option} onEvents={onEvents} onChartReady={onEmptyCategoryClick ? chart=>{
+      const zr=chart.getZr();
+      if(zr.__crmCategoriaClick) zr.off('click',zr.__crmCategoriaClick);
+      zr.__crmCategoriaClick=event=>{
+        if(event.target || !chart.containPixel('grid',[event.offsetX,event.offsetY]))return;
+        const valores=chart.convertFromPixel({xAxisIndex:0},[event.offsetX,event.offsetY]);
+        const indice=Math.round(Number(valores?.[0]));
+        const nombres=chart.getOption()?.xAxis?.[0]?.data||[];
+        if(Number.isInteger(indice)&&indice>=0&&indice<nombres.length) onEmptyCategoryClick(nombres[indice]);
+      };
+      zr.on('click',zr.__crmCategoriaClick);
+    } : undefined} notMerge lazyUpdate opts={{renderer:'canvas'}} style={{height,width:'100%'}}/>
+  </Suspense>;
+}
+
+function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,agenciasPermitidas,anio,mes,loading,error,estadoVN,parametros,abrirVentas}) {
+  // V13: gráfica multinivel con detalle de operaciones/VIN y campos financieros/JD Power.
+  const [vista,setVista]=useState('comercial');
+  const [nivel,setNivel]=useState('agencias');
+  const [asesorId,setAsesorId]=useState('');
+  const [indicador,setIndicador]=useState('entregas');
+  const [verTodos,setVerTodos]=useState(false);
+  const [mostrarRanking,setMostrarRanking]=useState(true);
+  // Se usa el consolidado autorizado para que las agencias sigan disponibles aun al filtrar.
+  // Si una nueva consulta está en curso, se conserva la última respuesta hasta finalizar.
+  const fuenteGlobal=datosGlobales || data;
+  const esVW=n=>/^VW\s+/i.test(String(n||'').trim());
+  const filasGlobales=(fuenteGlobal?.asesores||[]).filter(f=>!f.sin_asignar&&f.id!=null&&esVW(f.agencia));
+  // Automotriz R&R y atribuciones que no pertenecen a VW no aparecen en la gráfica.
+  // Nunca se borran del backend ni del resto del reporte.
+  const nombresAgencia=[...new Set([...(agenciasPermitidas||[]),...filasGlobales.map(f=>f.agencia)])]
+    .filter(esVW).sort((a,b)=>a.localeCompare(b,'es'));
+  const agenciaGrafica=esVW(agencia)?agencia:'';
+  const registrosAgencia=filasGlobales.filter(f=>!agenciaGrafica||f.agencia===agenciaGrafica);
+  const asesores=[...registrosAgencia].sort((a,b)=>String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
+  const asesor=asesores.find(f=>String(f.id)===asesorId)||null;
+  const n=v=>Number(v)||0;
+  const metrica=(f,k)=>k==='vn_unidades'||k==='vu_unidades'||k==='vn_utilidad'||k==='vu_utilidad'||k==='vn_ingresos'||k==='vu_ingresos'
+    ?valorVN(f,k,estadoVN):f?.[k]??null;
+  const valor=(f,k)=>n(metrica(f,k));
+  const suma=(filas,k)=>filas.reduce((a,f)=>a+valor(f,k),0);
+  const dineroSeguro=k=>estadoVN?.finanzas_permitidas ? dinero(asesor?metrica(asesor,k):metrica(data?.resumen,k)) : 'Restringido';
+  const jdEstado=data?.indicadores_estado?.jdpower;
+  const jdDisponible=Boolean(jdEstado?.disponible);
+  const sfEstado=data?.salesforce_estado;
+  const colores=['#001E50','#1677FF','#d97706','#059669','#7c3aed','#38bdf8'];
+  const opcionesVistas=[['comercial','Comercial'],['ventas','Ventas'],['encuestas','Encuestas JD Power']];
+  const definiciones={
+    comercial:[['prospectos','Prospectos digitales'],['sf_prospectos','Prospectos Salesforce'],['citas','Citas'],['piso','Tráfico de piso'],['pruebas','Pruebas'],['entregas','Entregas']],
+    ventas:[['vn_unidades','Autos nuevos'],['vu_unidades','Autos usados']],
+    encuestas:[['jd_encuestas','Encuestas'],['jd_completadas','Completadas']]
+  };
+  const campos=(definiciones[vista]||definiciones.comercial).filter(([k])=>
+    (k!=='sf_prospectos'||sfEstado?.permitido && sfEstado?.disponible) &&
+    (vista!=='ventas'||(k==='vn_unidades'?estadoVN?.disponible:estadoVN?.usadosDisponible)));
+  const valido=vista!=='encuestas'||jdDisponible;
+  const listaAgencias=nombresAgencia.map(nombre=>({id:nombre,nombre,filas:filasGlobales.filter(f=>f.agencia===nombre)}));
+  const claveRanking= vista==='comercial'?indicador:vista==='ventas'?'vn_unidades':'jd_completadas';
+  const ranking=[...registrosAgencia].sort((a,b)=>valor(b,claveRanking)-valor(a,claveRanking)||String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
+  const top=ranking.slice(0,verTodos?15:8);
+  const base={animationDuration:350,animationDurationUpdate:250,
+    textStyle:{color:'#001E50'},toolbox:{right:8,top:0,feature:{saveAsImage:{title:'Guardar imagen',pixelRatio:2},restore:{title:'Restaurar gráfica'}}},
+    grid:{left:18,right:24,top:38,bottom:80,containLabel:true}};
+  // La gráfica tiene tres niveles. Las métricas se muestran en barras agrupadas
+  // para comparar procesos distintos sin sugerir un total único.
+  const etiquetas=nivel==='agencias'?listaAgencias.map(x=>x.nombre):nivel==='asesores'?asesores.map(x=>x.nombre):asesor?[asesor.nombre]:[];
+  const filasGrafica=nivel==='agencias'?listaAgencias.map(x=>x.filas):nivel==='asesores'?asesores.map(x=>[x]):asesor?[[asesor]]:[];
+  const metricaPorFila=(fs,k)=>suma(fs,k);
+  const chartPrincipal={
+    ...base,
+    color:campos.map((_,i)=>colores[i%colores.length]),
+    tooltip:{trigger:'axis',triggerOn:'mousemove|click',confine:true,axisPointer:{type:'shadow'},
+      formatter:items=>{
+        const p=Array.isArray(items)?items[0]:items;
+        const idx=etiquetas.indexOf(String(p?.axisValue??p?.name??''));
+        if(idx<0)return '';
+        const titulo=etiquetas[idx];
+        const detalle=campos.map(([k,label],i)=>`<span style="color:${colores[i%colores.length]}">●</span> ${label}: <b>${formato(metricaPorFila(filasGrafica[idx],k))}</b>`).join('<br/>');
+        const financiero=nivel==='detalle'&&asesor&&vista==='ventas'&&estadoVN?.finanzas_permitidas
+          ? `<br/>Ingresos nuevos: <b>${dinero(metrica(asesor,'vn_ingresos'))}</b>`+
+            `<br/>Costo nuevos: <b>${dinero(metrica(asesor,'vn_costo'))}</b>`+
+            `<br/>Utilidad nuevos: <b>${dinero(metrica(asesor,'vn_utilidad'))}</b>`+
+            `<br/>Ingresos usados: <b>${dinero(metrica(asesor,'vu_ingresos'))}</b>`+
+            `<br/>Costo usados: <b>${dinero(metrica(asesor,'vu_costo'))}</b>`+
+            `<br/>Utilidad usados: <b>${dinero(metrica(asesor,'vu_utilidad'))}</b>` : '';
+        const encuestas=nivel==='detalle'&&asesor&&vista==='encuestas'
+          ? `<br/>Satisfacción / 5: <b>${jdDecimal(asesor.jd_satisfaccion)}</b>`+
+            `<br/>NPS: <b>${asesor.jd_nps==null?'—':`${jdDecimal(asesor.jd_nps)}%`}</b>` : '';
+        return `<b>${titulo}</b><br/>${detalle}${financiero}${encuestas}${nivel==='agencias'?'<br/>Clic para consultar asesores':nivel==='asesores'?'<br/>Clic para ver el asesor':nivel==='detalle'&&vista==='ventas'?'<br/>Clic en una barra con ventas para ver VIN y facturas':''}`;
+      }},
+    legend:{bottom:0,selectedMode:false,textStyle:{color:'#475569',fontSize:11}},
+    xAxis:{type:'category',data:etiquetas,triggerEvent:true,axisLabel:{interval:0,rotate:etiquetas.length>6?38:etiquetas.length>4?22:0,width:110,overflow:'truncate',fontSize:10}},
+    yAxis:{type:'value',min:0,splitLine:{lineStyle:{color:'#edf2f7'}}},
+    dataZoom:etiquetas.length>14?[{type:'slider',start:0,end:Math.min(100,1400/etiquetas.length),bottom:38,height:13},{type:'inside'}]:[],
+    series:campos.map(([k,label],i)=>({name:label,type:'bar',barMaxWidth:42,barGap:'12%',barCategoryGap:'28%',
+      emphasis:{focus:'series'},data:filasGrafica.map(fs=>({value:metricaPorFila(fs,k),itemStyle:{color:colores[i%colores.length]}}))}))
+  };
+  const chartRanking={...base,
+    tooltip:{trigger:'item',formatter:p=>{const f=top.find(x=>String(x.id)===p.data?.id);return f?`${f.nombre}<br/>${f.agencia}<br/>${formato(valor(f,claveRanking))} registros`:'—';}},
+    grid:{left:10,right:25,top:12,bottom:15,containLabel:true},xAxis:{type:'value'},
+    yAxis:{type:'category',inverse:true,data:top.map(x=>x.nombre),axisLabel:{width:145,overflow:'truncate',fontSize:10}},
+    series:[{type:'bar',barMaxWidth:22,label:{show:true,position:'right'},data:top.map(f=>({id:String(f.id),value:valor(f,claveRanking),itemStyle:{color:'#1677FF',borderRadius:[0,5,5,0]}}))}]};
+  const puntos=registrosAgencia.map(f=>({id:String(f.id),name:f.nombre,value:[valor(f,'prospectos'),valor(f,'entregas'),valor(f,'citas')],symbolSize:Math.max(9,Math.min(36,11+Math.sqrt(valor(f,'citas'))*3))}));
+  const chartMatriz={...base,tooltip:{trigger:'item',formatter:p=>`${p.data?.name}<br/>Prospectos: ${p.value?.[0]}<br/>Entregas: ${p.value?.[1]}<br/>Citas: ${p.value?.[2]}`},
+    grid:{left:22,right:20,top:20,bottom:52,containLabel:true},xAxis:{type:'value',name:'Prospectos',nameLocation:'middle',nameGap:30},
+    yAxis:{type:'value',name:'Entregas',nameLocation:'middle',nameGap:37},series:[{type:'scatter',data:puntos,itemStyle:{color:'#1677FF',opacity:.8}}]};
+  const elegirAgencia=nombre=>{if(!esVW(nombre))return;setAgencia(nombre);setAsesorId('');setNivel('asesores');};
+  const elegirAsesor=id=>{setAsesorId(String(id));setNivel('detalle');};
+  const abrirDetalleVentas=(indicador)=>{
+    if(vista!=='ventas'||nivel!=='detalle'||!asesor||!['vn_unidades','vu_unidades'].includes(indicador))return;
+    const cantidad=valorVN(asesor,indicador,estadoVN);
+    if(!(Number(cantidad)>0)||!parametros||!abrirVentas)return;
+    abrirVentas({id:asesor.id,nombre:asesor.nombre,agencia:asesor.agencia,
+      indicador,titulo:indicador==='vn_unidades'?'Ventas nuevos':'Ventas usados',cantidad,params:{...parametros}});
+  };
+  const avanzarGrafica=nombre=>{
+    if(nivel==='agencias'){elegirAgencia(nombre);return;}
+    if(nivel==='asesores'){const f=asesores.find(x=>x.nombre===nombre);if(f)elegirAsesor(f.id);}
+  };
+  const clicGrafica=p=>{
+    if(nivel==='detalle'&&vista==='ventas'&&p?.seriesName){
+      const campo=campos.find(([,etiqueta])=>etiqueta===p.seriesName)?.[0];
+      abrirDetalleVentas(campo);
+      return;
+    }
+    const nombre=p?.componentType==='xAxis'?p?.value:p?.name;
+    if(nombre)avanzarGrafica(String(nombre));
+  };
+  const retroceder=()=>{
+    if(nivel==='detalle'){setNivel('asesores');setAsesorId('');}
+    else {setNivel('agencias');setAsesorId('');setAgencia('');}
+  };
+  const limpiar=()=>{setAgencia('');setAsesorId('');setNivel('agencias');setVista('comercial');setIndicador('entregas');};
+  const fuenteSeleccion=asesor|| (agenciaGrafica ? (data?.resumen && !loading?data.resumen:null) : data?.resumen);
+  const numResumen=k=>{
+    if(asesor)return metrica(asesor,k);
+    if(loading)return null;
+    if(!fuenteSeleccion)return null;
+    if(k==='citas')return fuenteSeleccion.citas_unicas??null;
+    if(k==='citas_asistidas')return fuenteSeleccion.citas_asistidas_unicas??null;
+    return metrica(fuenteSeleccion,k);
+  };
+  const card=(titulo,value,detalle)=> <div className="rounded-lg border border-slate-200 bg-white p-3 min-w-0"><span className="block text-[11px] text-slate-500">{titulo}</span><strong className="block text-lg mt-1 break-words">{value==null?'—':value}</strong>{detalle&&<p className="text-[10px] text-slate-500 mt-1">{detalle}</p>}</div>;
+  return <section className="rounded-2xl border border-blue-200 bg-white shadow-sm overflow-hidden" aria-label="Centro ejecutivo de asesores">
+    <div className="p-3 md:p-4 space-y-3">
+      <nav aria-label="Vistas del dashboard" className="flex flex-wrap items-center gap-2">
+        {opcionesVistas.map(([id,label])=><button key={id} type="button" onClick={()=>setVista(id)} aria-pressed={vista===id} className={`rounded-lg px-4 py-2 text-sm font-bold border ${vista===id?'bg-[#001E50] text-white border-[#001E50]':'bg-white border-slate-200 text-[#001E50] hover:bg-blue-50'}`}>{label}</button>)}
+        <button type="button" onClick={limpiar} className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50"><RefreshCw size={14}/> Restablecer vista</button>
+      </nav>
+      <div className="relative space-y-3" aria-busy={loading}>
+        <section className="rounded-xl border border-slate-200 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold text-base">{nivel==='agencias'?'Rendimiento por agencia':nivel==='asesores'?`Asesores de ${agenciaGrafica}`:`Resultados de ${asesor?.nombre||'asesor'}`}</h3><p className="text-[11px] text-slate-500">{nivel==='agencias'?'Clic en cualquier columna o su espacio vacío para entrar a la agencia.':nivel==='asesores'?'Clic en un asesor para consultar sus indicadores.':vista==='ventas'?'Selecciona una barra con ventas para consultar las operaciones y VIN del asesor.':'Consulta los indicadores disponibles de este asesor.'}</p></div>{nivel!=='agencias'&&<button type="button" onClick={retroceder} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-bold hover:bg-slate-50">← Volver</button>}</div>
+          {valido && etiquetas.length ? <GraficaEjecutiva height={430} option={chartPrincipal} onEvents={{click:clicGrafica}} onEmptyCategoryClick={avanzarGrafica}/>:<div className="flex min-h-[230px] items-center justify-center text-sm text-slate-500">{!valido?'Fuente de encuestas JD Power no disponible para este periodo.':'Sin asesores o registros para esta selección.'}</div>}
+        </section>
+        {nivel==='asesores'&&<section className="rounded-xl border border-slate-200 p-3 space-y-2"><h3 className="font-bold text-sm">Asesores · {agenciaGrafica}</h3><div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">{asesores.map(f=><button key={f.id} type="button" onClick={()=>elegirAsesor(f.id)} className="rounded-lg border border-slate-200 p-2 text-left hover:bg-blue-50"><span className="block text-xs font-semibold truncate">{f.nombre}</span><span className="text-[11px] text-slate-500">{campos.map(([k,label])=>`${label}: ${formato(valor(f,k))}`).join(' · ')}</span></button>)}</div></section>}
+        {nivel==='detalle'&&asesor&&<section className="rounded-xl border border-blue-200 bg-blue-50/30 p-3 space-y-2"><h3 className="font-bold">{asesor.nombre} · {asesor.agencia}</h3>
+          {vista==='comercial'&&<div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">{campos.map(([k,l])=> <Fragment key={k}>{card(l,formato(valor(asesor,k)))}</Fragment>)}</div>}
+          {vista==='ventas'&&<div className="space-y-3">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              {card('Ventas nuevos',formatoVN(metrica(asesor,'vn_unidades'),'n'))}
+              {card('Ventas usados',formatoVN(metrica(asesor,'vu_unidades'),'n'))}
+              {estadoVN?.finanzas_permitidas&&<>
+                {card('Ingresos de ventas · Nuevos',dinero(metrica(asesor,'vn_ingresos')))}
+                {card('Costo de ventas · Nuevos',dinero(metrica(asesor,'vn_costo')))}
+                {card('Utilidad estimada · Nuevos',dinero(metrica(asesor,'vn_utilidad')))}
+                {card('Ingresos de ventas · Usados',dinero(metrica(asesor,'vu_ingresos')))}
+                {card('Costo de ventas · Usados',dinero(metrica(asesor,'vu_costo')))}
+                {card('Utilidad estimada · Usados',dinero(metrica(asesor,'vu_utilidad')))}
+                {card('Utilidad promedio · Nuevo',valor(asesor,'vn_unidades')>0?dinero(valor(asesor,'vn_utilidad')/valor(asesor,'vn_unidades')):'—')}
+                {card('Utilidad promedio · Usado',valor(asesor,'vu_unidades')>0?dinero(valor(asesor,'vu_utilidad')/valor(asesor,'vu_unidades')):'—')}
+              </>}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {[['vn_unidades','Ver VIN y facturas · Nuevos'],['vu_unidades','Ver VIN y facturas · Usados']].filter(([k])=>Number(valorVN(asesor,k,estadoVN))>0).map(([k,label])=><button type="button" key={k} onClick={()=>abrirDetalleVentas(k)} className="rounded-lg border border-[#001E50] bg-white px-3 py-2 text-xs font-semibold text-[#001E50] hover:bg-blue-50">{label} ({formato(valorVN(asesor,k,estadoVN))})</button>)}
+            </div>
+          </div>}
+          {vista==='encuestas'&&<div className="grid grid-cols-2 md:grid-cols-4 gap-2">{card('JD Power encuestas',jdDisponible?formato(asesor.jd_encuestas):'—')}{card('Encuestas completadas',jdDisponible?formato(asesor.jd_completadas):'—')}{card('Satisfacción / 5',jdDisponible?jdDecimal(asesor.jd_satisfaccion):'—')}{card('Índice de recomendación (NPS)',jdDisponible&&asesor.jd_nps!=null?`${jdDecimal(asesor.jd_nps)}%`:'—')}</div>}
+        </section>}
+        {nivel==='agencias'&&<div className="grid grid-cols-2 md:grid-cols-4 gap-2">{card('Prospectos digitales',numResumen('prospectos')==null?'—':formato(numResumen('prospectos')))}{card('Citas únicas',numResumen('citas')==null?'—':formato(numResumen('citas')))}{card('Entregas realizadas',numResumen('entregas')==null?'—':formato(numResumen('entregas')))}{card('Ventas nuevos',numResumen('vn_unidades')==null?'—':formato(numResumen('vn_unidades')))}</div>}
+        {mostrarRanking&&<div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          <section className="rounded-xl border border-slate-200 p-3 space-y-2 min-w-0"><div className="flex items-center justify-between"><h3 className="font-bold text-sm">Ranking gráfico de asesores</h3><button type="button" onClick={()=>setVerTodos(v=>!v)} className="text-xs text-blue-700 font-bold">{verTodos?'Ver Top 8':'Ver Top 15'}</button></div><GraficaEjecutiva height={340} option={chartRanking} onEvents={{click:p=>{if(p.data?.id){if(!agenciaGrafica){const f=filasGlobales.find(x=>String(x.id)===p.data.id);if(f)setAgencia(f.agencia);}elegirAsesor(p.data.id);}}}}/></section>
+          <section className="rounded-xl border border-slate-200 p-3 space-y-2 min-w-0"><h3 className="font-bold text-sm">Mapa de desempeño · Prospectos y entregas</h3><GraficaEjecutiva height={340} option={chartMatriz} onEvents={{click:p=>{if(p.data?.id){if(!agenciaGrafica){const f=filasGlobales.find(x=>String(x.id)===p.data.id);if(f)setAgencia(f.agencia);}elegirAsesor(p.data.id);}}}}/></section>
+        </div>}
+        {loading&&<div role="status" aria-live="polite" className="absolute inset-0 z-20 flex items-start justify-center rounded-xl bg-white/60 backdrop-blur-[1px] pt-16"><span className="inline-flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-bold shadow"><RefreshCw size={15} className="animate-spin"/> Actualizando dashboard…</span></div>}
+        {error&&<p role="alert" className="text-sm text-red-700">No se pudo actualizar el dashboard. Se conservan los datos previos hasta reintentar.</p>}
+      </div>
+    </div>
+  </section>;
+}
 
 // Dashboard visual: las selecciones en los gráficos cruzan agencias, indicadores y asesores.
 // No se modifican los cálculos del backend ni los módulos inferiores de ventas y Salesforce.
@@ -889,8 +1150,8 @@ function Progreso({label,num,den,color}) {
   return <div><div className="flex justify-between gap-2 text-base"><span>{label}</span><strong>{pct==null?'—':`${pct.toFixed(1)}%`}</strong></div><div className="h-2.5 bg-slate-100 rounded-full mt-2 overflow-hidden"><div className="h-full rounded-full" style={{width:`${Math.max(0,Math.min(100,pct||0))}%`,backgroundColor:color}}/></div><p className="text-sm text-slate-600 mt-1">{pct==null?'Sin base para calcular':`${formato(num)} de ${formato(den)}`}</p></div>;
 }
 
-function TarjetasSF({fila,estado,campos=CAMPOS_SF}) {
-  return <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-2">{campos.map(([k,l,t],i)=><div key={k} className="rounded-lg border border-slate-200 p-3 min-w-0" style={{borderLeft:`3px solid ${COLORES[i%4]}`}}><p className="text-sm text-slate-600">{l}</p><strong className="block text-lg break-words" style={{color:COLORES[i%4]}}>{formatoVN(valorSF(fila,k,estado),t)}</strong></div>)}</div>;
+function TarjetasSF({fila,estado,campos=CAMPOS_SF,compacto=false}) {
+  return <div className={`grid grid-cols-2 ${compacto?'sm:grid-cols-3 xl:grid-cols-6':'md:grid-cols-3 xl:grid-cols-5'} gap-2`}>{campos.map(([k,l,t],i)=><div key={k} className={`rounded-lg border border-slate-200 min-w-0 ${compacto?'px-2.5 py-2':'p-3'}`} style={{borderLeft:`3px solid ${COLORES[i%4]}`}}><p className={`${compacto?'text-xs leading-snug':'text-sm'} text-slate-600`}>{l}</p><strong className={`block break-words tabular-nums ${compacto?'mt-1 text-base':'text-lg'}`} style={{color:COLORES[i%4]}}>{formatoVN(valorSF(fila,k,estado),t)}</strong></div>)}</div>;
 }
 function DetalleAsesor({asesor,data,prospectosAgencia,cerrar}) {
   const estado=data?.ventas_estado;
