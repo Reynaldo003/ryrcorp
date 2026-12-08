@@ -480,8 +480,6 @@ function GraficaEjecutiva({option,onEvents,onEmptyCategoryClick,height=280}) {
 // El endpoint de usuarios empleado es exclusivo para administradores (la vista permanece
 // disponible con avatar de iniciales para el resto de usuarios autorizados).
 const API_FOTOS = import.meta.env.VITE_API_URL || 'https://crm.grupoautomotrizryr.com';
-const nombreCanonico = v => normaliza(v).replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
-const agenciasCanonicas = v => String(v||'').split('|').map(nombreCanonico).filter(Boolean);
 const fotoCompleta = valor => !valor?'':/^https?:\/\//i.test(valor)?valor:`${API_FOTOS}${valor.startsWith('/')?'':'/'}${valor}`;
 
 function FotoAsesorV14({nombre,foto,size='normal'}) {
@@ -500,7 +498,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   const [vista,setVista]=useState('comercial');
   const [asesorId,setAsesorId]=useState('');
   const [orden,setOrden]=useState('ventas');
-  const [usuariosFoto,setUsuariosFoto]=useState([]);
+  const [fotosDirectorio,setFotosDirectorio]=useState({});
   const [errorFotos,setErrorFotos]=useState('');
   const [subiendo,setSubiendo]=useState(false);
   const [recargaFotos,setRecargaFotos]=useState(0);
@@ -533,39 +531,47 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   const asesor=asesoresGlobales.find(f=>String(f.id)===asesorId)||null;
   const estadoSF=fuente?.salesforce_estado;
   const estadoJD=fuente?.indicadores_estado?.jdpower;
-  // El backend no proporciona id_usuario en las filas del reporte: NO confundir f.id con Usuario.id_usuario.
-  // Solo enlazamos si nombre completo + agencia identifica un único usuario activo.
-  const enlazar=f=>{
-    const coincidencias=usuariosFoto.filter(u=>u.estado==='Activo'&&nombreCanonico(`${u.nombre||''} ${u.apellidos||''}`)===nombreCanonico(f.nombre)&&agenciasCanonicas(u.agencia).includes(nombreCanonico(f.agencia)));
-    return coincidencias.length===1?coincidencias[0]:null;
-  };
+  // Fotos independientes de las cuentas de CRM: clave por nombre y agencia.
+  // No se utiliza f.id como identificador persistente, pues su estabilidad
+  // entre meses no ha sido certificada por el endpoint del reporte.
+  const claveFoto=f=>`${normaliza(f?.agencia)}|${normaliza(f?.nombre)}`;
+  const fotoAsesor=f=>fotosDirectorio[claveFoto(f)]||'';
   useEffect(()=>{
-    if(!admin||!token)return;
+    if(!token)return;
     let vigente=true;
     (async()=>{
       try {
         const acceso=await ensureFreshAccessToken()||token;
-        const respuesta=await fetch(`${API_FOTOS}/conformidad/api/admin/usuarios/`,{headers:{Authorization:`Bearer ${acceso}`}});
-        if(!respuesta.ok)throw new Error(`No se pudo consultar fotografías (${respuesta.status}).`);
-        const lista=await respuesta.json();
-        if(vigente){setUsuariosFoto(Array.isArray(lista)?lista:[]);setErrorFotos('');}
-      }catch(e){if(vigente){setUsuariosFoto([]);setErrorFotos(e.message||'Fotografías no disponibles.');}}
+        const r=await fetch(`${API_FOTOS}/conformidad/api/fotos-asesores/`,{headers:{Authorization:`Bearer ${acceso}`}});
+        if(!r.ok)throw new Error(`Error al consultar fotografías (${r.status}).`);
+        const json=await r.json();
+        if(vigente){setFotosDirectorio(json?.fotos||{});setErrorFotos('');}
+      }catch(e){if(vigente)setErrorFotos(e.message||'No se pudieron cargar las fotografías.');}
     })();
     return()=>{vigente=false;};
-  },[admin,token,recargaFotos]);
+  },[token,recargaFotos]);
   const cambiarFoto=async archivo=>{
     if(!archivo||!asesor||!admin)return;
-    const usuario=enlazar(asesor);
-    if(!usuario){setErrorFotos('No existe una coincidencia única entre el asesor y un usuario del CRM. No se guardó ninguna fotografía.');return;}
-    if(!archivo.type.startsWith('image/')||archivo.size>5*1024*1024){setErrorFotos('Selecciona JPG, PNG o WEBP de máximo 5 MB.');return;}
+    const tipos=['image/jpeg','image/png','image/webp'];
+    if(!tipos.includes(archivo.type)||archivo.size>5*1024*1024){setErrorFotos('Selecciona JPG, PNG o WebP de máximo 5 MB.');return;}
     setSubiendo(true);setErrorFotos('');
     try {
       const acceso=await ensureFreshAccessToken()||token;
-      const fd=new FormData();fd.append('foto',archivo);
-      const respuesta=await fetch(`${API_FOTOS}/conformidad/api/admin/usuarios/${usuario.id_usuario||usuario.id}/`,{method:'PATCH',headers:{Authorization:`Bearer ${acceso}`},body:fd});
-      if(!respuesta.ok){const e=await respuesta.json().catch(()=>({}));throw new Error(e?.foto?.[0]||e?.detail||`No se pudo guardar la fotografía (${respuesta.status}).`);}
+      const fd=new FormData();
+      fd.append('nombre',asesor.nombre);
+      fd.append('agencia',asesor.agencia);
+      fd.append('foto',archivo);
+      const r=await fetch(`${API_FOTOS}/conformidad/api/fotos-asesores/`,{
+        method:'POST',headers:{Authorization:`Bearer ${acceso}`},body:fd
+      });
+      const json=await r.json().catch(()=>({}));
+      if(!r.ok)throw new Error(json?.detail||json?.foto?.[0]||`No se pudo guardar (${r.status}).`);
+      if(json?.clave&&json?.foto_url){
+        setFotosDirectorio(prev=>({...prev,[json.clave]:json.foto_url}));
+      }
       setRecargaFotos(n=>n+1);
-    }catch(e){setErrorFotos(String(e.message||e));}finally{setSubiendo(false);}
+    }catch(e){setErrorFotos(String(e.message||e));}
+    finally{setSubiendo(false);}
   };
   const abrirVentasAsesor=k=>{
     if(!asesor||!parametros||!abrirVentas||!(Number(valorVN(asesor,k,estadoVN))>0))return;
@@ -603,12 +609,12 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5">
           {tarjetas.map(f=>{
-            const u=enlazar(f),puesto=clasificacion.get(String(f.id));
+            const puesto=clasificacion.get(String(f.id));
             const nuevo=valorVN(f,'vn_unidades',estadoVN),usado=valorVN(f,'vu_unidades',estadoVN);
             return <button key={f.id} type="button" onClick={()=>alAbrirAsesor(f.id)} className="group relative rounded-[24px] border border-slate-200 bg-white p-4 text-left shadow-[0_10px_30px_rgba(15,23,42,0.08)] ring-1 ring-slate-100 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_rgba(37,99,235,0.16)] hover:border-blue-300 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 overflow-hidden">
               <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#001E50] via-[#1677FF] to-[#7c3aed]"/>
               <div className="flex items-start justify-between gap-2 mb-3"><span className="text-xs font-extrabold text-slate-500">{ventasDisponibles?`#${String(puesto).padStart(2,'0')}`:'—'}</span>{ventasDisponibles&&puesto<=3?<span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700 border border-amber-100">{puesto===1?'🏆 1.er lugar':puesto===2?'🥈 2.º lugar':'🥉 3.er lugar'}</span>:null}</div>
-              <div className="flex justify-center mb-3"><FotoAsesorV14 nombre={f.nombre} foto={fotoCompleta(u?.foto_url)}/></div>
+              <div className="flex justify-center mb-3"><FotoAsesorV14 nombre={f.nombre} foto={fotoCompleta(fotoAsesor(f))}/></div>
               <h3 className="font-vw-head text-base font-extrabold text-center break-words group-hover:text-blue-700">{f.nombre}</h3><p className="text-xs text-slate-500 text-center mt-1">{f.agencia}</p>
               <div className="mt-4 rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Ventas totales</p><strong className="block text-3xl font-extrabold tabular-nums mt-1">{ventasDisponibles?formato(ventas(f)):'—'}</strong><div className="grid grid-cols-2 gap-2 border-t border-slate-200 mt-2 pt-2 text-xs"><span>Nuevos <b>{formatoVN(nuevo,'n')}</b></span><span>Usados <b>{formatoVN(usado,'n')}</b></span></div></div>
               <div className="flex justify-between text-xs text-slate-600 mt-3"><span>Entregas: <b>{formato(f.entregas)}</b></span><span>Citas: <b>{formato(f.citas)}</b></span></div><div className="mt-3 text-center text-xs font-bold text-blue-700">Ver ficha de asesor →</div>
@@ -625,14 +631,14 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
               <span className="text-[10px] text-slate-500">{MESES[mes]} {anio}</span>
             </div>
             <div className="flex-1 min-h-[230px] lg:min-h-0 overflow-hidden rounded-2xl border border-blue-100 bg-[#edf5ff] shadow-inner">
-              <FotoAsesorV14 nombre={asesor.nombre} foto={fotoCompleta(enlazar(asesor)?.foto_url)} size="portada"/>
+              <FotoAsesorV14 nombre={asesor.nombre} foto={fotoCompleta(fotoAsesor(asesor))} size="portada"/>
             </div>
             <div className="rounded-xl bg-white/95 border border-blue-100 p-2.5 shadow-sm">
               <p className="text-[10px] uppercase font-extrabold tracking-wide text-blue-700">{ventasDisponibles?`#${clasificacion.get(String(asesor.id))} · Ranking de ventas`:'Desempeño comercial'}</p>
               <h2 className="font-vw-head font-extrabold text-lg lg:text-xl leading-snug break-words">{asesor.nombre}</h2>
               <p className="text-xs text-slate-500">{asesor.agencia} · {asesor.tipo_asesor||'Asesor comercial'}</p>
               <div className="mt-1.5 rounded-lg bg-[#001E50] text-white flex justify-between items-center px-2.5 py-1.5"><span className="text-xs font-semibold">Ventas totales</span><strong className="text-2xl font-extrabold tabular-nums">{ventasDisponibles?formato(ventas(asesor)):'—'}</strong></div>
-              {admin&&enlazar(asesor)&&<div className="mt-2"><input ref={inputFoto} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e=>{const archivo=e.target.files?.[0];e.target.value='';if(archivo)cambiarFoto(archivo);}}/><button disabled={subiendo} type="button" onClick={()=>inputFoto.current?.click()} className="w-full rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold hover:bg-blue-100 disabled:opacity-50">{subiendo?'Guardando foto…':enlazar(asesor)?.foto_url?'Cambiar fotografía':'Agregar fotografía'}</button></div>}
+              {admin&&<div className="mt-2"><input ref={inputFoto} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e=>{const archivo=e.target.files?.[0];e.target.value='';if(archivo)cambiarFoto(archivo);}}/><button disabled={subiendo} type="button" onClick={()=>inputFoto.current?.click()} className="w-full rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold hover:bg-blue-100 disabled:opacity-50">{subiendo?'Guardando foto…':fotoAsesor(asesor)?'Cambiar fotografía':'Agregar fotografía'}</button></div>}
             </div>
           </aside>
           <div className="min-w-0 lg:min-h-0 grid lg:grid-rows-[minmax(0,1fr)_minmax(0,1.35fr)] content-start lg:content-stretch gap-2.5">
