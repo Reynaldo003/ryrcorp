@@ -600,7 +600,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
     <div className={`${asesor?'p-2 lg:p-3 lg:h-full lg:flex lg:flex-col lg:gap-0':'p-4 md:p-6'} space-y-3 bg-gradient-to-b from-[#f5f8ff] via-white to-white`}>
       {!asesor?<>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="font-vw-head text-xl md:text-2xl font-extrabold">Directorio de desempeño comercial</h2><p className="text-xs text-slate-500 mt-1">{MESES[mes]} {anio} · {asesoresGlobales.length} asesores Volkswagen</p></div>
+          <div><h2 className="font-vw-head text-xl md:text-2xl font-extrabold">Poke-asesores</h2><p className="text-xs text-slate-500 mt-1">{MESES[mes]} {anio} · {asesoresGlobales.length} asesores Volkswagen</p></div>
           <button type="button" onClick={reiniciar} className="inline-flex gap-2 items-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold shadow-sm hover:bg-blue-50"><RefreshCw size={15}/> Restablecer</button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
