@@ -505,8 +505,33 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   const inputFoto=useRef(null);
   const fuente=datosGlobales||data;
   const esVW=a=>/^VW\s+/i.test(String(a||'').trim());
-  const asesoresGlobales=(fuente?.asesores||[]).filter(f=>!f.sin_asignar&&f.id!=null&&esVW(f.agencia));
-  const gruposAutorizados=[...new Set(asesoresGlobales.map(f=>f.agencia))].sort((a,b)=>a.localeCompare(b,'es'));
+  const n=v=>Number(v)||0;
+  const ventasDisponibles=Boolean(estadoVN?.disponible||estadoVN?.usadosDisponible);
+  const ventas=f=>(estadoVN?.disponible?n(valorVN(f,'vn_unidades',estadoVN)):0)+(estadoVN?.usadosDisponible?n(valorVN(f,'vu_unidades',estadoVN)):0);
+  const registrosOriginales=(fuente?.asesores||[]).filter(f=>!f.sin_asignar&&f.id!=null&&esVW(f.agencia));
+  // El mismo asesor puede venir asociado a varias agencias. La depuración es SOLO visual:
+  // nunca sumamos las filas, ni cambiamos los identificadores reales del backend.
+  // Si no hay un identificador único de persona, agrupamos por nombre completo normalizado
+  // y preferimos la fila con mayor evidencia de actividad. Se conserva la agencia de esa fila.
+  const pesoRegistro=f=>{
+    const unidades=ventas(f);
+    return unidades*8+n(f.citas)*1+n(f.citas_asistidas)*2+n(f.entregas)*3+
+      n(f.pruebas)+n(f.sf_prospectos)*0.1+n(f.prospectos)*0.1+
+      n(f.vn_unidades)*0.01+n(f.vu_unidades)*0.01;
+  };
+  const porPersona=new Map();
+  for(const fila of registrosOriginales){
+    const clave=normaliza(fila.nombre).replace(/\s+/g,' ');
+    if(!clave)continue;
+    const anterior=porPersona.get(clave);
+    if(!anterior||pesoRegistro(fila)>pesoRegistro(anterior)||
+       (pesoRegistro(fila)===pesoRegistro(anterior)&&ventas(fila)>ventas(anterior))){
+      porPersona.set(clave,fila);
+    }
+  }
+  const asesoresGlobales=[...porPersona.values()];
+  const duplicadosOmitidos=registrosOriginales.length-asesoresGlobales.length;
+  const gruposAutorizados=[...new Set(registrosOriginales.map(f=>f.agencia))].sort((a,b)=>a.localeCompare(b,'es'));
   const agenciaElegida=esVW(agencia)?agencia:'';
   // Reutilizar los filtros superiores existentes, sin duplicarlos dentro del directorio.
   const visibles=asesoresGlobales.filter(f=>{
@@ -518,9 +543,6 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
     if(buscarExterno&&!normaliza(`${f.nombre} ${f.agencia}`).includes(normaliza(buscarExterno)))return false;
     return true;
   });
-  const n=v=>Number(v)||0;
-  const ventasDisponibles=Boolean(estadoVN?.disponible||estadoVN?.usadosDisponible);
-  const ventas=f=>(estadoVN?.disponible?n(valorVN(f,'vn_unidades',estadoVN)):0)+(estadoVN?.usadosDisponible?n(valorVN(f,'vu_unidades',estadoVN)):0);
   const ordenar=(a,b)=>{
     const indicador=orden==='ventas'?ventas:orden==='entregas'?f=>n(f.entregas):orden==='citas'?f=>n(f.citas_asistidas):f=>n(f.prospectos);
     return indicador(b)-indicador(a)||n(b.entregas)-n(a.entregas)||String(a.nombre||'').localeCompare(String(b.nombre||''),'es');
@@ -613,23 +635,23 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
           <button type="button" onClick={reiniciar} className="inline-flex gap-2 items-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold shadow-sm hover:bg-blue-50"><RefreshCw size={15}/> Restablecer</button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-slate-500">{tarjetas.length} asesores en esta selección · filtros del reporte aplicados</p>
+          <p className="text-xs text-slate-500">{tarjetas.length} asesores en esta selección · filtros del reporte aplicados{duplicadosOmitidos>0?` · ${duplicadosOmitidos} registros repetidos ocultos`:''}</p>
           <select aria-label="Ordenar asesores" value={orden} onChange={e=>setOrden(e.target.value)} className={`${CLASE_INPUT} text-sm`}><option value="ventas">Más ventas</option><option value="entregas">Más entregas</option><option value="citas">Más citas asistidas</option><option value="prospectos">Más prospectos</option></select>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {tarjetas.map(f=>{
             const puesto=clasificacion.get(String(f.id));
             const nuevo=valorVN(f,'vn_unidades',estadoVN),usado=valorVN(f,'vu_unidades',estadoVN);
-            return <button key={f.id} type="button" onClick={()=>alAbrirAsesor(f.id)} className="group relative flex items-center gap-2 2xl:gap-2 min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 2xl:p-2 text-left shadow-[0_6px_20px_rgba(15,23,42,0.07)] hover:border-blue-300 hover:shadow-[0_9px_25px_rgba(37,99,235,0.13)] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
+            return <button key={f.id} type="button" onClick={()=>alAbrirAsesor(f.id)} className="group relative flex items-center gap-1.5 min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 text-left shadow-[0_6px_20px_rgba(15,23,42,0.07)] hover:border-blue-300 hover:shadow-[0_9px_25px_rgba(37,99,235,0.13)] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
               <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-[#001E50] via-[#1677FF] to-[#7c3aed]"/>
-              <div className="w-14 h-14 sm:w-16 sm:h-16 2xl:w-14 2xl:h-14 shrink-0"><FotoAsesorV14 nombre={f.nombre} foto={fotoCompleta(fotoAsesor(f))} size="portada"/></div>
+              <div className="w-12 h-12 sm:w-14 sm:h-14 xl:w-12 xl:h-12 shrink-0"><FotoAsesorV14 nombre={f.nombre} foto={fotoCompleta(fotoAsesor(f))} size="portada"/></div>
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap gap-1 items-center"><span className="text-[11px] font-extrabold text-blue-700">#{String(puesto).padStart(2,'0')}</span>{puesto<=3&&<span className="text-[10px] text-amber-700 font-semibold">{puesto===1?'🏆 1.er lugar':puesto===2?'🥈 2.º lugar':'🥉 3.er lugar'}</span>}</div>
-                <p className="font-vw-head font-extrabold text-sm 2xl:text-[13px] text-[#001E50] leading-tight break-words group-hover:text-blue-700">{f.nombre}</p>
+                <p className="font-vw-head font-extrabold text-[12px] 2xl:text-[13px] text-[#001E50] leading-tight break-words group-hover:text-blue-700">{f.nombre}</p>
                 <p className="text-[11px] text-slate-500">{f.agencia}{f.tipo_asesor?` · ${f.tipo_asesor}`:''}</p>
                 <p className="text-[11px] font-semibold text-blue-700">Ver ficha de asesor →</p>
               </div>
-              <div className="shrink-0 w-[118px] sm:w-[140px] 2xl:w-[116px] grid grid-cols-2 gap-1 text-center">
+              <div className="shrink-0 w-[104px] sm:w-[112px] 2xl:w-[108px] grid grid-cols-2 gap-1 text-center">
                 <div className="col-span-2 rounded-lg bg-[#001E50] px-2 py-1 text-white"><span className="block text-[9px] text-blue-100">Ventas totales</span><strong className="text-xl font-extrabold leading-5 tabular-nums">{ventasDisponibles?formato(ventas(f)):'—'}</strong></div>
                 {[["Nuevos",nuevo],["Usados",usado],["Entregas",f.entregas],["Citas",f.citas]].map(([k,v])=><div key={k} className="rounded-md border border-slate-100 bg-slate-50 px-1 py-1"><span className="block text-[9px] text-slate-500">{k}</span><b className="block text-[12px] text-[#001E50]">{k==='Nuevos'||k==='Usados'?formatoVN(v,'n'):formato(v)}</b></div>)}
               </div>
