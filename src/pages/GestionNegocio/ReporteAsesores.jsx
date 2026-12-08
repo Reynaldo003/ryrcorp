@@ -3,6 +3,7 @@ import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from '
 import { createPortal } from 'react-dom';
 import { Users, CalendarDays, CarFront, KeyRound, FileDown, RefreshCw, Search, ChevronDown, ChevronRight } from 'lucide-react';
 import { apiReporteAsesores } from '../../lib/apiReporteAsesores';
+import { ensureFreshAccessToken } from '../../lib/apiPruebas';
 import { useAuth } from '../../auth/AuthContext';
 import { puedeVerReporteAsesores } from '../../config/interfaces';
 
@@ -133,6 +134,7 @@ function ReporteContenido() {
   const [recarga,setRecarga] = useState(0);
   const [expandido,setExpandido] = useState('');
   const [detalleVenta,setDetalleVenta] = useState(null);
+  const [fichaExclusiva,setFichaExclusiva] = useState(false);
   const [estadoComparativo,setEstadoComparativo] = useState('cargando');
   const [anterior,setAnterior] = useState(null);
   const [compararIgual,setCompararIgual] = useState(true);
@@ -269,8 +271,8 @@ function ReporteContenido() {
     const url = URL.createObjectURL(new Blob(['\uFEFF',contenido],{type:'text/csv;charset=utf-8;'}));
     const a = document.createElement('a'); a.href=url; a.download=`Reporte_Asesores_${anio}_${mes}_${agencia || 'Todas'}.csv`; a.click(); URL.revokeObjectURL(url);
   };
-  return <main className="min-h-screen bg-slate-50 p-4 md:p-6 space-y-4 text-[#001E50] font-vw-text">
-    <section className="rounded-2xl bg-[#001E50] p-5 md:p-7 text-white flex flex-wrap justify-between items-center gap-4 shadow-sm">
+  return <main className={`bg-slate-50 ${fichaExclusiva?'p-2 lg:p-3 lg:min-h-[calc(100dvh-112px)] lg:overflow-visible':'min-h-screen p-4 md:p-6'} space-y-4 text-[#001E50] font-vw-text`}>
+    {!fichaExclusiva&&<><section className="rounded-2xl bg-[#001E50] p-5 md:p-7 text-white flex flex-wrap justify-between items-center gap-4 shadow-sm">
       <div><div className="text-base text-sky-300 uppercase tracking-widest font-bold"></div><h1 className="text-2xl md:text-3xl font-vw-head font-extrabold mt-1">Reporte por asesores</h1><p className="text-base text-blue-100 mt-1"></p></div>
       <button type="button" onClick={exportar} disabled={loading || !filas.length} className="flex items-center gap-2 bg-white text-[#001E50] px-4 py-2 rounded-lg font-bold text-base disabled:opacity-50"><FileDown size={17}/> Exportar CSV (Excel)</button>
     </section>
@@ -289,7 +291,8 @@ function ReporteContenido() {
       </div>
     </section>
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-4 text-base">{error}</div>}
-    {/* DASHBOARD_EJECUTIVO_V1: filtros sincronizados de agencia, indicador y asesor. */}
+    </>}
+    {/* Ficha exclusiva: oculta filtros y resumen global cuando se abre un asesor. */}
     <DashboardEjecutivoAsesores
       data={data || (ultimoDatoEjecutivo?.clave===`${anio}|${mes}|${compararIgual}|${recarga}` ? ultimoDatoEjecutivo.data : null)}
       datosGlobales={datosGlobalesEjecutivos?.clave===`${anio}|${mes}|${compararIgual}|${recarga}` ? datosGlobalesEjecutivos.data : null}
@@ -303,7 +306,15 @@ function ReporteContenido() {
       estadoVN={estadoVN}
       parametros={parametros.paramsAct}
       abrirVentas={setDetalleVenta}
+      onFichaChange={setFichaExclusiva}
+      buscarExterno={buscar}
+      setBuscarExterno={setBuscar}
+      tipoExterno={tipo}
+      setTipoExterno={setTipo}
+      businessExterno={business}
+      setBusinessExterno={setBusiness}
     />
+    {!fichaExclusiva&&<>
     {/* PANEL_RESUMEN_COMPACTO_V1: únicamente presentación; datos, filtros y permisos intactos. */}
     <section className="rounded-xl border border-slate-200 bg-white p-3 md:p-4 shadow-sm space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
@@ -425,8 +436,9 @@ function ReporteContenido() {
     {!loading && !error && data && <AnalisisVentas filas={filas} filasRanking={filasRanking} estadoVN={estadoVN} historialDisponible={data.historial_ventas_estado?.disponible} parametros={parametros.paramsAct}/>}
     {estadoSF?.disponible&&<AnalisisSalesforce filas={filas}/>}
     {data && Object.values(data.registros_agencia_no_reconocida || {}).some(n=>n>0) && <p className="text-base text-amber-700">Hay registros con agencia no reconocida; no se incluyen en el consolidado Volkswagen.</p>}
-    {detalleVenta&&<DetalleVentasDialog key={`${detalleVenta.id}:${detalleVenta.indicador}`} detalle={detalleVenta} cerrar={()=>setDetalleVenta(null)}/>}
     <ComparativoGeneral data={data} anterior={anterior} estadoComparativo={estadoComparativo} compararIgual={compararIgual} setCompararIgual={setCompararIgual} mes={mes} anio={anio} agencia={agencia} recarga={recarga} loading={loading} error={error}/>
+    </>}
+    {detalleVenta&&<DetalleVentasDialog key={`${detalleVenta.id}:${detalleVenta.indicador}`} detalle={detalleVenta} cerrar={()=>setDetalleVenta(null)}/>}
   </main>;
 }
 
@@ -463,177 +475,231 @@ function GraficaEjecutiva({option,onEvents,onEmptyCategoryClick,height=280}) {
   </Suspense>;
 }
 
-function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,agenciasPermitidas,anio,mes,loading,error,estadoVN,parametros,abrirVentas}) {
-  // V13: gráfica multinivel con detalle de operaciones/VIN y campos financieros/JD Power.
+// DIRECTORIO_ASESORES_V14: ranking de ventas con tarjetas, perfil comercial y avatar.
+// Las fotos se vinculan por nombre completo + agencia SOLO cuando la coincidencia es única.
+// El endpoint de usuarios empleado es exclusivo para administradores (la vista permanece
+// disponible con avatar de iniciales para el resto de usuarios autorizados).
+const API_FOTOS = import.meta.env.VITE_API_URL || 'https://crm.grupoautomotrizryr.com';
+const nombreCanonico = v => normaliza(v).replace(/[^a-z0-9]+/g,' ').replace(/\s+/g,' ').trim();
+const agenciasCanonicas = v => String(v||'').split('|').map(nombreCanonico).filter(Boolean);
+const fotoCompleta = valor => !valor?'':/^https?:\/\//i.test(valor)?valor:`${API_FOTOS}${valor.startsWith('/')?'':'/'}${valor}`;
+
+function FotoAsesorV14({nombre,foto,size='normal'}) {
+  const [rota,setRota]=useState(false);
+  useEffect(()=>setRota(false),[foto]);
+  const iniciales=String(nombre||'?').trim().split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()||'?';
+  const alto=size==='portada'?'w-full h-full':size==='ficha'?'h-20 w-20 md:h-24 md:w-24':size==='grande'?'h-32 w-32 md:h-40 md:w-40':'h-28 w-28';
+  return <div className={`${alto} shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-[#e3edfc] via-[#f5f9ff] to-[#d3e4fa] ring-1 ring-blue-100 flex items-center justify-center`}>
+    {foto&&!rota?<img src={foto} alt={`Fotografía de ${nombre}`} className="h-full w-full object-cover" loading="lazy" onError={()=>setRota(true)}/>:<span className={`font-vw-head ${size==='portada'?'text-7xl lg:text-8xl':'text-4xl md:text-5xl'} font-extrabold text-[#001E50]/65`} aria-label={`Sin fotografía: ${nombre}`}>{iniciales}</span>}
+  </div>;
+}
+
+function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,mes,loading,error,estadoVN,parametros,abrirVentas,onFichaChange,buscarExterno,setBuscarExterno,tipoExterno,setTipoExterno,businessExterno,setBusinessExterno}) {
+  const {user,token}=useAuth();
+  const admin=String(user?.rol||user?.nombre_rol||'').toLowerCase().trim()==='administrador';
   const [vista,setVista]=useState('comercial');
-  const [nivel,setNivel]=useState('agencias');
   const [asesorId,setAsesorId]=useState('');
-  const [indicador,setIndicador]=useState('entregas');
-  const [verTodos,setVerTodos]=useState(false);
-  const [mostrarRanking,setMostrarRanking]=useState(true);
-  // Se usa el consolidado autorizado para que las agencias sigan disponibles aun al filtrar.
-  // Si una nueva consulta está en curso, se conserva la última respuesta hasta finalizar.
-  const fuenteGlobal=datosGlobales || data;
-  const esVW=n=>/^VW\s+/i.test(String(n||'').trim());
-  const filasGlobales=(fuenteGlobal?.asesores||[]).filter(f=>!f.sin_asignar&&f.id!=null&&esVW(f.agencia));
-  // Automotriz R&R y atribuciones que no pertenecen a VW no aparecen en la gráfica.
-  // Nunca se borran del backend ni del resto del reporte.
-  const nombresAgencia=[...new Set([...(agenciasPermitidas||[]),...filasGlobales.map(f=>f.agencia)])]
-    .filter(esVW).sort((a,b)=>a.localeCompare(b,'es'));
-  const agenciaGrafica=esVW(agencia)?agencia:'';
-  const registrosAgencia=filasGlobales.filter(f=>!agenciaGrafica||f.agencia===agenciaGrafica);
-  const asesores=[...registrosAgencia].sort((a,b)=>String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
-  const asesor=asesores.find(f=>String(f.id)===asesorId)||null;
+  const [orden,setOrden]=useState('ventas');
+  const [usuariosFoto,setUsuariosFoto]=useState([]);
+  const [errorFotos,setErrorFotos]=useState('');
+  const [subiendo,setSubiendo]=useState(false);
+  const [recargaFotos,setRecargaFotos]=useState(0);
+  const inputFoto=useRef(null);
+  const fuente=datosGlobales||data;
+  const esVW=a=>/^VW\s+/i.test(String(a||'').trim());
+  const asesoresGlobales=(fuente?.asesores||[]).filter(f=>!f.sin_asignar&&f.id!=null&&esVW(f.agencia));
+  const gruposAutorizados=[...new Set(asesoresGlobales.map(f=>f.agencia))].sort((a,b)=>a.localeCompare(b,'es'));
+  const agenciaElegida=esVW(agencia)?agencia:'';
+  // Reutilizar los filtros superiores existentes, sin duplicarlos dentro del directorio.
+  const visibles=asesoresGlobales.filter(f=>{
+    if(agenciaElegida&&f.agencia!==agenciaElegida)return false;
+    if(businessExterno&&!(f.business||'Sin clasificar').split(' / ').includes(businessExterno))return false;
+    if(tipoExterno==='sin_asignar')return false;
+    if(tipoExterno==='digital'&&!f.es_digital)return false;
+    if(tipoExterno==='otros'&&f.es_digital)return false;
+    if(buscarExterno&&!normaliza(`${f.nombre} ${f.agencia}`).includes(normaliza(buscarExterno)))return false;
+    return true;
+  });
   const n=v=>Number(v)||0;
-  const metrica=(f,k)=>k==='vn_unidades'||k==='vu_unidades'||k==='vn_utilidad'||k==='vu_utilidad'||k==='vn_ingresos'||k==='vu_ingresos'
-    ?valorVN(f,k,estadoVN):f?.[k]??null;
-  const valor=(f,k)=>n(metrica(f,k));
-  const suma=(filas,k)=>filas.reduce((a,f)=>a+valor(f,k),0);
-  const dineroSeguro=k=>estadoVN?.finanzas_permitidas ? dinero(asesor?metrica(asesor,k):metrica(data?.resumen,k)) : 'Restringido';
-  const jdEstado=data?.indicadores_estado?.jdpower;
-  const jdDisponible=Boolean(jdEstado?.disponible);
-  const sfEstado=data?.salesforce_estado;
-  const colores=['#001E50','#1677FF','#d97706','#059669','#7c3aed','#38bdf8'];
-  const opcionesVistas=[['comercial','Comercial'],['ventas','Ventas'],['encuestas','Encuestas JD Power']];
-  const definiciones={
-    comercial:[['prospectos','Prospectos digitales'],['sf_prospectos','Prospectos Salesforce'],['citas','Citas'],['piso','Tráfico de piso'],['pruebas','Pruebas'],['entregas','Entregas']],
-    ventas:[['vn_unidades','Autos nuevos'],['vu_unidades','Autos usados']],
-    encuestas:[['jd_encuestas','Encuestas'],['jd_completadas','Completadas']]
+  const ventasDisponibles=Boolean(estadoVN?.disponible||estadoVN?.usadosDisponible);
+  const ventas=f=>(estadoVN?.disponible?n(valorVN(f,'vn_unidades',estadoVN)):0)+(estadoVN?.usadosDisponible?n(valorVN(f,'vu_unidades',estadoVN)):0);
+  const ordenar=(a,b)=>{
+    const indicador=orden==='ventas'?ventas:orden==='entregas'?f=>n(f.entregas):orden==='citas'?f=>n(f.citas_asistidas):f=>n(f.prospectos);
+    return indicador(b)-indicador(a)||n(b.entregas)-n(a.entregas)||String(a.nombre||'').localeCompare(String(b.nombre||''),'es');
   };
-  const campos=(definiciones[vista]||definiciones.comercial).filter(([k])=>
-    (k!=='sf_prospectos'||sfEstado?.permitido && sfEstado?.disponible) &&
-    (vista!=='ventas'||(k==='vn_unidades'?estadoVN?.disponible:estadoVN?.usadosDisponible)));
-  const valido=vista!=='encuestas'||jdDisponible;
-  const listaAgencias=nombresAgencia.map(nombre=>({id:nombre,nombre,filas:filasGlobales.filter(f=>f.agencia===nombre)}));
-  const claveRanking= vista==='comercial'?indicador:vista==='ventas'?'vn_unidades':'jd_completadas';
-  const ranking=[...registrosAgencia].sort((a,b)=>valor(b,claveRanking)-valor(a,claveRanking)||String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
-  const top=ranking.slice(0,verTodos?15:8);
-  const base={animationDuration:350,animationDurationUpdate:250,
-    textStyle:{color:'#001E50'},toolbox:{right:8,top:0,feature:{saveAsImage:{title:'Guardar imagen',pixelRatio:2},restore:{title:'Restaurar gráfica'}}},
-    grid:{left:18,right:24,top:38,bottom:80,containLabel:true}};
-  // La gráfica tiene tres niveles. Las métricas se muestran en barras agrupadas
-  // para comparar procesos distintos sin sugerir un total único.
-  const etiquetas=nivel==='agencias'?listaAgencias.map(x=>x.nombre):nivel==='asesores'?asesores.map(x=>x.nombre):asesor?[asesor.nombre]:[];
-  const filasGrafica=nivel==='agencias'?listaAgencias.map(x=>x.filas):nivel==='asesores'?asesores.map(x=>[x]):asesor?[[asesor]]:[];
-  const metricaPorFila=(fs,k)=>suma(fs,k);
-  const chartPrincipal={
-    ...base,
-    color:campos.map((_,i)=>colores[i%colores.length]),
-    tooltip:{trigger:'axis',triggerOn:'mousemove|click',confine:true,axisPointer:{type:'shadow'},
-      formatter:items=>{
-        const p=Array.isArray(items)?items[0]:items;
-        const idx=etiquetas.indexOf(String(p?.axisValue??p?.name??''));
-        if(idx<0)return '';
-        const titulo=etiquetas[idx];
-        const detalle=campos.map(([k,label],i)=>`<span style="color:${colores[i%colores.length]}">●</span> ${label}: <b>${formato(metricaPorFila(filasGrafica[idx],k))}</b>`).join('<br/>');
-        const financiero=nivel==='detalle'&&asesor&&vista==='ventas'&&estadoVN?.finanzas_permitidas
-          ? `<br/>Ingresos nuevos: <b>${dinero(metrica(asesor,'vn_ingresos'))}</b>`+
-            `<br/>Costo nuevos: <b>${dinero(metrica(asesor,'vn_costo'))}</b>`+
-            `<br/>Utilidad nuevos: <b>${dinero(metrica(asesor,'vn_utilidad'))}</b>`+
-            `<br/>Ingresos usados: <b>${dinero(metrica(asesor,'vu_ingresos'))}</b>`+
-            `<br/>Costo usados: <b>${dinero(metrica(asesor,'vu_costo'))}</b>`+
-            `<br/>Utilidad usados: <b>${dinero(metrica(asesor,'vu_utilidad'))}</b>` : '';
-        const encuestas=nivel==='detalle'&&asesor&&vista==='encuestas'
-          ? `<br/>Satisfacción / 5: <b>${jdDecimal(asesor.jd_satisfaccion)}</b>`+
-            `<br/>NPS: <b>${asesor.jd_nps==null?'—':`${jdDecimal(asesor.jd_nps)}%`}</b>` : '';
-        return `<b>${titulo}</b><br/>${detalle}${financiero}${encuestas}${nivel==='agencias'?'<br/>Clic para consultar asesores':nivel==='asesores'?'<br/>Clic para ver el asesor':nivel==='detalle'&&vista==='ventas'?'<br/>Clic en una barra con ventas para ver VIN y facturas':''}`;
-      }},
-    legend:{bottom:0,selectedMode:false,textStyle:{color:'#475569',fontSize:11}},
-    xAxis:{type:'category',data:etiquetas,triggerEvent:true,axisLabel:{interval:0,rotate:etiquetas.length>6?38:etiquetas.length>4?22:0,width:110,overflow:'truncate',fontSize:10}},
-    yAxis:{type:'value',min:0,splitLine:{lineStyle:{color:'#edf2f7'}}},
-    dataZoom:etiquetas.length>14?[{type:'slider',start:0,end:Math.min(100,1400/etiquetas.length),bottom:38,height:13},{type:'inside'}]:[],
-    series:campos.map(([k,label],i)=>({name:label,type:'bar',barMaxWidth:42,barGap:'12%',barCategoryGap:'28%',
-      emphasis:{focus:'series'},data:filasGrafica.map(fs=>({value:metricaPorFila(fs,k),itemStyle:{color:colores[i%colores.length]}}))}))
+  const rankingTotal=[...asesoresGlobales].sort((a,b)=>ventas(b)-ventas(a)||n(b.entregas)-n(a.entregas)||String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
+  const clasificacion=new Map(rankingTotal.map((f,i)=>[String(f.id),i+1]));
+  const tarjetas=[...visibles].sort(ordenar);
+  const asesor=asesoresGlobales.find(f=>String(f.id)===asesorId)||null;
+  const estadoSF=fuente?.salesforce_estado;
+  const estadoJD=fuente?.indicadores_estado?.jdpower;
+  // El backend no proporciona id_usuario en las filas del reporte: NO confundir f.id con Usuario.id_usuario.
+  // Solo enlazamos si nombre completo + agencia identifica un único usuario activo.
+  const enlazar=f=>{
+    const coincidencias=usuariosFoto.filter(u=>u.estado==='Activo'&&nombreCanonico(`${u.nombre||''} ${u.apellidos||''}`)===nombreCanonico(f.nombre)&&agenciasCanonicas(u.agencia).includes(nombreCanonico(f.agencia)));
+    return coincidencias.length===1?coincidencias[0]:null;
   };
-  const chartRanking={...base,
-    tooltip:{trigger:'item',formatter:p=>{const f=top.find(x=>String(x.id)===p.data?.id);return f?`${f.nombre}<br/>${f.agencia}<br/>${formato(valor(f,claveRanking))} registros`:'—';}},
-    grid:{left:10,right:25,top:12,bottom:15,containLabel:true},xAxis:{type:'value'},
-    yAxis:{type:'category',inverse:true,data:top.map(x=>x.nombre),axisLabel:{width:145,overflow:'truncate',fontSize:10}},
-    series:[{type:'bar',barMaxWidth:22,label:{show:true,position:'right'},data:top.map(f=>({id:String(f.id),value:valor(f,claveRanking),itemStyle:{color:'#1677FF',borderRadius:[0,5,5,0]}}))}]};
-  const puntos=registrosAgencia.map(f=>({id:String(f.id),name:f.nombre,value:[valor(f,'prospectos'),valor(f,'entregas'),valor(f,'citas')],symbolSize:Math.max(9,Math.min(36,11+Math.sqrt(valor(f,'citas'))*3))}));
-  const chartMatriz={...base,tooltip:{trigger:'item',formatter:p=>`${p.data?.name}<br/>Prospectos: ${p.value?.[0]}<br/>Entregas: ${p.value?.[1]}<br/>Citas: ${p.value?.[2]}`},
-    grid:{left:22,right:20,top:20,bottom:52,containLabel:true},xAxis:{type:'value',name:'Prospectos',nameLocation:'middle',nameGap:30},
-    yAxis:{type:'value',name:'Entregas',nameLocation:'middle',nameGap:37},series:[{type:'scatter',data:puntos,itemStyle:{color:'#1677FF',opacity:.8}}]};
-  const elegirAgencia=nombre=>{if(!esVW(nombre))return;setAgencia(nombre);setAsesorId('');setNivel('asesores');};
-  const elegirAsesor=id=>{setAsesorId(String(id));setNivel('detalle');};
-  const abrirDetalleVentas=(indicador)=>{
-    if(vista!=='ventas'||nivel!=='detalle'||!asesor||!['vn_unidades','vu_unidades'].includes(indicador))return;
-    const cantidad=valorVN(asesor,indicador,estadoVN);
-    if(!(Number(cantidad)>0)||!parametros||!abrirVentas)return;
-    abrirVentas({id:asesor.id,nombre:asesor.nombre,agencia:asesor.agencia,
-      indicador,titulo:indicador==='vn_unidades'?'Ventas nuevos':'Ventas usados',cantidad,params:{...parametros}});
+  useEffect(()=>{
+    if(!admin||!token)return;
+    let vigente=true;
+    (async()=>{
+      try {
+        const acceso=await ensureFreshAccessToken()||token;
+        const respuesta=await fetch(`${API_FOTOS}/conformidad/api/admin/usuarios/`,{headers:{Authorization:`Bearer ${acceso}`}});
+        if(!respuesta.ok)throw new Error(`No se pudo consultar fotografías (${respuesta.status}).`);
+        const lista=await respuesta.json();
+        if(vigente){setUsuariosFoto(Array.isArray(lista)?lista:[]);setErrorFotos('');}
+      }catch(e){if(vigente){setUsuariosFoto([]);setErrorFotos(e.message||'Fotografías no disponibles.');}}
+    })();
+    return()=>{vigente=false;};
+  },[admin,token,recargaFotos]);
+  const cambiarFoto=async archivo=>{
+    if(!archivo||!asesor||!admin)return;
+    const usuario=enlazar(asesor);
+    if(!usuario){setErrorFotos('No existe una coincidencia única entre el asesor y un usuario del CRM. No se guardó ninguna fotografía.');return;}
+    if(!archivo.type.startsWith('image/')||archivo.size>5*1024*1024){setErrorFotos('Selecciona JPG, PNG o WEBP de máximo 5 MB.');return;}
+    setSubiendo(true);setErrorFotos('');
+    try {
+      const acceso=await ensureFreshAccessToken()||token;
+      const fd=new FormData();fd.append('foto',archivo);
+      const respuesta=await fetch(`${API_FOTOS}/conformidad/api/admin/usuarios/${usuario.id_usuario||usuario.id}/`,{method:'PATCH',headers:{Authorization:`Bearer ${acceso}`},body:fd});
+      if(!respuesta.ok){const e=await respuesta.json().catch(()=>({}));throw new Error(e?.foto?.[0]||e?.detail||`No se pudo guardar la fotografía (${respuesta.status}).`);}
+      setRecargaFotos(n=>n+1);
+    }catch(e){setErrorFotos(String(e.message||e));}finally{setSubiendo(false);}
   };
-  const avanzarGrafica=nombre=>{
-    if(nivel==='agencias'){elegirAgencia(nombre);return;}
-    if(nivel==='asesores'){const f=asesores.find(x=>x.nombre===nombre);if(f)elegirAsesor(f.id);}
+  const abrirVentasAsesor=k=>{
+    if(!asesor||!parametros||!abrirVentas||!(Number(valorVN(asesor,k,estadoVN))>0))return;
+    abrirVentas({id:asesor.id,nombre:asesor.nombre,agencia:asesor.agencia,indicador:k,titulo:k==='vn_unidades'?'Ventas nuevos':'Ventas usados',cantidad:valorVN(asesor,k,estadoVN),params:{...parametros,agencia:asesor.agencia}});
   };
-  const clicGrafica=p=>{
-    if(nivel==='detalle'&&vista==='ventas'&&p?.seriesName){
-      const campo=campos.find(([,etiqueta])=>etiqueta===p.seriesName)?.[0];
-      abrirDetalleVentas(campo);
-      return;
-    }
-    const nombre=p?.componentType==='xAxis'?p?.value:p?.name;
-    if(nombre)avanzarGrafica(String(nombre));
+  const [desglose,setDesglose]=useState(null);
+  const info=k=>formato(asesor?.[k]);
+  const alAbrirAsesor=id=>{setAsesorId(String(id));onFichaChange?.(true);window.scrollTo?.({top:0,behavior:'instant'});};
+  const regreso=()=>{setAsesorId('');setDesglose(null);onFichaChange?.(false);window.scrollTo?.({top:0,behavior:'instant'});};
+  const reiniciar=()=>{setAsesorId('');setDesglose(null);setOrden('ventas');setAgencia('');setBuscarExterno?.('');setTipoExterno?.('');setBusinessExterno?.('');onFichaChange?.(false);};
+  const mini=(etiqueta,valor,{acento=false}={})=><div className={`min-w-0 rounded-lg border px-2 py-1 ${acento?'border-blue-200 bg-blue-50':'border-slate-200 bg-white'}`}>
+    <p className="text-[10px] leading-3 text-slate-500">{etiqueta}</p>
+    <strong className="block text-[13px] xl:text-[14px] leading-[18px] font-extrabold text-[#001E50] tabular-nums break-words">{valor==null?'—':valor}</strong>
+  </div>;
+  const seccion=(nombre,subtitulo)=> <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1"><div><h3 className="font-vw-head font-extrabold text-sm md:text-base">{nombre}</h3>{subtitulo&&<p className="text-[10px] text-slate-500">{subtitulo}</p>}</div></div>;
+  const resumenLista=obj=>Object.entries(obj||{}).filter(([,v])=>Number(v)>0).sort((a,b)=>Number(b[1])-Number(a[1]));
+  const chips=(obj,max=3)=>{
+    const items=resumenLista(obj),inicio=items.slice(0,max),resto=items.length-max;
+    return <div className="flex flex-wrap items-center gap-1.5">
+      {inicio.map(([k,v])=><span key={k} className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] text-slate-700">{k}: <b>{formato(v)}</b></span>)}
+      {resto>0&&<span className="text-[10px] text-blue-700 font-semibold">+{resto} conceptos</span>}
+      {!items.length&&<span className="text-[10px] text-slate-400">Sin registros</span>}
+    </div>;
   };
-  const retroceder=()=>{
-    if(nivel==='detalle'){setNivel('asesores');setAsesorId('');}
-    else {setNivel('agencias');setAsesorId('');setAgencia('');}
-  };
-  const limpiar=()=>{setAgencia('');setAsesorId('');setNivel('agencias');setVista('comercial');setIndicador('entregas');};
-  const fuenteSeleccion=asesor|| (agenciaGrafica ? (data?.resumen && !loading?data.resumen:null) : data?.resumen);
-  const numResumen=k=>{
-    if(asesor)return metrica(asesor,k);
-    if(loading)return null;
-    if(!fuenteSeleccion)return null;
-    if(k==='citas')return fuenteSeleccion.citas_unicas??null;
-    if(k==='citas_asistidas')return fuenteSeleccion.citas_asistidas_unicas??null;
-    return metrica(fuenteSeleccion,k);
-  };
-  const card=(titulo,value,detalle)=> <div className="rounded-lg border border-slate-200 bg-white p-3 min-w-0"><span className="block text-[11px] text-slate-500">{titulo}</span><strong className="block text-lg mt-1 break-words">{value==null?'—':value}</strong>{detalle&&<p className="text-[10px] text-slate-500 mt-1">{detalle}</p>}</div>;
-  return <section className="rounded-2xl border border-blue-200 bg-white shadow-sm overflow-hidden" aria-label="Centro ejecutivo de asesores">
-    <div className="p-3 md:p-4 space-y-3">
-      <nav aria-label="Vistas del dashboard" className="flex flex-wrap items-center gap-2">
-        {opcionesVistas.map(([id,label])=><button key={id} type="button" onClick={()=>setVista(id)} aria-pressed={vista===id} className={`rounded-lg px-4 py-2 text-sm font-bold border ${vista===id?'bg-[#001E50] text-white border-[#001E50]':'bg-white border-slate-200 text-[#001E50] hover:bg-blue-50'}`}>{label}</button>)}
-        <button type="button" onClick={limpiar} className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold hover:bg-slate-50"><RefreshCw size={14}/> Restablecer vista</button>
-      </nav>
-      <div className="relative space-y-3" aria-busy={loading}>
-        <section className="rounded-xl border border-slate-200 p-3 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="font-bold text-base">{nivel==='agencias'?'Rendimiento por agencia':nivel==='asesores'?`Asesores de ${agenciaGrafica}`:`Resultados de ${asesor?.nombre||'asesor'}`}</h3><p className="text-[11px] text-slate-500">{nivel==='agencias'?'Clic en cualquier columna o su espacio vacío para entrar a la agencia.':nivel==='asesores'?'Clic en un asesor para consultar sus indicadores.':vista==='ventas'?'Selecciona una barra con ventas para consultar las operaciones y VIN del asesor.':'Consulta los indicadores disponibles de este asesor.'}</p></div>{nivel!=='agencias'&&<button type="button" onClick={retroceder} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-bold hover:bg-slate-50">← Volver</button>}</div>
-          {valido && etiquetas.length ? <GraficaEjecutiva height={430} option={chartPrincipal} onEvents={{click:clicGrafica}} onEmptyCategoryClick={avanzarGrafica}/>:<div className="flex min-h-[230px] items-center justify-center text-sm text-slate-500">{!valido?'Fuente de encuestas JD Power no disponible para este periodo.':'Sin asesores o registros para esta selección.'}</div>}
-        </section>
-        {nivel==='asesores'&&<section className="rounded-xl border border-slate-200 p-3 space-y-2"><h3 className="font-bold text-sm">Asesores · {agenciaGrafica}</h3><div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">{asesores.map(f=><button key={f.id} type="button" onClick={()=>elegirAsesor(f.id)} className="rounded-lg border border-slate-200 p-2 text-left hover:bg-blue-50"><span className="block text-xs font-semibold truncate">{f.nombre}</span><span className="text-[11px] text-slate-500">{campos.map(([k,label])=>`${label}: ${formato(valor(f,k))}`).join(' · ')}</span></button>)}</div></section>}
-        {nivel==='detalle'&&asesor&&<section className="rounded-xl border border-blue-200 bg-blue-50/30 p-3 space-y-2"><h3 className="font-bold">{asesor.nombre} · {asesor.agencia}</h3>
-          {vista==='comercial'&&<div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2">{campos.map(([k,l])=> <Fragment key={k}>{card(l,formato(valor(asesor,k)))}</Fragment>)}</div>}
-          {vista==='ventas'&&<div className="space-y-3">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-              {card('Ventas nuevos',formatoVN(metrica(asesor,'vn_unidades'),'n'))}
-              {card('Ventas usados',formatoVN(metrica(asesor,'vu_unidades'),'n'))}
-              {estadoVN?.finanzas_permitidas&&<>
-                {card('Ingresos de ventas · Nuevos',dinero(metrica(asesor,'vn_ingresos')))}
-                {card('Costo de ventas · Nuevos',dinero(metrica(asesor,'vn_costo')))}
-                {card('Utilidad estimada · Nuevos',dinero(metrica(asesor,'vn_utilidad')))}
-                {card('Ingresos de ventas · Usados',dinero(metrica(asesor,'vu_ingresos')))}
-                {card('Costo de ventas · Usados',dinero(metrica(asesor,'vu_costo')))}
-                {card('Utilidad estimada · Usados',dinero(metrica(asesor,'vu_utilidad')))}
-                {card('Utilidad promedio · Nuevo',valor(asesor,'vn_unidades')>0?dinero(valor(asesor,'vn_utilidad')/valor(asesor,'vn_unidades')):'—')}
-                {card('Utilidad promedio · Usado',valor(asesor,'vu_unidades')>0?dinero(valor(asesor,'vu_utilidad')/valor(asesor,'vu_unidades')):'—')}
-              </>}
+  return <section className={`rounded-[22px] border border-slate-200 bg-white shadow-sm overflow-hidden ${asesor?'mx-auto w-full lg:h-[calc(100dvh-190px)] lg:min-h-[480px]':''}`} aria-label="Directorio de desempeño de asesores">
+    <div className={`${asesor?'p-2 lg:p-3 lg:h-full lg:flex lg:flex-col lg:gap-0':'p-4 md:p-6'} space-y-3 bg-gradient-to-b from-[#f5f8ff] via-white to-white`}>
+      {!asesor?<>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="font-vw-head text-xl md:text-2xl font-extrabold">Directorio de desempeño comercial</h2><p className="text-xs text-slate-500 mt-1">{MESES[mes]} {anio} · {asesoresGlobales.length} asesores Volkswagen</p></div>
+          <button type="button" onClick={reiniciar} className="inline-flex gap-2 items-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold shadow-sm hover:bg-blue-50"><RefreshCw size={15}/> Restablecer</button>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-slate-500">{tarjetas.length} asesores en esta selección · filtros del reporte aplicados</p>
+          <select aria-label="Ordenar asesores" value={orden} onChange={e=>setOrden(e.target.value)} className={`${CLASE_INPUT} text-sm`}><option value="ventas">Más ventas</option><option value="entregas">Más entregas</option><option value="citas">Más citas asistidas</option><option value="prospectos">Más prospectos</option></select>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5">
+          {tarjetas.map(f=>{
+            const u=enlazar(f),puesto=clasificacion.get(String(f.id));
+            const nuevo=valorVN(f,'vn_unidades',estadoVN),usado=valorVN(f,'vu_unidades',estadoVN);
+            return <button key={f.id} type="button" onClick={()=>alAbrirAsesor(f.id)} className="group relative rounded-[24px] border border-slate-200 bg-white p-4 text-left shadow-[0_10px_30px_rgba(15,23,42,0.08)] ring-1 ring-slate-100 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_rgba(37,99,235,0.16)] hover:border-blue-300 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 overflow-hidden">
+              <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#001E50] via-[#1677FF] to-[#7c3aed]"/>
+              <div className="flex items-start justify-between gap-2 mb-3"><span className="text-xs font-extrabold text-slate-500">{ventasDisponibles?`#${String(puesto).padStart(2,'0')}`:'—'}</span>{ventasDisponibles&&puesto<=3?<span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700 border border-amber-100">{puesto===1?'🏆 1.er lugar':puesto===2?'🥈 2.º lugar':'🥉 3.er lugar'}</span>:null}</div>
+              <div className="flex justify-center mb-3"><FotoAsesorV14 nombre={f.nombre} foto={fotoCompleta(u?.foto_url)}/></div>
+              <h3 className="font-vw-head text-base font-extrabold text-center break-words group-hover:text-blue-700">{f.nombre}</h3><p className="text-xs text-slate-500 text-center mt-1">{f.agencia}</p>
+              <div className="mt-4 rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Ventas totales</p><strong className="block text-3xl font-extrabold tabular-nums mt-1">{ventasDisponibles?formato(ventas(f)):'—'}</strong><div className="grid grid-cols-2 gap-2 border-t border-slate-200 mt-2 pt-2 text-xs"><span>Nuevos <b>{formatoVN(nuevo,'n')}</b></span><span>Usados <b>{formatoVN(usado,'n')}</b></span></div></div>
+              <div className="flex justify-between text-xs text-slate-600 mt-3"><span>Entregas: <b>{formato(f.entregas)}</b></span><span>Citas: <b>{formato(f.citas)}</b></span></div><div className="mt-3 text-center text-xs font-bold text-blue-700">Ver ficha de asesor →</div>
+            </button>;
+          })}
+        </div>
+        {!tarjetas.length&&<p className="p-10 text-center text-sm text-slate-500">No se encontraron asesores con los filtros actuales.</p>}
+      </>:<>
+        {/* Ficha tipo Pokédex: retrato grande a la izquierda y todas las métricas visibles a la derecha. */}
+        <div className="lg:grid lg:grid-cols-[minmax(235px,29%)_minmax(0,1fr)] lg:gap-3 lg:flex-1 lg:min-h-0 space-y-3 lg:space-y-0">
+          <aside className="relative flex flex-col gap-2 rounded-2xl border border-blue-200 bg-gradient-to-b from-[#eaf3ff] via-white to-[#e6f0fc] p-2.5 min-h-[420px] lg:min-h-0 overflow-hidden shadow-sm">
+            <div className="flex justify-between items-center gap-2">
+              <button type="button" onClick={regreso} className="rounded-lg bg-white border border-blue-200 px-2.5 py-1.5 text-xs font-bold text-[#001E50] hover:bg-blue-50">← Directorio</button>
+              <span className="text-[10px] text-slate-500">{MESES[mes]} {anio}</span>
             </div>
-            <div className="flex flex-wrap gap-2">
-              {[['vn_unidades','Ver VIN y facturas · Nuevos'],['vu_unidades','Ver VIN y facturas · Usados']].filter(([k])=>Number(valorVN(asesor,k,estadoVN))>0).map(([k,label])=><button type="button" key={k} onClick={()=>abrirDetalleVentas(k)} className="rounded-lg border border-[#001E50] bg-white px-3 py-2 text-xs font-semibold text-[#001E50] hover:bg-blue-50">{label} ({formato(valorVN(asesor,k,estadoVN))})</button>)}
+            <div className="flex-1 min-h-[230px] lg:min-h-0 overflow-hidden rounded-2xl border border-blue-100 bg-[#edf5ff] shadow-inner">
+              <FotoAsesorV14 nombre={asesor.nombre} foto={fotoCompleta(enlazar(asesor)?.foto_url)} size="portada"/>
             </div>
-          </div>}
-          {vista==='encuestas'&&<div className="grid grid-cols-2 md:grid-cols-4 gap-2">{card('JD Power encuestas',jdDisponible?formato(asesor.jd_encuestas):'—')}{card('Encuestas completadas',jdDisponible?formato(asesor.jd_completadas):'—')}{card('Satisfacción / 5',jdDisponible?jdDecimal(asesor.jd_satisfaccion):'—')}{card('Índice de recomendación (NPS)',jdDisponible&&asesor.jd_nps!=null?`${jdDecimal(asesor.jd_nps)}%`:'—')}</div>}
-        </section>}
-        {nivel==='agencias'&&<div className="grid grid-cols-2 md:grid-cols-4 gap-2">{card('Prospectos digitales',numResumen('prospectos')==null?'—':formato(numResumen('prospectos')))}{card('Citas únicas',numResumen('citas')==null?'—':formato(numResumen('citas')))}{card('Entregas realizadas',numResumen('entregas')==null?'—':formato(numResumen('entregas')))}{card('Ventas nuevos',numResumen('vn_unidades')==null?'—':formato(numResumen('vn_unidades')))}</div>}
-        {mostrarRanking&&<div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-          <section className="rounded-xl border border-slate-200 p-3 space-y-2 min-w-0"><div className="flex items-center justify-between"><h3 className="font-bold text-sm">Ranking gráfico de asesores</h3><button type="button" onClick={()=>setVerTodos(v=>!v)} className="text-xs text-blue-700 font-bold">{verTodos?'Ver Top 8':'Ver Top 15'}</button></div><GraficaEjecutiva height={340} option={chartRanking} onEvents={{click:p=>{if(p.data?.id){if(!agenciaGrafica){const f=filasGlobales.find(x=>String(x.id)===p.data.id);if(f)setAgencia(f.agencia);}elegirAsesor(p.data.id);}}}}/></section>
-          <section className="rounded-xl border border-slate-200 p-3 space-y-2 min-w-0"><h3 className="font-bold text-sm">Mapa de desempeño · Prospectos y entregas</h3><GraficaEjecutiva height={340} option={chartMatriz} onEvents={{click:p=>{if(p.data?.id){if(!agenciaGrafica){const f=filasGlobales.find(x=>String(x.id)===p.data.id);if(f)setAgencia(f.agencia);}elegirAsesor(p.data.id);}}}}/></section>
+            <div className="rounded-xl bg-white/95 border border-blue-100 p-2.5 shadow-sm">
+              <p className="text-[10px] uppercase font-extrabold tracking-wide text-blue-700">{ventasDisponibles?`#${clasificacion.get(String(asesor.id))} · Ranking de ventas`:'Desempeño comercial'}</p>
+              <h2 className="font-vw-head font-extrabold text-lg lg:text-xl leading-snug break-words">{asesor.nombre}</h2>
+              <p className="text-xs text-slate-500">{asesor.agencia} · {asesor.tipo_asesor||'Asesor comercial'}</p>
+              <div className="mt-1.5 rounded-lg bg-[#001E50] text-white flex justify-between items-center px-2.5 py-1.5"><span className="text-xs font-semibold">Ventas totales</span><strong className="text-2xl font-extrabold tabular-nums">{ventasDisponibles?formato(ventas(asesor)):'—'}</strong></div>
+              {admin&&enlazar(asesor)&&<div className="mt-2"><input ref={inputFoto} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e=>{const archivo=e.target.files?.[0];e.target.value='';if(archivo)cambiarFoto(archivo);}}/><button disabled={subiendo} type="button" onClick={()=>inputFoto.current?.click()} className="w-full rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold hover:bg-blue-100 disabled:opacity-50">{subiendo?'Guardando foto…':enlazar(asesor)?.foto_url?'Cambiar fotografía':'Agregar fotografía'}</button></div>}
+            </div>
+          </aside>
+          <div className="min-w-0 lg:min-h-0 grid lg:grid-rows-[minmax(0,1fr)_minmax(0,1.35fr)] content-start lg:content-stretch gap-2.5">
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.75fr)_minmax(235px,1fr)] gap-2 items-stretch min-h-0">
+            <section className="rounded-xl border border-blue-100 bg-[#f8fbff] p-2 lg:p-2.5 shadow-sm min-w-0">
+              {seccion('Actividad comercial')}
+              <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-1">
+                {mini('Prospectos digitales',info('prospectos'))}
+                {estadoSF?.permitido&&estadoSF?.disponible&&mini('Prospectos Salesforce',info('sf_prospectos'))}
+                {mini('Citas concertadas',info('citas'))}
+                {mini('Citas asistidas',info('citas_asistidas'))}
+                {mini('Tráfico de piso',info('piso'))}
+                {mini('Pruebas',info('pruebas'))}
+                {mini('Entregas',info('entregas'))}
+              </div>
+              {(resumenLista(asesor.estados_prospectos).length>0||resumenLista(asesor.estados_credito).length>0||resumenLista(asesor.tipos_actividad).length>0)&&<div className="mt-1.5 flex flex-wrap gap-1">
+                {resumenLista(asesor.estados_prospectos).length>0&&<button type="button" onClick={()=>setDesglose(['Estados de prospectos',asesor.estados_prospectos])} className="rounded-md border bg-white px-2 py-1 text-[10px] font-bold hover:bg-blue-50">Estados de prospectos</button>}
+                {resumenLista(asesor.estados_credito).length>0&&<button type="button" onClick={()=>setDesglose(['Estados de crédito',asesor.estados_credito])} className="rounded-md border bg-white px-2 py-1 text-[10px] font-bold hover:bg-blue-50">Estados de crédito</button>}
+                {resumenLista(asesor.tipos_actividad).length>0&&<button type="button" onClick={()=>setDesglose(['Tipos de actividad',asesor.tipos_actividad])} className="rounded-md border bg-white px-2 py-1 text-[10px] font-bold hover:bg-blue-50">Tipos de actividad</button>}
+              </div>}
+            </section>
+            <section className="rounded-xl border border-amber-100 bg-[#fffaf0] p-2 lg:p-2.5 shadow-sm min-w-0">
+              {seccion('Encuestas JD Power')}
+              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+                {mini('Encuestas',estadoJD?.disponible?info('jd_encuestas'):'—')}
+                {mini('Completadas',estadoJD?.disponible?info('jd_completadas'):'—')}
+                {mini('Satisfacción / 5',estadoJD?.disponible?jdDecimal(asesor.jd_satisfaccion):'—')}
+                {mini('NPS',estadoJD?.disponible&&asesor.jd_nps!=null?`${jdDecimal(asesor.jd_nps)}%`:'—')}
+              </div>
+            </section>            </div>
+            <section className="rounded-xl border border-slate-200 bg-white p-2 lg:p-2.5 shadow-sm min-w-0">
+              {seccion('Ventas nuevas y usadas')}
+              <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1">
+                {mini('Nuevos',formatoVN(valorVN(asesor,'vn_unidades',estadoVN),'n'))}
+                {mini('Usados',formatoVN(valorVN(asesor,'vu_unidades',estadoVN),'n'))}
+                {estadoVN?.finanzas_permitidas&&<>
+                  {mini('Ingresos nuevos',dinero(valorVN(asesor,'vn_ingresos',estadoVN)))}
+                  {mini('Costo nuevos',dinero(valorVN(asesor,'vn_costo',estadoVN)))}
+                  {mini('Utilidad nuevos',dinero(valorVN(asesor,'vn_utilidad',estadoVN)),{acento:true})}
+                  {mini('Ingresos usados',dinero(valorVN(asesor,'vu_ingresos',estadoVN)))}
+                  {mini('Costo usados',dinero(valorVN(asesor,'vu_costo',estadoVN)))}
+                  {mini('Utilidad usados',dinero(valorVN(asesor,'vu_utilidad',estadoVN)),{acento:true})}
+                </>}
+              </div>
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {[['vn_unidades','Nuevos'],['vu_unidades','Usados']].filter(([k])=>Number(valorVN(asesor,k,estadoVN))>0).map(([k,t])=><button key={k} type="button" onClick={()=>abrirVentasAsesor(k)} className="rounded-md bg-[#001E50] text-white px-2.5 py-1 text-[10px] font-bold hover:bg-blue-800">Ver VIN y facturas · {t}</button>)}
+                {resumenLista(asesor.vn_modelos).length>0&&<button type="button" onClick={()=>setDesglose(['Modelos vendidos',asesor.vn_modelos])} className="rounded-md border px-2.5 py-1 text-[10px] font-bold hover:bg-slate-50">Modelos vendidos</button>}
+                {resumenLista(asesor.vn_formas_pago).length>0&&<button type="button" onClick={()=>setDesglose(['Condiciones de pago',asesor.vn_formas_pago])} className="rounded-md border px-2.5 py-1 text-[10px] font-bold hover:bg-slate-50">Formas de pago</button>}
+              </div>
+              <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <div className="rounded-md bg-slate-50 px-2 py-1.5"><span className="text-[10px] font-bold">Modelos principales: </span>{chips(asesor.vn_modelos,2)}</div>
+                <div className="rounded-md bg-slate-50 px-2 py-1.5"><span className="text-[10px] font-bold">Formas de pago: </span>{chips(asesor.vn_formas_pago,2)}</div>
+              </div>
+            </section>
+
+          </div>
+        </div>
+        {desglose&&<div role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setDesglose(null);}} className="fixed inset-0 z-[500] flex items-center justify-center bg-slate-900/50 p-4">
+          <div role="dialog" aria-modal="true" aria-label={desglose[0]} className="w-full max-w-xl max-h-[80vh] overflow-auto rounded-2xl bg-white p-5 shadow-2xl">
+            <div className="flex justify-between items-center gap-3 mb-4"><h3 className="text-lg font-bold">{desglose[0]}</h3><button type="button" onClick={()=>setDesglose(null)} className="rounded-lg border px-3 py-1.5 font-bold text-xs">Cerrar</button></div>
+            <div className="space-y-1.5">{resumenLista(desglose[1]).map(([k,v])=><div key={k} className="flex justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm"><span>{k}</span><strong>{formato(v)}</strong></div>)}</div>
+          </div>
         </div>}
-        {loading&&<div role="status" aria-live="polite" className="absolute inset-0 z-20 flex items-start justify-center rounded-xl bg-white/60 backdrop-blur-[1px] pt-16"><span className="inline-flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-bold shadow"><RefreshCw size={15} className="animate-spin"/> Actualizando dashboard…</span></div>}
-        {error&&<p role="alert" className="text-sm text-red-700">No se pudo actualizar el dashboard. Se conservan los datos previos hasta reintentar.</p>}
-      </div>
+      </>}
+      {loading&&<p role="status" className="rounded-lg bg-blue-50 p-2 text-xs">Actualizando datos…</p>}
+      {errorFotos&&admin&&<p role="alert" className="text-xs text-amber-700">{errorFotos}</p>}
+      {error&&<p role="alert" className="text-xs text-red-700">{error}</p>}
     </div>
   </section>;
 }
