@@ -488,7 +488,7 @@ function FotoAsesorV14({nombre,foto,size='normal'}) {
   const iniciales=String(nombre||'?').trim().split(/\s+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()||'?';
   const alto=size==='portada'?'w-full h-full':size==='ficha'?'h-20 w-20 md:h-24 md:w-24':size==='grande'?'h-32 w-32 md:h-40 md:w-40':'h-28 w-28';
   return <div className={`${alto} shrink-0 overflow-hidden rounded-2xl bg-gradient-to-br from-[#e3edfc] via-[#f5f9ff] to-[#d3e4fa] ring-1 ring-blue-100 flex items-center justify-center`}>
-    {foto&&!rota?<img src={foto} alt={`Fotografía de ${nombre}`} className="h-full w-full object-cover" loading="lazy" onError={()=>setRota(true)}/>:<span className={`font-vw-head ${size==='portada'?'text-7xl lg:text-8xl':'text-4xl md:text-5xl'} font-extrabold text-[#001E50]/65`} aria-label={`Sin fotografía: ${nombre}`}>{iniciales}</span>}
+    {foto&&!rota?<img src={foto} alt={`Fotografía de ${nombre}`} className="h-full w-full object-cover" loading="lazy" onError={()=>setRota(true)}/>:<span className={`font-vw-head ${size==='portada'?'text-3xl lg:text-6xl':'text-4xl md:text-5xl'} font-extrabold text-[#001E50]/65`} aria-label={`Sin fotografía: ${nombre}`}>{iniciales}</span>}
   </div>;
 }
 
@@ -583,16 +583,25 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   const regreso=()=>{setAsesorId('');setDesglose(null);onFichaChange?.(false);window.scrollTo?.({top:0,behavior:'instant'});};
   const reiniciar=()=>{setAsesorId('');setDesglose(null);setOrden('ventas');setAgencia('');setBuscarExterno?.('');setTipoExterno?.('');setBusinessExterno?.('');onFichaChange?.(false);};
   const mini=(etiqueta,valor,{acento=false}={})=><div className={`min-w-0 rounded-lg border px-2 py-1 ${acento?'border-blue-200 bg-blue-50':'border-slate-200 bg-white'}`}>
-    <p className="text-[10px] leading-3 text-slate-500">{etiqueta}</p>
-    <strong className="block text-[13px] xl:text-[14px] leading-[18px] font-extrabold text-[#001E50] tabular-nums break-words">{valor==null?'—':valor}</strong>
+    <p className="text-[11px] leading-[13px] text-slate-500">{etiqueta}</p>
+    <strong className="block text-[15px] xl:text-[15px] leading-[19px] font-extrabold text-[#001E50] tabular-nums break-words">{valor==null?'—':valor}</strong>
   </div>;
-  const seccion=(nombre,subtitulo)=> <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1"><div><h3 className="font-vw-head font-extrabold text-sm md:text-base">{nombre}</h3>{subtitulo&&<p className="text-[10px] text-slate-500">{subtitulo}</p>}</div></div>;
+  const seccion=(nombre,subtitulo)=> <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1"><div><h3 className="font-vw-head font-extrabold text-[15px] md:text-[17px]">{nombre}</h3>{subtitulo&&<p className="text-[11px] text-slate-500">{subtitulo}</p>}</div></div>;
+  const autorizadasCredito=estados=>{
+    if(!estados||typeof estados!=='object'||Array.isArray(estados))return '—';
+    const entradas=Object.entries(estados);
+    if(!entradas.length)return '—';
+    const coinciden=entradas.filter(([nombre])=>/\b(autorizad[oa]s?|aprobad[oa]s?)\b/i.test(normaliza(nombre)));
+    if(!coinciden.length)return '—';
+    const cantidades=coinciden.map(([,v])=>Number(v));
+    return cantidades.every(Number.isFinite)?formato(cantidades.reduce((a,b)=>a+b,0)):'—';
+  };
   const resumenLista=obj=>Object.entries(obj||{}).filter(([,v])=>Number(v)>0).sort((a,b)=>Number(b[1])-Number(a[1]));
   const chips=(obj,max=3)=>{
     const items=resumenLista(obj),inicio=items.slice(0,max),resto=items.length-max;
     return <div className="flex flex-wrap items-center gap-1.5">
-      {inicio.map(([k,v])=><span key={k} className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[10px] text-slate-700">{k}: <b>{formato(v)}</b></span>)}
-      {resto>0&&<span className="text-[10px] text-blue-700 font-semibold">+{resto} conceptos</span>}
+      {inicio.map(([k,v])=><span key={k} className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-700">{k}: <b>{formato(v)}</b></span>)}
+      {resto>0&&<span className="text-[11px] text-blue-700 font-semibold">+{resto} conceptos</span>}
       {!items.length&&<span className="text-[10px] text-slate-400">Sin registros</span>}
     </div>;
   };
@@ -600,24 +609,30 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
     <div className={`${asesor?'p-2 lg:p-3 lg:h-full lg:flex lg:flex-col lg:gap-0':'p-4 md:p-6'} space-y-3 bg-gradient-to-b from-[#f5f8ff] via-white to-white`}>
       {!asesor?<>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><h2 className="font-vw-head text-xl md:text-2xl font-extrabold">Poke-asesores</h2><p className="text-xs text-slate-500 mt-1">{MESES[mes]} {anio} · {asesoresGlobales.length} asesores Volkswagen</p></div>
+          <div><h2 className="font-vw-head text-xl md:text-2xl font-extrabold">Directorio de desempeño comercial</h2><p className="text-xs text-slate-500 mt-1">{MESES[mes]} {anio} · {asesoresGlobales.length} asesores Volkswagen</p></div>
           <button type="button" onClick={reiniciar} className="inline-flex gap-2 items-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold shadow-sm hover:bg-blue-50"><RefreshCw size={15}/> Restablecer</button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-slate-500">{tarjetas.length} asesores en esta selección · filtros del reporte aplicados</p>
           <select aria-label="Ordenar asesores" value={orden} onChange={e=>setOrden(e.target.value)} className={`${CLASE_INPUT} text-sm`}><option value="ventas">Más ventas</option><option value="entregas">Más entregas</option><option value="citas">Más citas asistidas</option><option value="prospectos">Más prospectos</option></select>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-3">
           {tarjetas.map(f=>{
             const puesto=clasificacion.get(String(f.id));
             const nuevo=valorVN(f,'vn_unidades',estadoVN),usado=valorVN(f,'vu_unidades',estadoVN);
-            return <button key={f.id} type="button" onClick={()=>alAbrirAsesor(f.id)} className="group relative rounded-[24px] border border-slate-200 bg-white p-4 text-left shadow-[0_10px_30px_rgba(15,23,42,0.08)] ring-1 ring-slate-100 hover:-translate-y-0.5 hover:shadow-[0_18px_38px_rgba(37,99,235,0.16)] hover:border-blue-300 transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600 overflow-hidden">
-              <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[#001E50] via-[#1677FF] to-[#7c3aed]"/>
-              <div className="flex items-start justify-between gap-2 mb-3"><span className="text-xs font-extrabold text-slate-500">{ventasDisponibles?`#${String(puesto).padStart(2,'0')}`:'—'}</span>{ventasDisponibles&&puesto<=3?<span className="rounded-full bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-700 border border-amber-100">{puesto===1?'🏆 1.er lugar':puesto===2?'🥈 2.º lugar':'🥉 3.er lugar'}</span>:null}</div>
-              <div className="flex justify-center mb-3"><FotoAsesorV14 nombre={f.nombre} foto={fotoCompleta(fotoAsesor(f))}/></div>
-              <h3 className="font-vw-head text-base font-extrabold text-center break-words group-hover:text-blue-700">{f.nombre}</h3><p className="text-xs text-slate-500 text-center mt-1">{f.agencia}</p>
-              <div className="mt-4 rounded-xl bg-slate-50 p-3"><p className="text-xs font-semibold text-slate-500">Ventas totales</p><strong className="block text-3xl font-extrabold tabular-nums mt-1">{ventasDisponibles?formato(ventas(f)):'—'}</strong><div className="grid grid-cols-2 gap-2 border-t border-slate-200 mt-2 pt-2 text-xs"><span>Nuevos <b>{formatoVN(nuevo,'n')}</b></span><span>Usados <b>{formatoVN(usado,'n')}</b></span></div></div>
-              <div className="flex justify-between text-xs text-slate-600 mt-3"><span>Entregas: <b>{formato(f.entregas)}</b></span><span>Citas: <b>{formato(f.citas)}</b></span></div><div className="mt-3 text-center text-xs font-bold text-blue-700">Ver ficha de asesor →</div>
+            return <button key={f.id} type="button" onClick={()=>alAbrirAsesor(f.id)} className="group relative flex items-center gap-2 2xl:gap-2 min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 2xl:p-2 text-left shadow-[0_6px_20px_rgba(15,23,42,0.07)] hover:border-blue-300 hover:shadow-[0_9px_25px_rgba(37,99,235,0.13)] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
+              <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-[#001E50] via-[#1677FF] to-[#7c3aed]"/>
+              <div className="w-14 h-14 sm:w-16 sm:h-16 2xl:w-14 2xl:h-14 shrink-0"><FotoAsesorV14 nombre={f.nombre} foto={fotoCompleta(fotoAsesor(f))} size="portada"/></div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap gap-1 items-center"><span className="text-[11px] font-extrabold text-blue-700">#{String(puesto).padStart(2,'0')}</span>{puesto<=3&&<span className="text-[10px] text-amber-700 font-semibold">{puesto===1?'🏆 1.er lugar':puesto===2?'🥈 2.º lugar':'🥉 3.er lugar'}</span>}</div>
+                <p className="font-vw-head font-extrabold text-sm 2xl:text-[13px] text-[#001E50] leading-tight break-words group-hover:text-blue-700">{f.nombre}</p>
+                <p className="text-[11px] text-slate-500">{f.agencia}{f.tipo_asesor?` · ${f.tipo_asesor}`:''}</p>
+                <p className="text-[11px] font-semibold text-blue-700">Ver ficha de asesor →</p>
+              </div>
+              <div className="shrink-0 w-[118px] sm:w-[140px] 2xl:w-[116px] grid grid-cols-2 gap-1 text-center">
+                <div className="col-span-2 rounded-lg bg-[#001E50] px-2 py-1 text-white"><span className="block text-[9px] text-blue-100">Ventas totales</span><strong className="text-xl font-extrabold leading-5 tabular-nums">{ventasDisponibles?formato(ventas(f)):'—'}</strong></div>
+                {[["Nuevos",nuevo],["Usados",usado],["Entregas",f.entregas],["Citas",f.citas]].map(([k,v])=><div key={k} className="rounded-md border border-slate-100 bg-slate-50 px-1 py-1"><span className="block text-[9px] text-slate-500">{k}</span><b className="block text-[12px] text-[#001E50]">{k==='Nuevos'||k==='Usados'?formatoVN(v,'n'):formato(v)}</b></div>)}
+              </div>
             </button>;
           })}
         </div>
@@ -628,52 +643,56 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
           <aside className="relative flex flex-col gap-2 rounded-2xl border border-blue-200 bg-gradient-to-b from-[#eaf3ff] via-white to-[#e6f0fc] p-2.5 min-h-[420px] lg:min-h-0 overflow-hidden shadow-sm">
             <div className="flex justify-between items-center gap-2">
               <button type="button" onClick={regreso} className="rounded-lg bg-white border border-blue-200 px-2.5 py-1.5 text-xs font-bold text-[#001E50] hover:bg-blue-50">← Directorio</button>
-              <span className="text-[10px] text-slate-500">{MESES[mes]} {anio}</span>
+              <span className="text-[11px] text-slate-500">{MESES[mes]} {anio}</span>
             </div>
             <div className="flex-1 min-h-[230px] lg:min-h-0 overflow-hidden rounded-2xl border border-blue-100 bg-[#edf5ff] shadow-inner">
               <FotoAsesorV14 nombre={asesor.nombre} foto={fotoCompleta(fotoAsesor(asesor))} size="portada"/>
             </div>
             <div className="rounded-xl bg-white/95 border border-blue-100 p-2.5 shadow-sm">
-              <p className="text-[10px] uppercase font-extrabold tracking-wide text-blue-700">{ventasDisponibles?`#${clasificacion.get(String(asesor.id))} · Ranking de ventas`:'Desempeño comercial'}</p>
+              <p className="text-[11px] uppercase font-extrabold tracking-wide text-blue-700">{ventasDisponibles?`#${clasificacion.get(String(asesor.id))} · Ranking de ventas`:'Desempeño comercial'}</p>
               <h2 className="font-vw-head font-extrabold text-lg lg:text-xl leading-snug break-words">{asesor.nombre}</h2>
               <p className="text-xs text-slate-500">{asesor.agencia} · {asesor.tipo_asesor||'Asesor comercial'}</p>
               <div className="mt-1.5 rounded-lg bg-[#001E50] text-white flex justify-between items-center px-2.5 py-1.5"><span className="text-xs font-semibold">Ventas totales</span><strong className="text-2xl font-extrabold tabular-nums">{ventasDisponibles?formato(ventas(asesor)):'—'}</strong></div>
               {admin&&<div className="mt-2"><input ref={inputFoto} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e=>{const archivo=e.target.files?.[0];e.target.value='';if(archivo)cambiarFoto(archivo);}}/><button disabled={subiendo} type="button" onClick={()=>inputFoto.current?.click()} className="w-full rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold hover:bg-blue-100 disabled:opacity-50">{subiendo?'Guardando foto…':fotoAsesor(asesor)?'Cambiar fotografía':'Agregar fotografía'}</button></div>}
             </div>
           </aside>
-          <div className="min-w-0 lg:min-h-0 grid lg:grid-rows-[minmax(0,1fr)_minmax(0,1.35fr)] content-start lg:content-stretch gap-2.5">
-            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.75fr)_minmax(235px,1fr)] gap-2 items-stretch min-h-0">
-            <section className="rounded-xl border border-blue-100 bg-[#f8fbff] p-2 lg:p-2.5 shadow-sm min-w-0">
-              {seccion('Actividad comercial')}
-              <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-1">
-                {mini('Prospectos digitales',info('prospectos'))}
-                {estadoSF?.permitido&&estadoSF?.disponible&&mini('Prospectos Salesforce',info('sf_prospectos'))}
-                {mini('Citas concertadas',info('citas'))}
-                {mini('Citas asistidas',info('citas_asistidas'))}
-                {mini('Tráfico de piso',info('piso'))}
-                {mini('Pruebas',info('pruebas'))}
-                {mini('Entregas',info('entregas'))}
-              </div>
-              {(resumenLista(asesor.estados_prospectos).length>0||resumenLista(asesor.estados_credito).length>0||resumenLista(asesor.tipos_actividad).length>0)&&<div className="mt-1.5 flex flex-wrap gap-1">
-                {resumenLista(asesor.estados_prospectos).length>0&&<button type="button" onClick={()=>setDesglose(['Estados de prospectos',asesor.estados_prospectos])} className="rounded-md border bg-white px-2 py-1 text-[10px] font-bold hover:bg-blue-50">Estados de prospectos</button>}
-                {resumenLista(asesor.estados_credito).length>0&&<button type="button" onClick={()=>setDesglose(['Estados de crédito',asesor.estados_credito])} className="rounded-md border bg-white px-2 py-1 text-[10px] font-bold hover:bg-blue-50">Estados de crédito</button>}
-                {resumenLista(asesor.tipos_actividad).length>0&&<button type="button" onClick={()=>setDesglose(['Tipos de actividad',asesor.tipos_actividad])} className="rounded-md border bg-white px-2 py-1 text-[10px] font-bold hover:bg-blue-50">Tipos de actividad</button>}
-              </div>}
-            </section>
-            <section className="rounded-xl border border-amber-100 bg-[#fffaf0] p-2 lg:p-2.5 shadow-sm min-w-0">
-              {seccion('Encuestas JD Power')}
-              <div className="mt-1.5 grid grid-cols-2 gap-1.5">
-                {mini('Encuestas',estadoJD?.disponible?info('jd_encuestas'):'—')}
-                {mini('Completadas',estadoJD?.disponible?info('jd_completadas'):'—')}
-                {mini('Satisfacción / 5',estadoJD?.disponible?jdDecimal(asesor.jd_satisfaccion):'—')}
-                {mini('NPS',estadoJD?.disponible&&asesor.jd_nps!=null?`${jdDecimal(asesor.jd_nps)}%`:'—')}
-              </div>
-            </section>            </div>
-            <section className="rounded-xl border border-slate-200 bg-white p-2 lg:p-2.5 shadow-sm min-w-0">
-              {seccion('Ventas nuevas y usadas')}
-              <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1">
+          <div className="min-w-0 lg:min-h-0 grid grid-rows-[auto_auto_auto] lg:grid-rows-[minmax(0,1.07fr)_minmax(0,1fr)_minmax(0,0.85fr)] gap-2">
+            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.8fr)_minmax(225px,1fr)] gap-2 min-h-0">
+              <section className="min-w-0 rounded-xl border border-blue-100 bg-[#f8fbff] px-2.5 py-2 shadow-sm overflow-hidden">
+                {seccion('Actividad comercial')}
+                <div className="mt-1 grid grid-cols-3 xl:grid-cols-5 gap-1">
+                  {estadoSF?.permitido&&estadoSF?.disponible&&mini('Prospectos Salesforce',info('sf_prospectos'))}
+                  {mini('Citas concertadas',info('citas'))}
+                  {mini('Citas asistidas',info('citas_asistidas'))}
+                  {mini('Pruebas',info('pruebas'))}
+                  {mini('Pruebas realizadas',info('pruebas_realizadas'))}
+                  {mini('Entregas',info('entregas'))}
+                  {mini('Entregas registradas',info('entregas_programadas'))}
+                  {mini('Tráfico de piso',info('piso'))}
+                  {mini('Créditos',info('creditos'))}
+                  {mini('Avalúos',info('avaluos'))}
+                  {mini('Ventas digitales',valorMetrica(asesor,'facturadas_digitales',fuente?.ventas_estado)==null?'—':info('facturadas_digitales'))}
+                </div>
+              </section>
+              <section className="min-w-0 rounded-xl border border-amber-100 bg-[#fffaf0] px-2.5 py-2 shadow-sm overflow-hidden">
+                {seccion('Encuestas JD Power')}
+                <div className="mt-1 grid grid-cols-2 gap-1">
+                  {mini('Encuestas',estadoJD?.disponible?info('jd_encuestas'):'—')}
+                  {mini('Completadas',estadoJD?.disponible?info('jd_completadas'):'—')}
+                  {mini('Satisfacción / 5',estadoJD?.disponible?jdDecimal(asesor.jd_satisfaccion):'—')}
+                  {mini('NPS',estadoJD?.disponible&&asesor.jd_nps!=null?`${jdDecimal(asesor.jd_nps)}%`:'—')}
+                  {mini('Tasa de respuesta',estadoJD?.disponible&&porcentajeJD(asesor)!=null?`${jdDecimal(porcentajeJD(asesor))}%`:'—')}
+                  {mini('Asistencia a citas',Number(asesor.citas)>0?`${jdDecimal(pct(asesor.citas_asistidas,asesor.citas))}%`:'—')}
+                </div>
+              </section>
+            </div>
+            <section className="min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 py-2 shadow-sm overflow-hidden">
+              {seccion('Ventas nuevas y usadas · Resultado financiero')}
+              <div className="mt-1 grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 gap-1">
                 {mini('Nuevos',formatoVN(valorVN(asesor,'vn_unidades',estadoVN),'n'))}
                 {mini('Usados',formatoVN(valorVN(asesor,'vu_unidades',estadoVN),'n'))}
+                {mini('VWFS',formatoVN(valorVN(asesor,'vn_vwfs',estadoVN),'n'))}
+                {mini('Penetración VWFS',formatoVN(valorVN(asesor,'vn_penetracion',estadoVN),'p'))}
                 {estadoVN?.finanzas_permitidas&&<>
                   {mini('Ingresos nuevos',dinero(valorVN(asesor,'vn_ingresos',estadoVN)))}
                   {mini('Costo nuevos',dinero(valorVN(asesor,'vn_costo',estadoVN)))}
@@ -681,33 +700,78 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
                   {mini('Ingresos usados',dinero(valorVN(asesor,'vu_ingresos',estadoVN)))}
                   {mini('Costo usados',dinero(valorVN(asesor,'vu_costo',estadoVN)))}
                   {mini('Utilidad usados',dinero(valorVN(asesor,'vu_utilidad',estadoVN)),{acento:true})}
+                  {mini('Utilidad bruta estimada',dinero(utilidadBrutaAsesor(asesor,estadoVN)),{acento:true})}
                 </>}
               </div>
-              <div className="mt-1.5 flex flex-wrap gap-1">
-                {[['vn_unidades','Nuevos'],['vu_unidades','Usados']].filter(([k])=>Number(valorVN(asesor,k,estadoVN))>0).map(([k,t])=><button key={k} type="button" onClick={()=>abrirVentasAsesor(k)} className="rounded-md bg-[#001E50] text-white px-2.5 py-1 text-[10px] font-bold hover:bg-blue-800">Ver VIN y facturas · {t}</button>)}
-                {resumenLista(asesor.vn_modelos).length>0&&<button type="button" onClick={()=>setDesglose(['Modelos vendidos',asesor.vn_modelos])} className="rounded-md border px-2.5 py-1 text-[10px] font-bold hover:bg-slate-50">Modelos vendidos</button>}
-                {resumenLista(asesor.vn_formas_pago).length>0&&<button type="button" onClick={()=>setDesglose(['Condiciones de pago',asesor.vn_formas_pago])} className="rounded-md border px-2.5 py-1 text-[10px] font-bold hover:bg-slate-50">Formas de pago</button>}
-              </div>
               <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <div className="rounded-md bg-slate-50 px-2 py-1.5"><span className="text-[10px] font-bold">Modelos principales: </span>{chips(asesor.vn_modelos,2)}</div>
-                <div className="rounded-md bg-slate-50 px-2 py-1.5"><span className="text-[10px] font-bold">Formas de pago: </span>{chips(asesor.vn_formas_pago,2)}</div>
+                <div className="rounded-md bg-slate-50 px-2 py-1"><span className="text-[11px] font-bold">Modelos vendidos: </span>{chips(asesor.vn_modelos,99)}</div>
+                <div className="rounded-md bg-slate-50 px-2 py-1"><span className="text-[11px] font-bold">Formas de pago: </span>{chips(asesor.vn_formas_pago,99)}</div>
               </div>
             </section>
-
+            <section className="min-w-0 rounded-xl border border-slate-200 bg-[#f9fbfe] px-2.5 py-2 shadow-sm overflow-hidden">
+              {seccion('Desglose comercial y vehículos facturados')}
+              <div className="mt-1 grid grid-cols-1 xl:grid-cols-2 gap-2 min-h-0">
+                <div className="space-y-1 min-w-0">
+                  {/* Solicitudes registradas se obtienen del indicador 'creditos'.
+                      Autorizadas solo se cuentan si el backend aporta un estado explícito
+                      autorizado/aprobado. No se consideran las ventas ni las cotizaciones. */}
+                  <div className="rounded-md border border-blue-100 bg-blue-50/60 px-2 py-1">
+                    <p className="text-[11px] font-bold text-[#001E50] mb-1">Solicitudes de crédito</p>
+                    <div className="grid grid-cols-2 gap-1">
+                      {mini('Ingresadas',asesor.creditos==null?'—':formato(asesor.creditos))}
+                      {mini('Autorizadas',autorizadasCredito(asesor.estados_credito))}
+                    </div>
+                    <p className="text-[10px] leading-tight text-slate-500 mt-1">Autorizadas según estados registrados; “—” si no hay desglose.</p>
+                  </div>
+                  {[["Estados de prospectos",asesor.estados_prospectos],["Tipos de actividad",asesor.tipos_actividad]].map(([titulo,datos])=><div key={titulo} className="flex items-start gap-2 rounded-md border border-slate-100 bg-white px-2 py-1"><span className="text-[11px] font-semibold text-slate-600 w-28 shrink-0">{titulo}</span><div className="flex-1 min-w-0">{chips(datos,99)}</div></div>)}
+                </div>
+                <div className="min-w-0 rounded-md border border-blue-100 bg-white px-2 py-1">
+                  <div className="text-[11px] font-bold text-[#001E50] mb-1">VIN y facturas · Nuevos / Usados</div>
+                  <VinAsesorCompacto asesor={asesor} estadoVN={estadoVN} parametros={parametros}/>
+                </div>
+              </div>
+            </section>
           </div>
         </div>
-        {desglose&&<div role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setDesglose(null);}} className="fixed inset-0 z-[500] flex items-center justify-center bg-slate-900/50 p-4">
-          <div role="dialog" aria-modal="true" aria-label={desglose[0]} className="w-full max-w-xl max-h-[80vh] overflow-auto rounded-2xl bg-white p-5 shadow-2xl">
-            <div className="flex justify-between items-center gap-3 mb-4"><h3 className="text-lg font-bold">{desglose[0]}</h3><button type="button" onClick={()=>setDesglose(null)} className="rounded-lg border px-3 py-1.5 font-bold text-xs">Cerrar</button></div>
-            <div className="space-y-1.5">{resumenLista(desglose[1]).map(([k,v])=><div key={k} className="flex justify-between gap-3 rounded-lg bg-slate-50 px-3 py-2 text-sm"><span>{k}</span><strong>{formato(v)}</strong></div>)}</div>
-          </div>
-        </div>}
       </>}
       {loading&&<p role="status" className="rounded-lg bg-blue-50 p-2 text-xs">Actualizando datos…</p>}
       {errorFotos&&admin&&<p role="alert" className="text-xs text-amber-700">{errorFotos}</p>}
       {error&&<p role="alert" className="text-xs text-red-700">{error}</p>}
     </div>
   </section>;
+}
+
+// Consulta de solo lectura. Detalles principales visibles en ficha sin modal.
+// Nunca exponer importes sin autorización del backend.
+function VinAsesorCompacto({asesor,estadoVN,parametros}) {
+  const [datos,setDatos]=useState({nuevos:null,usados:null});
+  const [errores,setErrores]=useState({});
+  const nuevos=Number(valorVN(asesor,'vn_unidades',estadoVN))||0;
+  const usados=Number(valorVN(asesor,'vu_unidades',estadoVN))||0;
+  useEffect(()=>{
+    let vivo=true;
+    setDatos({nuevos:null,usados:null});setErrores({});
+    if(!asesor?.id||!parametros)return()=>{vivo=false};
+    for(const [tipo,k,cantidad] of [['nuevos','vn_unidades',nuevos],['usados','vu_unidades',usados]]){
+      if(cantidad<=0)continue;
+      apiReporteAsesores.list({...parametros,agencia:asesor.agencia,detalle_venta:k,asesor_id:asesor.id})
+        .then(res=>{if(vivo){if(!Array.isArray(res?.registros))throw new Error('No se recibió detalle');setDatos(p=>({...p,[tipo]:res}));}})
+        .catch(()=>{if(vivo)setErrores(p=>({...p,[tipo]:true}));});
+    }
+    return()=>{vivo=false};
+  },[asesor?.id,asesor?.agencia,parametros?.anio,parametros?.mes,parametros?.desde,parametros?.hasta,nuevos,usados]);
+  return <div className="space-y-1 text-[11px]">
+    {[['nuevos','Nuevos',nuevos],['usados','Usados',usados]].map(([tipo,etiqueta,total])=><div key={tipo} className="flex gap-1 items-start">
+      <span className="font-bold text-blue-800 min-w-[47px]">{etiqueta} ({total}):</span>
+      <div className="flex-1 min-w-0">
+        {!total?<span className="text-slate-400">Sin ventas</span>:errores[tipo]?<span className="text-amber-700">Detalle no disponible</span>:!datos[tipo]?<span className="text-slate-500">Consultando…</span>:<>
+          {(datos[tipo].registros||[]).slice(0,2).map((r,i)=><div key={i} className="truncate" title={[r.vin,r.factura,r.modelo].filter(Boolean).join(' · ')}><b>{r.vin||'Sin VIN'}</b>{r.factura?` · Fact. ${r.factura}`:''}{r.modelo?` · ${r.modelo}`:''}</div>)}
+          {datos[tipo].registros.length>2&&<span className="font-semibold text-slate-500">+{datos[tipo].registros.length-2} operaciones adicionales</span>}
+          {!datos[tipo].registros.length&&<span>Sin registros detallados</span>}
+        </>}
+      </div>
+    </div>)}
+  </div>;
 }
 
 // Dashboard visual: las selecciones en los gráficos cruzan agencias, indicadores y asesores.
