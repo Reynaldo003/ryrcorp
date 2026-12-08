@@ -8,8 +8,10 @@ import { CATALOGO_CRM } from "./config/catalogoModulos";
 
 export default function Tableros() {
     const [agenciaSeleccionada, setAgenciaSeleccionada] = useState("Todas las agencias");
-    const [periodoAnio, setPeriodoAnio] = useState("2026");
-    const [mesesSeleccionados, setMesesSeleccionados] = useState(["10"]);
+    const [periodoAnio, setPeriodoAnio] = useState(() => String(new Date().getFullYear()));
+    const [mesesSeleccionados, setMesesSeleccionados] = useState(() => [
+        String(new Date().getMonth() + 1).padStart(2, "0"),
+    ]);
 
     const [paneles, setPaneles] = useState([
         {
@@ -19,8 +21,8 @@ export default function Tableros() {
         },
         {
             id: 2,
-            moduloId: "comercial",
-            submoduloId: "comercial_prospectos",
+            moduloId: "partes",
+            submoduloId: "partes_obsolescencia",
         },
     ]);
 

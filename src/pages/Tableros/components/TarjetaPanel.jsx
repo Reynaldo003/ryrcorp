@@ -1,5 +1,5 @@
 // src/pages/Tableros/components/TarjetaPanel.jsx
-import { useState, useEffect, useMemo, useCallback, memo } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef, memo } from "react";
 import {
     Layers,
     RotateCcw,
@@ -25,13 +25,122 @@ import {
     BadgeCheck,
     Wrench,
     Receipt,
+    UserCheck,
+    BarChart3,
+    LayoutDashboard,
+    ListChecks,
+    Star,
+    Target,
+    FileText,
+    Mail,
+    MessageCircle,
+    Clock3,
+    Send,
+    Phone,
+    Activity,
+    CheckCircle2,
+    Gauge,
+    Handshake,
+    Trophy,
+    Route,
 } from "lucide-react";
-import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from "recharts";
-import { CATALOGO_CRM, COLOR_CONFIG, PALETA_AZULES } from "../config/catalogoModulos";
+import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell, Legend } from "recharts";
+import {
+    CATALOGO_CRM,
+    COLOR_CONFIG,
+    PALETA_AZULES,
+    ordenarModulosTableros,
+} from "../config/catalogoModulos";
 import { obtenerDatosSubmodulo } from "../services/tablerosService";
 
 const COLORES_EMBUDO_AZUL = ["#001E50", "#0C3473", "#164E9B", "#1D5FD1", "#0284C7", "#1677FF"];
+
+// Cache breve para evitar repetir consultas al agregar el mismo módulo o cambiar
+// entre paneles. La recarga manual omite el cache.
 const CACHE_TABLEROS = new Map();
+const PETICIONES_TABLEROS = new Map();
+const COLA_TABLEROS = [];
+const TTL_CACHE_TABLEROS = 60 * 1000;
+const MAX_CACHE_TABLEROS = 40;
+const MAX_CONSULTAS_SIMULTANEAS = 3;
+let consultasActivasTableros = 0;
+
+function leerCacheTablero(clave) {
+    const entrada = CACHE_TABLEROS.get(clave);
+    if (!entrada) return { encontrado: false, datos: null };
+
+    if (Date.now() - entrada.guardadoEn > TTL_CACHE_TABLEROS) {
+        CACHE_TABLEROS.delete(clave);
+        return { encontrado: false, datos: null };
+    }
+
+    // Actualiza la posición para mantener las entradas usadas recientemente.
+    CACHE_TABLEROS.delete(clave);
+    CACHE_TABLEROS.set(clave, entrada);
+    return { encontrado: true, datos: entrada.datos };
+}
+
+function guardarCacheTablero(clave, datos) {
+    CACHE_TABLEROS.delete(clave);
+    CACHE_TABLEROS.set(clave, { datos, guardadoEn: Date.now() });
+
+    while (CACHE_TABLEROS.size > MAX_CACHE_TABLEROS) {
+        const claveMasAntigua = CACHE_TABLEROS.keys().next().value;
+        CACHE_TABLEROS.delete(claveMasAntigua);
+    }
+}
+
+function procesarColaTableros() {
+    while (
+        consultasActivasTableros < MAX_CONSULTAS_SIMULTANEAS &&
+        COLA_TABLEROS.length > 0
+    ) {
+        const tarea = COLA_TABLEROS.shift();
+        consultasActivasTableros++;
+
+        Promise.resolve()
+            .then(tarea.ejecutar)
+            .then(tarea.resolver, tarea.rechazar)
+            .finally(() => {
+                consultasActivasTableros--;
+                procesarColaTableros();
+            });
+    }
+}
+
+function ejecutarEnColaTableros(ejecutar) {
+    return new Promise((resolver, rechazar) => {
+        COLA_TABLEROS.push({ ejecutar, resolver, rechazar });
+        procesarColaTableros();
+    });
+}
+
+function obtenerDatosCompartidosTablero(clave, cargar, forzar = false) {
+    if (!forzar) {
+        const cache = leerCacheTablero(clave);
+        if (cache.encontrado) return Promise.resolve(cache.datos);
+    } else {
+        CACHE_TABLEROS.delete(clave);
+    }
+
+    // Si dos tarjetas solicitan el mismo módulo y periodo, comparten la misma promesa.
+    const solicitudExistente = PETICIONES_TABLEROS.get(clave);
+    if (solicitudExistente) return solicitudExistente;
+
+    const solicitud = ejecutarEnColaTableros(cargar)
+        .then(datos => {
+            guardarCacheTablero(clave, datos);
+            return datos;
+        })
+        .finally(() => {
+            if (PETICIONES_TABLEROS.get(clave) === solicitud) {
+                PETICIONES_TABLEROS.delete(clave);
+            }
+        });
+
+    PETICIONES_TABLEROS.set(clave, solicitud);
+    return solicitud;
+}
 
 function KpiGrid({ kpis = [], columns = 4, alertTone = "blue", soft = false }) {
     const grid = columns === 5 ? "grid grid-cols-2 xl:grid-cols-5 gap-2" : "grid grid-cols-2 sm:grid-cols-4 gap-2";
@@ -69,6 +178,760 @@ function KpiGrid({ kpis = [], columns = 4, alertTone = "blue", soft = false }) {
                     </div>
                 );
             })}
+        </div>
+    );
+}
+
+
+/* ============================================================================
+   RENDERIZADORES UNIFICADOS: INICIO, GESTIÓN DE CALIDAD Y POSTVENTA
+   Todos conservan el patrón del tablero: KPI en una fila, pestañas con icono
+   y una sola gráfica vertical de columnas por pestaña.
+   ============================================================================ */
+function KpisPanelFila({ items = [], accent = "#1677FF" }) {
+    if (!items.length) return null;
+
+    return (
+        <div className="overflow-x-auto pb-1">
+            <div
+                className="grid gap-2"
+                style={{
+                    gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))`,
+                    minWidth: `${items.length * 106}px`,
+                }}
+            >
+                {items.map((item, index) => {
+                    const Icon = item.icon || Info;
+                    return (
+                        <div
+                            key={`${item.label}-${index}`}
+                            className="h-[86px] min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50/80 p-2 shadow-sm"
+                        >
+                            <div className="flex min-w-0 items-start gap-1 text-[8px] font-bold uppercase leading-tight tracking-wide text-slate-500">
+                                <Icon className="h-3.5 w-3.5 shrink-0" style={{ color: accent }} />
+                                <span className="line-clamp-2">{item.label}</span>
+                            </div>
+                            <div className="mt-1 truncate text-[13px] font-black leading-tight text-[#001E50]" title={String(item.value ?? "0")}>
+                                {item.value ?? "0"}
+                            </div>
+                            <div className="mt-1 line-clamp-2 text-[8px] font-medium leading-tight text-slate-400">
+                                {item.detail || " "}
+                            </div>
+                        </div>
+                    );
+                })}
+            </div>
+        </div>
+    );
+}
+
+function GraficaColumnasPanel({
+    titulo,
+    datos = [],
+    dataKey = "total",
+    labelKey = "name",
+    accent = "#1677FF",
+    decimals = false,
+    domain,
+    formatter,
+    series = null,
+    maxItems = null,
+    sortBy = null,
+    labelMaxLength = 18,
+}) {
+    const formatearValor = formatter || (decimals
+        ? (value) => Number(value || 0).toFixed(1)
+        : formatoNumeroPanel);
+    const filasOriginales = (Array.isArray(datos) ? datos : []).map((item, index) => ({
+        ...item,
+        __label: String(item?.[labelKey] ?? `Registro ${index + 1}`),
+        __value: Number(item?.[dataKey] ?? 0) || 0,
+    }));
+    const limiteFilas = Number(maxItems);
+    const filas = Number.isFinite(limiteFilas) && limiteFilas > 0
+        ? [...filasOriginales]
+            .sort((a, b) => Number(b?.[sortBy] ?? 0) - Number(a?.[sortBy] ?? 0))
+            .slice(0, limiteFilas)
+        : filasOriginales;
+    const seriesConfiguradas = Array.isArray(series)
+        ? series.filter((item) => item?.dataKey)
+        : [];
+
+    return (
+        <section className="rounded-xl border border-slate-100 bg-white p-3 shadow-sm">
+            <h3 className="px-1 text-[11px] font-bold text-slate-600">{titulo}</h3>
+            <div className="h-[285px] w-full pt-2">
+                {filas.length ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={filas} margin={{ top: 12, right: 12, left: -12, bottom: 48 }}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                            <XAxis
+                                dataKey="__label"
+                                interval={0}
+                                angle={-20}
+                                textAnchor="end"
+                                height={62}
+                                tick={{ fontSize: 8.5, fill: "#475569" }}
+                                tickFormatter={(value) => String(value).length > labelMaxLength ? `${String(value).slice(0, Math.max(4, labelMaxLength - 1))}…` : value}
+                            />
+                            <YAxis
+                                allowDecimals={decimals}
+                                domain={domain}
+                                width={48}
+                                tick={{ fontSize: 9, fill: "#64748B" }}
+                                tickFormatter={formatearValor}
+                            />
+                            <Tooltip
+                                formatter={(value, name) => [formatearValor(value), name]}
+                                labelFormatter={(label) => label}
+                                contentStyle={{ borderRadius: "10px", fontSize: "11px", fontWeight: "bold" }}
+                            />
+                            {seriesConfiguradas.length > 1 && (
+                                <Legend wrapperStyle={{ fontSize: 10 }} />
+                            )}
+                            {seriesConfiguradas.length ? (
+                                seriesConfiguradas.map((item, index) => (
+                                    <Bar
+                                        key={item.dataKey}
+                                        dataKey={item.dataKey}
+                                        name={item.name || item.dataKey}
+                                        fill={item.color || PALETA_AZULES[index % PALETA_AZULES.length]}
+                                        radius={[4, 4, 0, 0]}
+                                        maxBarSize={seriesConfiguradas.length > 1 ? 26 : 48}
+                                    />
+                                ))
+                            ) : (
+                                <Bar dataKey="__value" name={titulo} radius={[5, 5, 0, 0]} maxBarSize={48}>
+                                    {filas.map((item, index) => (
+                                        <Cell
+                                            key={`${item.__label}-${index}`}
+                                            fill={accent === "#14B8A6"
+                                                ? ["#0F766E", "#0D9488", "#14B8A6", "#2DD4BF"][index % 4]
+                                                : PALETA_AZULES[index % PALETA_AZULES.length]}
+                                        />
+                                    ))}
+                                </Bar>
+                            )}
+                        </BarChart>
+                    </ResponsiveContainer>
+                ) : (
+                    <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-4 text-center text-xs italic text-slate-400">
+                        No hay información para los filtros seleccionados.
+                    </div>
+                )}
+            </div>
+        </section>
+    );
+}
+
+function GraficaRecordatoriosPanel({ titulo, datos = [] }) {
+    const filas = (Array.isArray(datos) ? datos : []).map((item, index) => ({
+        ...item,
+        __label: String(item?.grupo || item?.name || `${index} recordatorios`),
+        rebotadas: Number(item?.rebotadas || 0),
+        otras: Number(item?.otras || 0),
+    }));
+    const tieneDatos = filas.some(item => item.rebotadas > 0 || item.otras > 0);
+
+    return (
+        <section className="rounded-xl border border-slate-100 bg-white p-3 shadow-sm">
+            <h3 className="px-1 text-[11px] font-bold text-slate-600">{titulo}</h3>
+            <div className="h-[285px] w-full pt-2">
+                {tieneDatos ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={filas} margin={{ top: 12, right: 12, left: -12, bottom: 28 }}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                            <XAxis dataKey="__label" interval={0} tick={{ fontSize: 9, fill: "#475569" }} />
+                            <YAxis allowDecimals={false} width={42} tick={{ fontSize: 9, fill: "#64748B" }} />
+                            <Tooltip
+                                formatter={(value, name) => [formatoNumeroPanel(value), name]}
+                                labelFormatter={label => label}
+                                contentStyle={{ borderRadius: "10px", fontSize: "11px", fontWeight: "bold" }}
+                            />
+                            <Legend wrapperStyle={{ fontSize: 10 }} />
+                            <Bar dataKey="rebotadas" name="Rebotadas" stackId="estado" fill="#D85A30" />
+                            <Bar dataKey="otras" name="Otras no finalizadas" stackId="estado" fill="#93A3B8" radius={[5, 5, 0, 0]} />
+                        </BarChart>
+                    </ResponsiveContainer>
+                ) : (
+                    <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-4 text-center text-xs italic text-slate-400">
+                        No hay información para los filtros seleccionados.
+                    </div>
+                )}
+            </div>
+            <p className="mt-1 text-[9px] text-slate-400">Comparación descriptiva; no mide el efecto causal del recordatorio.</p>
+        </section>
+    );
+}
+
+function GraficaSeveridadPanel({ titulo, datos = [], accent = "#001E50" }) {
+    const filas = (Array.isArray(datos) ? datos : []).map((item, index) => ({
+        ...item,
+        __label: String(item?.name ?? `Registro ${index + 1}`),
+        rating1: Number(item?.rating1 || 0),
+        rating2: Number(item?.rating2 || 0),
+        rating3: Number(item?.rating3 || 0),
+        rating4: Number(item?.rating4 || 0),
+    }));
+
+    return (
+        <section className="rounded-xl border border-slate-100 bg-white p-3 shadow-sm">
+            <h3 className="px-1 text-[11px] font-bold text-slate-600">{titulo}</h3>
+            <div className="h-[325px] w-full pt-2">
+                {filas.length ? (
+                    <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={filas} margin={{ top: 12, right: 12, left: -12, bottom: 70 }}>
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
+                            <XAxis
+                                dataKey="__label"
+                                interval={0}
+                                angle={-25}
+                                textAnchor="end"
+                                height={68}
+                                tick={{ fontSize: 8.5, fill: "#475569" }}
+                                tickFormatter={value => String(value).length > 20 ? `${String(value).slice(0, 18)}…` : value}
+                            />
+                            <YAxis allowDecimals={false} width={42} tick={{ fontSize: 9, fill: "#64748B" }} />
+                            <Tooltip
+                                formatter={(value, name) => [formatoNumeroPanel(value), name]}
+                                labelFormatter={label => label}
+                                contentStyle={{ borderRadius: "10px", fontSize: "11px", fontWeight: "bold" }}
+                            />
+                            <Legend wrapperStyle={{ fontSize: 9 }} />
+                            <Bar dataKey="rating1" name="1 ★ Crítico" stackId="severidad" fill={accent} fillOpacity={1} />
+                            <Bar dataKey="rating2" name="2 ★ Grave" stackId="severidad" fill={accent} fillOpacity={0.72} />
+                            <Bar dataKey="rating3" name="3 ★ Leve" stackId="severidad" fill={accent} fillOpacity={0.45} />
+                            <Bar dataKey="rating4" name="4 ★ Aceptable" stackId="severidad" fill={accent} fillOpacity={0.28} radius={[5, 5, 0, 0]} />
+                        </BarChart>
+                    </ResponsiveContainer>
+                ) : (
+                    <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-slate-200 bg-slate-50/60 px-4 text-center text-xs italic text-slate-400">
+                        No hay información para los filtros seleccionados.
+                    </div>
+                )}
+            </div>
+        </section>
+    );
+}
+
+function InicioRankingTabla({ filas = [], tipo = "digital" }) {
+    const digital = tipo === "digital";
+    if (!filas.length) {
+        return (
+            <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-5 text-center text-xs text-slate-400">
+                No hay asesores con registros atribuibles en el periodo seleccionado.
+            </div>
+        );
+    }
+
+    const columnas = digital
+        ? [
+            ["Asesor", item => item.asesor, "text-left"],
+            ["Prospectos", item => formatoNumeroPanel(item.prospectos), "text-right"],
+            ["Citas", item => formatoNumeroPanel(item.citas), "text-right"],
+            ["Asistencia", item => `${Number(item.asistencia || 0).toFixed(1)}%`, "text-right"],
+            ["Handoff", item => `${Number(item.tasaHandoff || 0).toFixed(1)}%`, "text-right"],
+            ["Índice", item => `${Number(item.score || 0).toFixed(0)}/100`, "text-right"],
+        ]
+        : [
+            ["Asesor", item => item.asesor, "text-left"],
+            ["Tráfico", item => formatoNumeroPanel(item.trafico), "text-right"],
+            ["Pruebas", item => formatoNumeroPanel(item.pruebasAsistidas), "text-right"],
+            ["Entregas", item => formatoNumeroPanel(item.entregas), "text-right"],
+            ["Conv. entrega", item => `${Number(item.entregaPorTrafico || 0).toFixed(1)}%`, "text-right"],
+            ["Índice", item => `${Number(item.score || 0).toFixed(0)}/100`, "text-right"],
+        ];
+
+    return (
+        <section className="overflow-hidden rounded-xl border border-slate-100 bg-white shadow-sm">
+            <div className="border-b border-slate-100 px-3 py-3">
+                <h3 className="text-[11px] font-bold text-slate-700">
+                    {digital ? "Ranking de asesores digitales" : "Ranking de asesores de piso"}
+                </h3>
+            </div>
+            <div className="max-h-[260px] overflow-auto">
+                <table className="w-full min-w-[620px] text-[10px]">
+                    <thead className="sticky top-0 bg-slate-50 text-slate-500">
+                        <tr>
+                            <th className="px-3 py-2 text-left">#</th>
+                            {columnas.map(([label, , align]) => (
+                                <th key={label} className={`px-3 py-2 ${align}`}>{label}</th>
+                            ))}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {filas.map((fila, index) => (
+                            <tr key={fila.asesor} className="border-t border-slate-100 text-slate-600">
+                                <td className="px-3 py-2 font-bold text-slate-400">{index + 1}</td>
+                                {columnas.map(([label, value, align]) => (
+                                    <td key={label} className={`px-3 py-2 ${align} ${label === "Asesor" ? "font-semibold text-[#001E50]" : "tabular-nums"}`}>
+                                        {value(fila)}
+                                    </td>
+                                ))}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    );
+}
+
+function InicioPanel({ datos, color = "#1677FF" }) {
+    const [vistaResumen, setVistaResumen] = useState("embudo");
+    const [vistaDigital, setVistaDigital] = useState("produccion");
+    const [vistaPiso, setVistaPiso] = useState("rendimiento");
+    const porcentajeTexto = value => `${Number(value || 0).toFixed(1)}%`;
+
+    useEffect(() => {
+        setVistaResumen("embudo");
+        setVistaDigital("produccion");
+        setVistaPiso("rendimiento");
+    }, [datos?.submodulo]);
+
+    const resumen = datos?.resumen || {};
+    const kpisResumen = [
+        { label: "Prospectos", value: formatoNumeroPanel(resumen.prospectos), detail: "Registros del periodo", icon: Users },
+        { label: "Citas", value: formatoNumeroPanel(resumen.citas), detail: "Citas registradas", icon: CalendarClock },
+        { label: "Tráfico de piso", value: formatoNumeroPanel(resumen.trafico), detail: "Atención presencial", icon: Building2 },
+        { label: "Pruebas realizadas", value: formatoNumeroPanel(resumen.pruebas), detail: "Pruebas con asistencia", icon: Car },
+        { label: "Entregas realizadas", value: formatoNumeroPanel(resumen.entregas), detail: "Entregas reportadas", icon: CheckCircle2 },
+        {
+            label: "Satisfacción",
+            value: resumen.encuestas ? `${Number(resumen.satisfaccion || 0).toFixed(1)}/5` : "—",
+            detail: `${formatoNumeroPanel(resumen.encuestas)} encuestas · ${formatoNumeroPanel(resumen.casosAbiertos)} casos abiertos`,
+            icon: Star,
+        },
+    ];
+
+    if (datos?.submodulo === "inicio_agencias" || datos?.vista === "digital") {
+        const digital = datos?.asesoresDigitales || {};
+        const k = digital.resumen || {};
+        const filas = digital.porAsesor || [];
+        const opciones = [
+            { id: "produccion", label: "Producción", icon: BarChart3 },
+            { id: "conversion", label: "Conversión", icon: Target },
+            { id: "ranking", label: "Ranking", icon: Trophy },
+        ];
+        const vistas = {
+            produccion: {
+                titulo: "Producción por asesor digital",
+                datos: filas.map(item => ({ ...item, name: item.asesor })),
+                series: [
+                    { dataKey: "prospectos", name: "Prospectos", color: "#131E5C" },
+                    { dataKey: "citas", name: "Citas", color: "#3566D6" },
+                    { dataKey: "asistencias", name: "Asistencias", color: "#1A8F68" },
+                ],
+            },
+            conversion: {
+                titulo: "Conversión a cita por asesor digital",
+                datos: filas.map(item => ({ ...item, name: item.asesor })),
+                dataKey: "conversionCita",
+                decimals: true,
+                formatter: porcentajeTexto,
+            },
+            ranking: {
+                titulo: "Índice de rendimiento por asesor digital",
+                datos: filas.map(item => ({ ...item, name: item.asesor })),
+                dataKey: "score",
+                decimals: true,
+                domain: [0, 100],
+                formatter: value => Number(value || 0).toFixed(0),
+            },
+        };
+        const vista = vistas[vistaDigital] || vistas.produccion;
+        const kpis = [
+            { label: "Prospectos gestionados", value: formatoNumeroPanel(k.prospectos), detail: "Atribuidos a asesor digital", icon: Users },
+            { label: "Citas generadas", value: formatoNumeroPanel(k.citas), detail: `${porcentajeTexto(k.conversionCita)} conversión`, icon: CalendarClock },
+            { label: "Citas asistidas", value: formatoNumeroPanel(k.asistencias), detail: `${porcentajeTexto(k.citas ? (k.asistencias / k.citas) * 100 : 0)} asistencia`, icon: CheckCircle2 },
+            { label: "Handoff a piso", value: formatoNumeroPanel(k.handoff), detail: `${porcentajeTexto(k.citas ? (k.handoff / k.citas) * 100 : 0)} de citas`, icon: Handshake },
+            { label: "Conversión a cita", value: porcentajeTexto(k.conversionCita), detail: "Citas / prospectos", icon: Target },
+            { label: "Mejor índice", value: Number(k.mejorIndice || 0).toFixed(0), detail: k.mejorAsesor || "Sin datos", icon: Trophy },
+        ];
+
+        return (
+            <div className="space-y-3">
+                <KpisPanelFila items={kpis} accent={color} />
+                <PartesTabs activa={vistaDigital} onChange={setVistaDigital} opciones={opciones} />
+                <GraficaColumnasPanel
+                    titulo={vista.titulo}
+                    datos={vista.datos}
+                    dataKey={vista.dataKey || "total"}
+                    labelKey="name"
+                    series={vista.series}
+                    decimals={vista.decimals}
+                    domain={vista.domain}
+                    formatter={vista.formatter}
+                    accent={color}
+                />
+                {vistaDigital === "ranking" && <InicioRankingTabla filas={filas} tipo="digital" />}
+            </div>
+        );
+    }
+
+    if (datos?.submodulo === "inicio_estados" || datos?.vista === "piso") {
+        const piso = datos?.asesoresPiso || {};
+        const k = piso.resumen || {};
+        const filas = piso.porAsesor || [];
+        const dias = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+        const opciones = [
+            { id: "rendimiento", label: "Rendimiento", icon: BarChart3 },
+            { id: "conversion", label: "Conversión", icon: Target },
+            { id: "demanda", label: "Demanda horaria", icon: CalendarClock },
+            { id: "ranking", label: "Ranking", icon: Trophy },
+        ];
+        const vistas = {
+            rendimiento: {
+                titulo: "Rendimiento de asesores de piso · Top 10",
+                datos: filas.map(item => ({ ...item, name: item.asesor })),
+                series: [
+                    { dataKey: "trafico", name: "Tráfico de piso", color: "#C98B18" },
+                    { dataKey: "pruebasAsistidas", name: "Pruebas realizadas", color: "#1A8F68" },
+                    { dataKey: "entregas", name: "Entregas", color: "#7357B8" },
+                ],
+            },
+            conversion: {
+                titulo: "Conversión de tráfico a entrega · Top 10 por tráfico",
+                datos: filas.map(item => ({ ...item, name: item.asesor })),
+                dataKey: "entregaPorTrafico",
+                decimals: true,
+                formatter: porcentajeTexto,
+            },
+            demanda: {
+                titulo: "Demanda horaria de tráfico de piso",
+                datos: piso.demandaHoraria || [],
+                labelKey: "hora",
+                series: dias.map((dia, index) => ({
+                    dataKey: dia,
+                    name: dia,
+                    color: ["#131E5C", "#3566D6", "#1A8F68", "#C98B18", "#7357B8", "#30A7C5", "#D56835"][index],
+                })),
+            },
+            ranking: {
+                titulo: "Índice de rendimiento por asesor de piso · Top 10",
+                datos: filas.map(item => ({ ...item, name: item.asesor })),
+                dataKey: "score",
+                decimals: true,
+                domain: [0, 100],
+                formatter: value => Number(value || 0).toFixed(0),
+            },
+        };
+        const vista = vistas[vistaPiso] || vistas.rendimiento;
+        const kpis = [
+            { label: "Tráfico atendido", value: formatoNumeroPanel(k.trafico), detail: "Registros atribuidos a piso", icon: Route },
+            { label: "Pruebas realizadas", value: formatoNumeroPanel(k.pruebas), detail: `${porcentajeTexto(k.trafico ? (k.pruebas / k.trafico) * 100 : 0)} vs. tráfico`, icon: Car },
+            { label: "Entregas", value: formatoNumeroPanel(k.entregas), detail: `${porcentajeTexto(k.trafico ? (k.entregas / k.trafico) * 100 : 0)} vs. tráfico`, icon: CheckCircle2 },
+            { label: "Citas asignadas", value: formatoNumeroPanel(k.citas), detail: `${porcentajeTexto(k.citas ? (k.citasAsistidas / k.citas) * 100 : 0)} asistencia`, icon: CalendarClock },
+            { label: "Conv. tráfico → entrega", value: porcentajeTexto(k.conversionEntrega), detail: "Indicador operativo", icon: Target },
+            { label: "Mejor índice", value: Number(k.mejorIndice || 0).toFixed(0), detail: k.mejorAsesor || "Sin datos", icon: Trophy },
+        ];
+
+        return (
+            <div className="space-y-3">
+                <KpisPanelFila items={kpis} accent={color} />
+                <PartesTabs activa={vistaPiso} onChange={setVistaPiso} opciones={opciones} />
+                <GraficaColumnasPanel
+                    titulo={vista.titulo}
+                    datos={vista.datos}
+                    dataKey={vista.dataKey || "total"}
+                    labelKey={vista.labelKey || "name"}
+                    series={vista.series}
+                    decimals={vista.decimals}
+                    domain={vista.domain}
+                    formatter={vista.formatter}
+                    accent={color}
+                    maxItems={vistaPiso === "demanda" ? null : 10}
+                    sortBy={vistaPiso === "ranking" ? "score" : "trafico"}
+                    labelMaxLength={12}
+                />
+                {vistaPiso === "ranking" && <InicioRankingTabla filas={filas} tipo="piso" />}
+            </div>
+        );
+    }
+
+    const opcionesResumen = [
+        { id: "embudo", label: "Embudo operativo", icon: Gauge },
+        { id: "agencias", label: "Rendimiento por agencia", icon: Building2 },
+        { id: "estados", label: "Estado de prospectos", icon: ClipboardList },
+    ];
+    const vistasResumen = {
+        embudo: {
+            titulo: "Embudo operativo",
+            datos: [
+                { name: "Prospectos", total: Number(resumen.prospectos || 0) },
+                { name: "Citas", total: Number(resumen.citas || 0) },
+                { name: "Tráfico de piso", total: Number(resumen.trafico || 0) },
+                { name: "Pruebas realizadas", total: Number(resumen.pruebas || 0) },
+                { name: "Entregas realizadas", total: Number(resumen.entregas || 0) },
+            ],
+        },
+        agencias: {
+            titulo: "Rendimiento por agencia",
+            datos: (datos?.porAgencia || []).map(item => ({
+                ...item,
+                name: item.agencia || item.name || "Sin agencia",
+            })),
+            series: [
+                { dataKey: "prospectos", name: "Prospectos", color: "#131E5C" },
+                { dataKey: "citas", name: "Citas", color: "#3566D6" },
+                { dataKey: "trafico", name: "Tráfico", color: "#C98B18" },
+                { dataKey: "pruebas", name: "Pruebas", color: "#1A8F68" },
+                { dataKey: "entregas", name: "Entregas", color: "#7357B8" },
+            ],
+        },
+        estados: {
+            titulo: "Estado de prospectos",
+            datos: (datos?.estados || []).map(item => ({
+                name: item.name,
+                total: Number(item.total || 0),
+            })),
+        },
+    };
+    const vistaResumenActual = vistasResumen[vistaResumen] || vistasResumen.embudo;
+
+    return (
+        <div className="space-y-3">
+            <KpisPanelFila items={kpisResumen} accent={color} />
+            <PartesTabs activa={vistaResumen} onChange={setVistaResumen} opciones={opcionesResumen} />
+            <GraficaColumnasPanel
+                titulo={vistaResumenActual.titulo}
+                datos={vistaResumenActual.datos}
+                series={vistaResumenActual.series}
+                accent={color}
+            />
+        </div>
+    );
+}
+
+function JDPowerCalidadPanel({ datos, color }) {
+    const [vistaActiva, setVistaActiva] = useState("satisfaccion");
+    const resumen = datos?.resumen || {};
+    const opciones = [
+        { id: "satisfaccion", label: "Satisfacción", icon: Star },
+        { id: "campo", label: "Reporte de campo", icon: ClipboardList },
+        { id: "nps", label: "NPS", icon: Target },
+        { id: "asesores", label: "Asesores", icon: Users },
+        { id: "agencias", label: "Agencias", icon: Building2 },
+        { id: "evolucion", label: "Evolución", icon: CalendarDays },
+        { id: "dimensiones", label: "Dimensiones", icon: BarChart3 },
+    ];
+
+    const vistas = {
+        satisfaccion: {
+            titulo: "Distribución de satisfacción general",
+            datos: (datos?.distribucion || []).map(item => ({ name: item.name || `${item.estrellas} estrellas`, total: Number(item.total || 0) })),
+        },
+        campo: {
+            titulo: "Encuestas por etapa del reporte de campo",
+            datos: (datos?.embudo || []).map(item => ({ name: item.name, total: Number(item.total || 0) })),
+        },
+        nps: {
+            titulo: `Distribución NPS · Resultado ${formatoNumeroPanel(resumen.nps)}`,
+            datos: [
+                { name: "Promotores", total: Number(resumen.promotores || 0) },
+                { name: "Neutrales", total: Number(resumen.neutrales || 0) },
+                { name: "Detractores", total: Number(resumen.detractores || 0) },
+            ],
+        },
+        asesores: {
+            titulo: "Encuestas por asesor",
+            datos: (datos?.porAsesor || []).map(item => ({ name: item.name, total: Number(item.total || 0) })),
+        },
+        agencias: {
+            titulo: "Encuestas por concesionaria",
+            datos: (datos?.porAgencia || []).map(item => ({ name: item.name, total: Number(item.total || 0) })),
+        },
+        evolucion: {
+            titulo: "Encuestas por mes",
+            datos: (datos?.porMes || []).map(item => ({ name: item.name, total: Number(item.encuestas || 0) })),
+        },
+        dimensiones: {
+            titulo: "Promedio por dimensión evaluada",
+            datos: (datos?.dimensiones || []).map(item => ({ name: item.name, total: Number(item.promedio || 0) })),
+            decimals: true,
+            domain: [0, 10],
+        },
+    };
+
+    const kpis = [
+        { label: "Encuestas", value: formatoNumeroPanel(resumen.total), detail: "Registros recibidos", icon: FileText },
+        { label: "Completadas", value: formatoNumeroPanel(resumen.completadas), detail: `${Number(resumen.tasaRespuesta || 0).toFixed(1)}% de respuesta`, icon: CheckCircle2 },
+        { label: "Q1 satisfacción", value: Number(resumen.satisfaccion || 0).toFixed(2), detail: "Escala de 1 a 5", icon: Star },
+        { label: "Recomendación", value: Number(resumen.recomendacion || 0).toFixed(2), detail: "Promedio de 0 a 10", icon: Target },
+        { label: "Producto", value: Number(resumen.producto || 0).toFixed(2), detail: "Satisfacción del producto", icon: Car },
+        { label: "Comentarios", value: formatoNumeroPanel(resumen.comentarios), detail: "Con texto capturado", icon: MessageCircle },
+    ];
+    const vista = vistas[vistaActiva];
+
+    return (
+        <div className="space-y-3">
+            <KpisPanelFila items={kpis} accent={color} />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <GraficaColumnasPanel titulo={vista.titulo} datos={vista.datos} accent={color} decimals={vista.decimals} domain={vista.domain} />
+        </div>
+    );
+}
+
+function InvitacionesCalidadPanel({ datos, color }) {
+    const [vistaActiva, setVistaActiva] = useState("estatus");
+    const resumen = datos?.resumen || {};
+    const opciones = [
+        { id: "estatus", label: "Estatus", icon: ListChecks },
+        { id: "antiguedad", label: "Antigüedad", icon: Clock3 },
+        { id: "rebotes", label: "Motivos de rebote", icon: AlertTriangle },
+        { id: "recordatorios", label: "Recordatorios", icon: MessageCircle },
+        { id: "evolucion", label: "Evolución", icon: CalendarDays },
+    ];
+    const extraerFilas = (lista, obtenerNombre) => (Array.isArray(lista) ? lista : []).map(item => ({
+        name: obtenerNombre(item) || "Sin dato",
+        total: Number(item?.total ?? item?.cantidad ?? 0),
+    }));
+    const vistas = {
+        estatus: { titulo: "Invitaciones por estatus", datos: extraerFilas(resumen.por_estatus, item => item.estatus || item.nombre) },
+        antiguedad: { titulo: "Invitaciones por antigüedad", datos: extraerFilas(resumen.por_antiguedad, item => item.antiguedad || item.rango || item.nombre) },
+        rebotes: { titulo: "Invitaciones por motivo de rebote", datos: extraerFilas(resumen.por_motivo_rebote, item => item.motivo || item.nombre) },
+        recordatorios: {
+            titulo: "Estado según recordatorios",
+            datos: (Array.isArray(resumen.por_recordatorios) ? resumen.por_recordatorios : []).map(item => ({
+                grupo: item.grupo || `${Number(item.cantidad || 0)} recordatorios`,
+                cantidad: Number(item.cantidad || 0),
+                finalizadas: Number(item.finalizadas || 0),
+                rebotadas: Number(item.rebotadas || 0),
+                otras: Number(item.otras || 0),
+                total: Number(item.total || 0),
+            })),
+        },
+        evolucion: { titulo: "Invitaciones por periodo", datos: extraerFilas(resumen.por_mes, item => item.mes || item.name || "Periodo") },
+    };
+    const kpis = [
+        { label: "Pendientes 0–15 días", value: formatoNumeroPanel(resumen.total), detail: "Invitaciones pendientes", icon: Clock3 },
+        { label: "No finalizadas", value: formatoNumeroPanel(resumen.no_finalizadas), detail: "Requieren seguimiento", icon: AlertTriangle },
+        { label: "Rebotadas", value: formatoNumeroPanel(resumen.rebotadas), detail: "No entregadas", icon: Mail },
+        { label: "WhatsApp", value: formatoNumeroPanel(resumen.whatsapp), detail: "Canal de envío", icon: Phone },
+        { label: "E-mail", value: formatoNumeroPanel(resumen.email), detail: "Canal de envío", icon: Send },
+    ];
+    const vista = vistas[vistaActiva];
+
+    return (
+        <div className="space-y-3">
+            <KpisPanelFila items={kpis} accent={color} />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            {vistaActiva === "recordatorios" ? (
+                <GraficaRecordatoriosPanel titulo={vista.titulo} datos={vista.datos} />
+            ) : (
+                <GraficaColumnasPanel titulo={vista.titulo} datos={vista.datos} accent={color} />
+            )}
+            {datos?.nota && <p className="text-[9px] text-slate-400">{datos.nota}</p>}
+        </div>
+    );
+}
+
+function NoConformidadesCalidadPanel({ datos, color }) {
+    const [vistaActiva, setVistaActiva] = useState("fuente");
+    const resumen = datos?.resumen || {};
+    const opciones = [
+        { id: "fuente", label: "Fuente", icon: FileText },
+        { id: "agencia", label: "Agencias", icon: Building2 },
+        { id: "asesor", label: "Asesores", icon: Users },
+        { id: "modelo", label: "Modelos", icon: Car },
+        { id: "mes", label: "Evolución", icon: CalendarDays },
+    ];
+    const vistas = {
+        fuente: { titulo: "No conformidades por fuente", datos: datos?.porFuente || [] },
+        agencia: { titulo: "No conformidades por agencia", datos: datos?.porAgencia || [] },
+        asesor: { titulo: "No conformidades por asesor", datos: datos?.porAsesor || [] },
+        modelo: { titulo: "No conformidades por modelo", datos: datos?.porModelo || [] },
+        mes: { titulo: "Evolución mensual de no conformidades", datos: datos?.porMes || [] },
+    };
+    const kpis = [
+        { label: "Registros", value: formatoNumeroPanel(resumen.total), detail: "No conformidades", icon: FileText },
+        { label: "Críticas", value: formatoNumeroPanel(resumen.critico), detail: "Calificación 1", icon: AlertTriangle },
+        { label: "Graves", value: formatoNumeroPanel(resumen.grave), detail: "Calificación 2", icon: Activity },
+        { label: "Leves", value: formatoNumeroPanel(resumen.leve), detail: "Calificación 3", icon: Info },
+        { label: "Aceptables", value: formatoNumeroPanel(resumen.aceptable), detail: "Calificación 4", icon: CheckCircle2 },
+        { label: "Comentarios", value: formatoNumeroPanel(resumen.conComentario), detail: "Con texto capturado", icon: MessageCircle },
+    ];
+    const vista = vistas[vistaActiva];
+
+    return (
+        <div className="space-y-3">
+            <KpisPanelFila items={kpis} accent={color} />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <GraficaSeveridadPanel titulo={vista.titulo} datos={vista.datos} accent={color || "#001E50"} />
+            {datos?.erroresFuentes?.length > 0 && (
+                <p className="text-[9px] text-amber-700">Fuentes sin respuesta: {datos.erroresFuentes.join(", ")}</p>
+            )}
+        </div>
+    );
+}
+
+function CalidadPanel({ datos, color = "#1677FF" }) {
+    if (datos?.tipo === "invitaciones_jdpower") return <InvitacionesCalidadPanel datos={datos} color={color} />;
+    if (datos?.tipo === "no_conformidades") return <NoConformidadesCalidadPanel datos={datos} color={color} />;
+    return <JDPowerCalidadPanel datos={datos || {}} color={color} />;
+}
+
+function PostventaPanel({ datos, color = "#14B8A6" }) {
+    const [vistaActiva, setVistaActiva] = useState("desviaciones");
+    const resumen = datos?.resumen || {};
+    const opciones = [
+        { id: "desviaciones", label: "Desviaciones", icon: AlertTriangle },
+        { id: "checklist", label: "Checklist", icon: ListChecks },
+        { id: "pareto", label: "Pareto", icon: BarChart3 },
+        { id: "periodos", label: "Evolución", icon: CalendarDays },
+        { id: "agencias", label: "Agencias", icon: Building2 },
+        { id: "tecnicos", label: "Técnicos", icon: Wrench },
+        { id: "validadores", label: "Validadores", icon: UserCheck },
+    ];
+    const vistas = {
+        desviaciones: {
+            titulo: "Principales desviaciones",
+            datos: (datos?.principalesDesviaciones || []).map(item => ({ name: item.nombre, total: Number(item.cantidad || 0) })),
+        },
+        checklist: {
+            titulo: "Distribución del checklist",
+            datos: [
+                { name: "Sí", total: Number(resumen.puntosSi || 0) },
+                { name: "No", total: Number(resumen.puntosNo || 0) },
+                { name: "N/A", total: Number(resumen.puntosNa || 0) },
+                { name: "Pendiente", total: Number(resumen.pendientes || 0) },
+            ],
+        },
+        pareto: {
+            titulo: "Concentración de desviaciones",
+            datos: (datos?.pareto || []).map(item => ({ name: item.nombre, total: Number(item.cantidad || 0) })),
+        },
+        periodos: {
+            titulo: "Desviaciones por mes",
+            datos: (datos?.periodos || []).map(item => ({ name: item.periodo, total: Number(item.desviaciones || 0) })),
+        },
+        agencias: {
+            titulo: "Desviaciones por agencia",
+            datos: (datos?.agencias || []).map(item => ({ name: item.nombre, total: Number(item.desviaciones || 0) })),
+        },
+        tecnicos: {
+            titulo: "Desviaciones por técnico",
+            datos: (datos?.tecnicos || []).map(item => ({ name: item.nombre, total: Number(item.desviaciones || 0) })),
+        },
+        validadores: {
+            titulo: "Desviaciones por validador",
+            datos: (datos?.validadores || []).map(item => ({ name: item.nombre, total: Number(item.desviaciones || 0) })),
+        },
+    };
+    const kpis = [
+        { label: "Reportes filtrados", value: formatoNumeroPanel(resumen.totalReportes), detail: "Reportes cargados", icon: FileText },
+        { label: "Con hallazgos", value: formatoNumeroPanel(resumen.reportesConHallazgos), detail: "Reportes con puntos NO", icon: AlertTriangle },
+        { label: "Desviaciones", value: formatoNumeroPanel(resumen.totalDesviaciones), detail: `${Number(resumen.promedioDesviaciones || 0).toFixed(2)} por reporte`, icon: Activity },
+        { label: "Cumplimiento", value: `${Number(resumen.cumplimiento || 0).toFixed(1)}%`, detail: "Sobre puntos evaluables", icon: Gauge },
+        { label: "Evidencias", value: formatoNumeroPanel(resumen.totalEvidencias), detail: `${formatoNumeroPanel(resumen.reportesConEvidencia)} reportes con evidencia`, icon: FileText },
+    ];
+    const vista = vistas[vistaActiva];
+
+    return (
+        <div className="space-y-3">
+            <KpisPanelFila items={kpis} accent={color} />
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <GraficaColumnasPanel titulo={vista.titulo} datos={vista.datos} accent={color} />
         </div>
     );
 }
@@ -520,7 +1383,7 @@ function SolicitudesCreditoRenderer({ datos }) {
 
     return (
         <div className="space-y-4">
-            <KpiGrid kpis={datos.kpis} />
+            <KpiGrid kpis={datos.kpis} columns={datos.tipo === "financieros_credito" ? 5 : 4} />
 
             <div className="flex items-center gap-1.5 overflow-x-auto border-b border-slate-100 pb-2 text-xs">
                 <button type="button" onClick={() => setVistaActiva("estatus")} className={boton("estatus")}>Estado Financiamiento</button>
@@ -1566,33 +2429,102 @@ function AutosUsadosInventarioRenderer({ datos }) {
 }
 
 function AutosUsadosVentasRenderer({ datos }) {
-    const [vistaActiva, setVistaActiva] = useState("meses");
+    const [vistaActiva, setVistaActiva] = useState("anios");
     if (!datos?.dimensiones) return null;
     const opciones = [
-        { id: "meses", label: "Ingresos por mes", icon: CalendarDays },
+        { id: "anios", label: "Ingresos por año", icon: CalendarDays },
         { id: "asesores", label: "Asesores", icon: Users },
         { id: "familias", label: "Modelos", icon: Car },
         { id: "condicionesPago", label: "Condición de pago", icon: WalletCards },
     ];
     const vistas = {
-        meses: { titulo: "Ingresos por mes de emisión", datos: datos.dimensiones.meses, formato: "moneda", etiqueta: "Ingresos" },
+        anios: { titulo: "Ingresos por año de emisión", datos: datos.dimensiones.anios, formato: "moneda", etiqueta: "Ingresos" },
         asesores: { titulo: "Unidades vendidas por asesor", datos: datos.dimensiones.asesores, formato: "numero", etiqueta: "Unidades" },
         familias: { titulo: "Unidades vendidas por modelo", datos: datos.dimensiones.familias, formato: "numero", etiqueta: "Unidades" },
         condicionesPago: { titulo: "Ventas por condición de pago", datos: datos.dimensiones.condicionesPago, formato: "numero", etiqueta: "Unidades" },
     };
+    // Respaldo por si queda un identificador anterior en el estado del componente.
+    const vistaSeleccionada = vistas[vistaActiva] || vistas.anios;
     return (
         <div className="space-y-4">
             <div className="flex items-center justify-between rounded-xl border border-indigo-200/80 bg-indigo-50/80 px-3 py-1.5 text-xs">
                 <span className="flex items-center gap-1.5 font-bold text-indigo-900"><BadgeDollarSign className="h-3.5 w-3.5" />Ventas de autos usados</span>
-                <span className="rounded-md border border-indigo-200 bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-700">Por fecha de emisión</span>
+                <span className="rounded-md border border-indigo-200 bg-white px-2 py-0.5 text-[10px] font-bold text-indigo-700">Histórico completo</span>
             </div>
             <KpiGrid kpis={datos.kpis} columns={5} />
             {datos.nota && <p className="text-[10px] font-semibold text-slate-500">{datos.nota}</p>}
             <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
-            <ServicioBarChart titulo={vistas[vistaActiva].titulo} datos={vistas[vistaActiva].datos} color="#3730A3" formato={vistas[vistaActiva].formato} etiqueta={vistas[vistaActiva].etiqueta} />
+            <ServicioBarChart titulo={vistaSeleccionada.titulo} datos={vistaSeleccionada.datos} color="#3730A3" formato={vistaSeleccionada.formato} etiqueta={vistaSeleccionada.etiqueta} />
         </div>
     );
 }
+
+function RetencionVentasRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("estados");
+    if (!datos?.dimensiones) return null;
+    const opciones = [
+        { id: "estados", label: "Estado", icon: BadgeCheck },
+        { id: "segmentos", label: "Segmentos", icon: Package },
+        { id: "agencias", label: "Agencias", icon: Building2 },
+        { id: "modelos", label: "Modelos", icon: Car },
+        { id: "actividad", label: "Actividad mensual", icon: CalendarDays },
+        { id: "servicio", label: "Monto de servicio", icon: WalletCards },
+    ];
+    const vistas = {
+        estados: { titulo: "Vehículos por estado de actividad", datos: datos.dimensiones.estados, formato: "numero", etiqueta: "Vehículos" },
+        segmentos: { titulo: "Vehículos por segmento", datos: datos.dimensiones.segmentos, formato: "numero", etiqueta: "Vehículos" },
+        agencias: { titulo: "Vehículos por agencia de venta", datos: datos.dimensiones.agencias, formato: "numero", etiqueta: "Vehículos" },
+        modelos: { titulo: "Vehículos por modelo", datos: datos.dimensiones.modelos, formato: "numero", etiqueta: "Vehículos" },
+        actividad: { titulo: "Vehículos por mes de última orden de servicio", datos: datos.dimensiones.actividad, formato: "numero", etiqueta: "Vehículos" },
+        servicio: { titulo: "Monto de último servicio por mes", datos: datos.dimensiones.actividadServicio, formato: "moneda", etiqueta: "Importe" },
+    };
+    const vista = vistas[vistaActiva] || vistas.estados;
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-violet-200/80 bg-violet-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-violet-900"><UserCheck className="h-3.5 w-3.5" />Retención de vehículos vendidos</span>
+                <span className="rounded-md border border-violet-200 bg-white px-2 py-0.5 text-[10px] font-bold text-violet-800">Por fecha de última OS</span>
+            </div>
+            <KpiGrid kpis={datos.kpis} columns={5} />
+            {datos.nota && <p className="text-[10px] font-semibold text-slate-500">{datos.nota}</p>}
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <ServicioBarChart titulo={vista.titulo} datos={vista.datos} color="#6D28D9" formato={vista.formato} etiqueta={vista.etiqueta} />
+        </div>
+    );
+}
+
+function RetencionNoVentasRenderer({ datos }) {
+    const [vistaActiva, setVistaActiva] = useState("categorias");
+    if (!datos?.dimensiones) return null;
+    const opciones = [
+        { id: "categorias", label: "Clasificación", icon: BadgeCheck },
+        { id: "agencias", label: "Agencias", icon: Building2 },
+        { id: "modelos", label: "Modelos", icon: Car },
+        { id: "actividad", label: "Actividad mensual", icon: CalendarDays },
+        { id: "servicio", label: "Monto de servicio", icon: WalletCards },
+    ];
+    const vistas = {
+        categorias: { titulo: "Vehículos por clasificación de retención", datos: datos.dimensiones.categorias, formato: "numero", etiqueta: "Vehículos" },
+        agencias: { titulo: "Vehículos sin venta por agencia de servicio", datos: datos.dimensiones.agencias, formato: "numero", etiqueta: "Vehículos" },
+        modelos: { titulo: "Vehículos sin venta por modelo", datos: datos.dimensiones.modelos, formato: "numero", etiqueta: "Vehículos" },
+        actividad: { titulo: "Vehículos por mes de última orden de servicio", datos: datos.dimensiones.actividad, formato: "numero", etiqueta: "Vehículos" },
+        servicio: { titulo: "Monto de último servicio por mes", datos: datos.dimensiones.actividadServicio, formato: "moneda", etiqueta: "Importe" },
+    };
+    const vista = vistas[vistaActiva] || vistas.categorias;
+    return (
+        <div className="space-y-4">
+            <div className="flex items-center justify-between rounded-xl border border-violet-200/80 bg-violet-50/80 px-3 py-1.5 text-xs">
+                <span className="flex items-center gap-1.5 font-bold text-violet-900"><UserCheck className="h-3.5 w-3.5" />Retención de vehículos sin venta</span>
+                <span className="rounded-md border border-violet-200 bg-white px-2 py-0.5 text-[10px] font-bold text-violet-800">Clasificación por última OS</span>
+            </div>
+            <KpiGrid kpis={datos.kpis} columns={5} />
+            {datos.nota && <p className="text-[10px] font-semibold text-slate-500">{datos.nota}</p>}
+            <PartesTabs activa={vistaActiva} onChange={setVistaActiva} opciones={opciones} />
+            <ServicioBarChart titulo={vista.titulo} datos={vista.datos} color="#6D28D9" formato={vista.formato} etiqueta={vista.etiqueta} />
+        </div>
+    );
+}
+
 
 function AutosNuevosRenderer({ datos }) {
     const [vistaActiva, setVistaActiva] = useState("asesor");
@@ -1739,7 +2671,10 @@ function AutosNuevosRenderer({ datos }) {
 
 function TarjetaPanel({ panel, filtros, onCambiarModulo, onCambiarSubmodulo, onEliminar, totalPaneles }) {
     const todosModulos = useMemo(() => CATALOGO_CRM.flatMap(s => s.modulos), []);
-    const modulosDisponibles = useMemo(() => todosModulos.filter(mod => mod.disponible !== false), [todosModulos]);
+    const modulosDisponibles = useMemo(
+        () => ordenarModulosTableros(todosModulos.filter(mod => mod.disponible !== false)),
+        [todosModulos]
+    );
     const infoModulo = useMemo(() => todosModulos.find(m => m.id === panel.moduloId), [todosModulos, panel.moduloId]);
 
     const agenciaFiltro = filtros?.agencia;
@@ -1757,35 +2692,50 @@ function TarjetaPanel({ panel, filtros, onCambiarModulo, onCambiarSubmodulo, onE
         [panel.moduloId, panel.submoduloId, agenciaFiltro, anioFiltro, mesesFiltro]
     );
 
-    const [datos, setDatos] = useState(() => CACHE_TABLEROS.get(claveDatos) ?? null);
-    const [loading, setLoading] = useState(() => !CACHE_TABLEROS.has(claveDatos));
+    const cacheInicial = leerCacheTablero(claveDatos);
+    const [datos, setDatos] = useState(() => cacheInicial.encontrado ? cacheInicial.datos : null);
+    const [loading, setLoading] = useState(() => !cacheInicial.encontrado);
     const [error, setError] = useState(null);
+    const solicitudActualRef = useRef(0);
 
     const cargarDatos = useCallback(async (forzar = false) => {
-        if (!forzar && CACHE_TABLEROS.has(claveDatos)) {
-            setDatos(CACHE_TABLEROS.get(claveDatos));
-            setLoading(false);
-            setError(null);
-            return;
+        const idSolicitud = ++solicitudActualRef.current;
+
+        if (!forzar) {
+            const cache = leerCacheTablero(claveDatos);
+            if (cache.encontrado) {
+                setDatos(cache.datos);
+                setLoading(false);
+                setError(null);
+                return;
+            }
         }
 
         setLoading(true);
         setError(null);
 
         try {
-            const res = await obtenerDatosSubmodulo(panel.moduloId, panel.submoduloId, {
-                agencia: agenciaFiltro,
-                anio: anioFiltro,
-                meses: mesesFiltro,
-            });
+            const res = await obtenerDatosCompartidosTablero(
+                claveDatos,
+                () => obtenerDatosSubmodulo(panel.moduloId, panel.submoduloId, {
+                    agencia: agenciaFiltro,
+                    anio: anioFiltro,
+                    meses: mesesFiltro,
+                    forzarActualizacion: forzar,
+                }),
+                forzar
+            );
 
-            CACHE_TABLEROS.set(claveDatos, res);
+            if (idSolicitud !== solicitudActualRef.current) return;
             setDatos(res);
         } catch (err) {
+            if (idSolicitud !== solicitudActualRef.current) return;
             console.error("Error al cargar módulo:", err);
             setError(err?.message || "No se pudieron obtener los datos para este módulo.");
         } finally {
-            setLoading(false);
+            if (idSolicitud === solicitudActualRef.current) {
+                setLoading(false);
+            }
         }
     }, [
         claveDatos,
@@ -1881,6 +2831,12 @@ function TarjetaPanel({ panel, filtros, onCambiarModulo, onCambiarSubmodulo, onE
                             Reintentar
                         </button>
                     </div>
+                ) : datos?.tipo === "jdpower" || datos?.tipo === "invitaciones_jdpower" || datos?.tipo === "no_conformidades" ? (
+                    <CalidadPanel datos={datos} color={cfg.barBg} />
+                ) : datos?.tipo === "safety_culture" ? (
+                    <PostventaPanel datos={datos} color={cfg.barBg} />
+                ) : datos?.tipo === "inicio_tablero" ? (
+                    <InicioPanel datos={datos} color={cfg.barBg} />
                 ) : datos?.tipo === "prospectos_digitales" ? (
                     <ProspectosDigitalesRenderer datos={datos} />
                 ) : datos?.tipo === "citas" ? (
@@ -1889,7 +2845,7 @@ function TarjetaPanel({ panel, filtros, onCambiarModulo, onCambiarSubmodulo, onE
                     <IngresosPisoRenderer datos={datos} />
                 ) : datos?.tipo === "pruebas_manejo" ? (
                     <PruebasManejoRenderer datos={datos} />
-                ) : datos?.tipo === "solicitudes_credito" ? (
+                ) : (datos?.tipo === "solicitudes_credito" || datos?.tipo === "financieros_credito") ? (
                     <SolicitudesCreditoRenderer datos={datos} />
                 ) : datos?.tipo === "comercial_prospectos" ? (
                     <ComercialProspectosRenderer datos={datos} />
@@ -1913,6 +2869,10 @@ function TarjetaPanel({ panel, filtros, onCambiarModulo, onCambiarSubmodulo, onE
                     <AutosUsadosInventarioRenderer datos={datos} />
                 ) : datos?.tipo === "usados_ventas" ? (
                     <AutosUsadosVentasRenderer datos={datos} />
+                ) : datos?.tipo === "retencion_ventas" ? (
+                    <RetencionVentasRenderer datos={datos} />
+                ) : datos?.tipo === "retencion_no_ventas" ? (
+                    <RetencionNoVentasRenderer datos={datos} />
                 ) : datos?.tipo === "autos_nuevos" ? (
                     <AutosNuevosRenderer datos={datos} />
                 ) : datos?.tipo === "inventario" ? (

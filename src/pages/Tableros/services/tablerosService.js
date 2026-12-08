@@ -8,6 +8,7 @@ import { getVentasVNDashboard, getVentasVNFilterOptions } from "../../../lib/api
 import { apiCitas } from "../../../lib/apiCitas";
 import { apiPruebaManejo } from "../../../lib/apiPruebaManejo";
 import { apiCredito } from "../../../lib/apiCredito";
+import { apiRetencion } from "../../../lib/apiRetencion";
 import { apiEntregas } from "../../../lib/apiEntregas";
 import {
     getRefaccionesObsolescenciaDashboard,
@@ -22,6 +23,14 @@ import {
 import { getPresupuestosDashboard, getOpcionesPresupuestos } from "../../../lib/apiPresupuestos";
 import { getGotaDashboard, getGotaOpciones } from "../../../lib/apiGota";
 import { getOrdenesFacturadas, getOrdenesFacturadasOpciones } from "../../../lib/apiOrdenesFacturadas";
+import { obtenerEncuestasJDPower } from "../../../lib/apiJDPower";
+import { obtenerEncuestasJDPowerServicio } from "../../../lib/apiJDPowerServicio";
+import { obtenerResumenInvitacionesJDPower } from "../../../lib/apiJDPowerInvitaciones";
+import { apiServicio } from "../../../lib/apiServicio";
+import { apiEncuestas } from "../../../lib/apiEncuestas";
+import { api as apiConformidad } from "../../../lib/api";
+import { http, buildQuery } from "../../../lib/apiClient";
+import { apiSafety } from "../../../lib/apiSafety";
 import {
     Globe,
     FileText,
@@ -42,6 +51,7 @@ import {
     Wrench,
     Building2,
     CalendarClock,
+    TrendingUp,
 } from "lucide-react";
 
 const MODELOS_COMERCIALES = ["E-CRAFTER", "CRAFTER", "AMAROK", "TRANSPORTER", "CADDY"];
@@ -56,6 +66,7 @@ function coincideAgencia(agenciaEntidad, agenciaSeleccionada) {
     const seleccion = normalizarTexto(agenciaSeleccionada).replace(/^vw\s+/i, "");
     if (!seleccion || seleccion === "todas" || seleccion.includes("todas las agencias")) return true;
     const entidad = normalizarTexto(agenciaEntidad).replace(/^vw\s+/i, "");
+    if (!entidad) return false;
     return entidad.includes(seleccion) || seleccion.includes(entidad);
 }
 
@@ -89,6 +100,32 @@ function extractArray(res) {
     return [];
 }
 
+// Comparte solicitudes idénticas que se disparan al mismo tiempo desde distintos paneles.
+// No conserva respuestas después de resolverlas, por lo que la recarga manual sigue consultando al backend.
+const CONSULTAS_API_TABLEROS = new Map();
+const CACHE_INICIO_TABLERO = new Map();
+const CACHE_FUENTES_INICIO_TABLERO = new Map();
+const PETICIONES_FUENTES_INICIO_TABLERO = new Map();
+const TTL_CACHE_INICIO_TABLERO = 5 * 60 * 1000;
+const TTL_CACHE_FUENTES_INICIO_TABLERO = 5 * 60 * 1000;
+
+function consultarApiCompartidaTablero(fuente, params, ejecutar) {
+    const clave = `${fuente}:${JSON.stringify(params || {})}`;
+    const existente = CONSULTAS_API_TABLEROS.get(clave);
+    if (existente) return existente;
+
+    const solicitud = Promise.resolve()
+        .then(ejecutar)
+        .finally(() => {
+            if (CONSULTAS_API_TABLEROS.get(clave) === solicitud) {
+                CONSULTAS_API_TABLEROS.delete(clave);
+            }
+        });
+
+    CONSULTAS_API_TABLEROS.set(clave, solicitud);
+    return solicitud;
+}
+
 function deduplicarRegistros(items = []) {
     const mapa = new Map();
     for (const item of items) {
@@ -98,14 +135,28 @@ function deduplicarRegistros(items = []) {
     return Array.from(mapa.values());
 }
 
-async function listarProspectosDashboard(params = {}) {
+async function listarProspectosDashboard(params = {}, primeraRespuesta = null) {
     const registros = [];
     let page = 1;
 
+    // Permite reutilizar la primera página cuando ya se consultó para obtener KPIs.
+    if (primeraRespuesta) {
+        registros.push(...extractArray(primeraRespuesta));
+        if (Array.isArray(primeraRespuesta) || !(primeraRespuesta?.next ?? primeraRespuesta?.data?.next)) {
+            return deduplicarRegistros(registros);
+        }
+        page = 2;
+    }
+
     while (page <= 100) {
-        const respuesta = await api.digitalesListProspectos({ ...params, page, page_size: 1000, limit: 1000 });
+        const paramsPagina = { ...params, page, page_size: 1000, limit: 1000 };
+        const respuesta = await consultarApiCompartidaTablero(
+            "prospectos",
+            paramsPagina,
+            () => api.digitalesListProspectos(paramsPagina)
+        );
         registros.push(...extractArray(respuesta));
-        if (Array.isArray(respuesta) || !respuesta?.next) break;
+        if (Array.isArray(respuesta) || !(respuesta?.next ?? respuesta?.data?.next)) break;
         page += 1;
     }
 
@@ -459,9 +510,64 @@ function normalizarSolicitudesCreditoTablero(lista = []) {
     }));
 }
 
-/* =========================
-   GESTIÓN COMERCIAL -> PROSPECTOS
-========================= */
+
+function numeroFinancieroTablero(valor) {
+    if (typeof valor === "number") return Number.isFinite(valor) ? valor : 0;
+    const texto = String(valor ?? "").trim();
+    if (!texto) return 0;
+    const limpio = texto.replace(/[^\d,.-]/g, "").replace(/,/g, "");
+    const numero = Number(limpio);
+    return Number.isFinite(numero) ? numero : 0;
+}
+
+async function obtenerTodosLosRegistrosFinancieros(listar, params = {}, etiqueta = "registros", pageSize = 100) {
+    const acumulados = [];
+    let pagina = 1;
+    let totalEsperado = null;
+    let haySiguiente = false;
+
+    while (pagina <= 100) {
+        const respuesta = await listar({
+            ...params,
+            page: pagina,
+            ...(pageSize ? { page_size: pageSize } : {}),
+        });
+        const registrosPagina = extractArray(respuesta);
+        acumulados.push(...registrosPagina);
+
+        if (respuesta && respuesta.count !== undefined && respuesta.count !== null) {
+            const total = Number(respuesta.count);
+            if (Number.isFinite(total)) totalEsperado = total;
+        }
+
+        haySiguiente = Boolean(respuesta?.next);
+        if (Array.isArray(respuesta) || !haySiguiente) break;
+        if (!registrosPagina.length) {
+            throw new Error(`La consulta de ${etiqueta} indicó más páginas, pero devolvió una página vacía.`);
+        }
+        pagina += 1;
+    }
+
+    if (haySiguiente && pagina > 100) {
+        throw new Error(`La consulta de ${etiqueta} supera el límite de 100 páginas; no se mostrarán datos parciales.`);
+    }
+
+    const unicos = new Map();
+    acumulados.forEach((item, indice) => {
+        const id = item?.id ?? item?.id_expediente ?? item?.id_soli_cred ?? item?.numero_certificado;
+        const clave = id !== undefined && id !== null && id !== ""
+            ? String(id)
+            : `registro-${indice}`;
+        unicos.set(clave, item);
+    });
+
+    const resultado = Array.from(unicos.values());
+    if (totalEsperado !== null && resultado.length < totalEsperado) {
+        throw new Error(`La consulta de ${etiqueta} devolvió ${formatoNumeroPartes(resultado.length)} de ${formatoNumeroPartes(totalEsperado)} registros; no se mostrarán indicadores parciales.`);
+    }
+
+    return resultado;
+}
 
 function numeroProspecto(v) {
     if (v === null || v === undefined || v === "") return 0;
@@ -613,26 +719,74 @@ function sumarActividadRD(respuestas = []) {
     return Array.from(map.values()).sort((a, b) => String(a.fecha).localeCompare(String(b.fecha)));
 }
 
+async function mapearConLimite(items, limite, mapper) {
+    const resultados = new Array(items.length);
+    let siguiente = 0;
+
+    const trabajadores = Array.from(
+        { length: Math.min(limite, items.length) },
+        async () => {
+            while (siguiente < items.length) {
+                const indice = siguiente++;
+                resultados[indice] = await mapper(items[indice], indice);
+            }
+        }
+    );
+
+    await Promise.all(trabajadores);
+    return resultados;
+}
+
+async function listarRegistrosPaginadosTablero(listar, params = {}, etiqueta = "registros", pageSize = 1000, fuente = null) {
+    const acumulados = [];
+    let haySiguiente = false;
+
+    for (let page = 1; page <= 100; page++) {
+        const paramsPagina = { ...params, page, page_size: pageSize };
+        const respuesta = fuente
+            ? await consultarApiCompartidaTablero(fuente, paramsPagina, () => listar(paramsPagina))
+            : await listar(paramsPagina);
+        const bloque = extractArray(respuesta);
+        acumulados.push(...bloque);
+        haySiguiente = Boolean(respuesta?.next ?? respuesta?.data?.next);
+
+        if (Array.isArray(respuesta) || !haySiguiente) {
+            return acumulados;
+        }
+
+        if (!bloque.length) {
+            throw new Error(`La consulta de ${etiqueta} indicó más páginas, pero devolvió una página vacía.`);
+        }
+    }
+
+    if (haySiguiente) {
+        throw new Error(`La consulta de ${etiqueta} supera el límite de 100 páginas.`);
+    }
+
+    return acumulados;
+}
+
 async function listarTraficoPisoCompleto(params = {}) {
     const registros = [];
     let page = 1;
 
     while (page <= 100) {
-        const res = await apiTraficoPiso.list({
-            ...params,
-            page,
-            page_size: 200,
-        });
+        const paramsPagina = { ...params, page, page_size: 1000 };
+        const res = await consultarApiCompartidaTablero(
+            "trafico_piso",
+            paramsPagina,
+            () => apiTraficoPiso.list(paramsPagina)
+        );
 
         if (Array.isArray(res)) {
             registros.push(...res);
             break;
         }
 
-        const items = Array.isArray(res?.results) ? res.results : [];
+        const items = extractArray(res);
         registros.push(...items);
 
-        if (!res?.next || items.length === 0) break;
+        if (!(res?.next ?? res?.data?.next) || items.length === 0) break;
         page++;
     }
 
@@ -1069,12 +1223,6 @@ async function cargarPartesVenta(filtros, periodo) {
                 sub: "Utilidad sobre venta neta",
                 icon: Percent,
             },
-            {
-                label: "Facturas",
-                valor: formatoNumeroPartes(metricas.facturas),
-                sub: `${formatoNumeroPartes(metricas.cantidad_total, 2)} piezas · ${formatoNumeroPartes(metricas.partidas)} partidas`,
-                icon: FileText,
-            },
         ],
         dimensiones: {
             lineas: (analisis.lineas || []).map((item) => ({
@@ -1351,22 +1499,93 @@ async function cargarUsadosValuaciones(filtros, periodo) {
     };
 }
 
-async function cargarUsadosInventario(filtros) {
-    const filtrosDisponibles = await apiInventario.getFiltros();
-    const agencias = Array.isArray(filtrosDisponibles?.agencias) ? filtrosDisponibles.agencias : [];
-    const agenciaSeleccionada = filtros.agencia && !["Todas", "Todas las agencias"].includes(filtros.agencia)
+async function cargarUsadosInventario(filtros = {}) {
+    const anio = Number(filtros.anio || new Date().getFullYear());
+    const meses = Array.isArray(filtros.meses) ? filtros.meses : [];
+    const anual = !meses.length || meses.includes("anual") || meses.length === 12;
+    const mes = anual ? null : Number(meses[0]);
+
+    const filtrosDisponibles = await consultarApiCompartidaTablero(
+        "inventario_filtros",
+        {},
+        () => apiInventario.getFiltros()
+    );
+    const agencias = Array.isArray(filtrosDisponibles?.agencias)
+        ? filtrosDisponibles.agencias
+        : [];
+    const agenciaSeleccionada = filtros.agencia
+        && !["Todas", "Todas las agencias"].includes(filtros.agencia)
         ? filtros.agencia
         : "";
     const agenciaEncontrada = agenciaSeleccionada
-        ? agencias.find((item) => coincideAgencia(item?.nombre || item?.agenciaNombre || item?.codigo, agenciaSeleccionada))
+        ? agencias.find((item) => coincideAgencia(
+            item?.nombre || item?.agenciaNombre || item?.codigo,
+            agenciaSeleccionada
+        ))
         : null;
 
-    const respuesta = await apiInventario.getDashboard({
+    // La pantalla original de Inventario de Usados usa multimarca=1,
+    // condicion=U y aplica el periodo sobre DtFaturamento en el frontend.
+    const paramsInventario = {
+        multimarca: 1,
         condicion: "U",
         ...(agenciaEncontrada?.codigo ? { agencia: agenciaEncontrada.codigo } : {}),
+    };
+    const respuesta = await consultarApiCompartidaTablero(
+        "inventario_usados",
+        paramsInventario,
+        () => apiInventario.getInventario(paramsInventario)
+    );
+
+    const obtenerPeriodoFechaInventario = (valor) => {
+        if (!valor) return null;
+        if (valor instanceof Date && !Number.isNaN(valor.getTime())) {
+            return { anio: valor.getFullYear(), mes: valor.getMonth() };
+        }
+
+        const texto = String(valor).trim();
+        if (!texto) return null;
+
+        // DtFaturamento suele venir como YYYY-MM-DD. Se interpreta sin UTC,
+        // igual que la pantalla original, para no desplazar el mes.
+        const iso = texto.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (iso) {
+            const mesFecha = Number(iso[2]);
+            if (mesFecha >= 1 && mesFecha <= 12) {
+                return { anio: Number(iso[1]), mes: mesFecha - 1 };
+            }
+            return null;
+        }
+
+        const fechaLatina = texto.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+        if (fechaLatina) {
+            const mesFecha = Number(fechaLatina[2]);
+            if (mesFecha >= 1 && mesFecha <= 12) {
+                return { anio: Number(fechaLatina[3]), mes: mesFecha - 1 };
+            }
+            return null;
+        }
+
+        const fecha = new Date(texto);
+        if (Number.isNaN(fecha.getTime())) return null;
+        return { anio: fecha.getFullYear(), mes: fecha.getMonth() };
+    };
+
+    const vehiculosBase = (Array.isArray(respuesta) ? respuesta : []).filter((vehiculo) => {
+        if (ESTATUS_EXCLUIDOS.includes(String(vehiculo?.StEstoque || "").trim())) return false;
+        if (agenciaSeleccionada && !coincideAgencia(
+            vehiculo?.agenciaNombre || vehiculo?.DN_Atual,
+            agenciaSeleccionada
+        )) return false;
+        return true;
+    });
+    const vehiculos = vehiculosBase.filter((vehiculo) => {
+        const periodo = obtenerPeriodoFechaInventario(vehiculo?.DtFaturamento);
+        if (!periodo || periodo.anio !== anio) return false;
+        if (mes !== null && periodo.mes !== mes - 1) return false;
+        return true;
     });
 
-    const vehiculos = Array.isArray(respuesta?.vehiculos) ? respuesta.vehiculos : [];
     const diasValidos = vehiculos
         .map((item) => item?.diasEnStock)
         .filter((valor) => valor !== null && valor !== undefined && valor !== "")
@@ -1375,38 +1594,106 @@ async function cargarUsadosInventario(filtros) {
     const promedioDias = diasValidos.length
         ? diasValidos.reduce((suma, dias) => suma + dias, 0) / diasValidos.length
         : 0;
-    const fueraGracia = diasValidos.filter((dias) => dias > 30).length;
+    const fueraGracia = vehiculos.filter((item) => {
+        const dias = Number(item?.diasEnStock);
+        return Number.isFinite(dias) && dias > 30;
+    }).length;
     const total = vehiculos.length;
+    const costoTotal = vehiculos.reduce(
+        (suma, item) => suma + numeroUsados(item?.VrNF_Compra),
+        0
+    );
+    const familias = new Set(
+        vehiculos
+            .map((item) => String(item?.NmFamilia || "").trim())
+            .filter(Boolean)
+    );
 
-    const antiguedad = (respuesta?.antiguedad || []).map((item) => ({
-        name: item.rango || "Sin rango",
-        valor: numeroUsados(item.total),
-        cantidad: numeroUsados(item.total),
-        porcentaje: porcentajeUsados(item.total, total),
-    }));
+    const agruparVehiculos = (items, obtenerClave, obtenerNombre) => {
+        const mapa = new Map();
+        for (const item of items) {
+            const clave = String(obtenerClave(item) ?? "").trim();
+            const nombre = String(obtenerNombre(item) ?? "").trim() || "Sin dato";
+            const actual = mapa.get(clave) || { name: nombre, valor: 0 };
+            actual.valor += 1;
+            mapa.set(clave, actual);
+        }
+        return [...mapa.values()].sort((a, b) => b.valor - a.valor);
+    };
+
+    const agenciasPorVehiculo = agruparVehiculos(
+        vehiculos,
+        (item) => item?.DN_Atual,
+        (item) => item?.agenciaNombre || item?.DN_Atual || "Sin agencia"
+    );
+    const estatusPorVehiculo = agruparVehiculos(
+        vehiculos,
+        (item) => item?.StEstoque,
+        (item) => item?.estatusNombre || item?.StEstoque || "Sin estatus"
+    );
+
+    const modelosMapa = new Map();
+    for (const item of vehiculos) {
+        const marca = String(item?.NmMarca || "Sin marca").trim();
+        const familia = String(item?.NmFamilia || "Sin familia").trim();
+        const clave = `${marca}\u0000${familia}`;
+        const actual = modelosMapa.get(clave) || { name: familia || marca, valor: 0, marca, familia };
+        actual.valor += 1;
+        modelosMapa.set(clave, actual);
+    }
+    const modelos = [...modelosMapa.values()]
+        .sort((a, b) => b.valor - a.valor)
+        .slice(0, 13);
+
+    const rangos = ["0-30", "31-60", "61-90", "91-120", "+120"];
+    const conteosAntiguedad = Object.fromEntries(rangos.map((rango) => [rango, 0]));
+    for (const item of vehiculos) {
+        if (item?.diasEnStock === null || item?.diasEnStock === undefined || item?.diasEnStock === "") continue;
+        const dias = Number(item.diasEnStock);
+        if (!Number.isFinite(dias) || dias < 0) continue;
+        const rango = dias <= 30 ? "0-30"
+            : dias <= 60 ? "31-60"
+                : dias <= 90 ? "61-90"
+                    : dias <= 120 ? "91-120" : "+120";
+        conteosAntiguedad[rango] += 1;
+    }
+
+    const origenes = agruparVehiculos(
+        vehiculos,
+        (item) => String(item?.TpNacImp || "").trim().toUpperCase(),
+        (item) => {
+            const tipo = String(item?.TpNacImp || "").trim().toUpperCase();
+            return ({ N: "Nacional", I: "Importado" }[tipo] || tipo || "Sin dato");
+        }
+    );
 
     return {
         tipo: "usados_inventario",
-        nota: "Inventario de usados con corte actual. El filtro global de año y mes no modifica las existencias.",
+        nota: `Inventario de usados filtrado por fecha de facturación (${anual ? `año ${anio}` : `${mes}/${anio}`}). La antigüedad se calcula al corte actual.`,
         kpis: [
-            { label: "Unidades en stock", valor: formatoNumeroPartes(total), sub: "Vehículos usados disponibles", icon: Car },
-            { label: "Valor de inventario", valor: formatoMonedaCompleta(respuesta?.costoTotal), sub: "Valor de compra registrado", icon: BadgeDollarSign },
+            { label: "Unidades en stock", valor: formatoNumeroPartes(total), sub: "Vehículos usados disponibles en el periodo", icon: Car },
+            { label: "Valor de inventario", valor: formatoMonedaCompleta(costoTotal), sub: "Suma de VrNF_Compra", icon: BadgeDollarSign },
             { label: "Antigüedad promedio", valor: `${formatoNumeroPartes(promedioDias, 1)} días`, sub: "Días en inventario", icon: CalendarClock },
             { label: "Más de 30 días", valor: formatoNumeroPartes(fueraGracia), sub: "Fuera del periodo de gracia", icon: AlertCircle },
-            { label: "Familias / modelos", valor: formatoNumeroPartes((respuesta?.porMarca || []).length), sub: "En inventario", icon: Package },
+            { label: "Familias / modelos", valor: formatoNumeroPartes(familias.size), sub: "Familias distintas en el periodo", icon: Package },
         ],
         dimensiones: {
-            agencias: (respuesta?.porAgencia || []).map((item) => ({ name: item.agenciaNombre || item.agencia || "Sin agencia", valor: numeroUsados(item.total) })),
-            estatus: (respuesta?.porEstatus || []).map((item) => ({ name: item.estatusNombre || item.estatus || "Sin estatus", valor: numeroUsados(item.total) })),
-            modelos: (respuesta?.porMarca || []).map((item) => ({ name: item.familia || item.marca || "Sin modelo", valor: numeroUsados(item.total) })).sort((a, b) => b.valor - a.valor).slice(0, 10),
-            antiguedad,
-            origen: (respuesta?.nacionalImportado || []).map((item) => ({ name: item.tipoNombre || item.tipo || "Sin dato", valor: numeroUsados(item.total) })),
+            agencias: agenciasPorVehiculo,
+            estatus: estatusPorVehiculo,
+            modelos,
+            antiguedad: rangos.map((rango) => ({
+                name: rango,
+                valor: conteosAntiguedad[rango],
+                cantidad: conteosAntiguedad[rango],
+                porcentaje: porcentajeUsados(conteosAntiguedad[rango], total),
+            })),
+            origen: origenes,
         },
-        resumen: { total, costoTotal: numeroUsados(respuesta?.costoTotal), promedioDias, fueraGracia },
+        resumen: { total, costoTotal, promedioDias, fueraGracia, familias: familias.size },
     };
 }
 
-async function cargarUsadosVentas(filtros, periodo, agenciaLimpia) {
+async function cargarUsadosVentas(agenciaLimpia) {
     let agenciaAPI = "";
     if (agenciaLimpia) {
         try {
@@ -1419,10 +1706,10 @@ async function cargarUsadosVentas(filtros, periodo, agenciaLimpia) {
         if (!agenciaAPI) agenciaAPI = agenciaLimpia;
     }
 
+    // Ventas de Usados conserva el alcance histórico del módulo original.
+    // No enviar fecha_desde ni fecha_hasta: el filtro global de periodo no aplica.
     const respuesta = await getVentasVNDashboard({
         cond_uso: "U",
-        fecha_desde: periodo.fecha_desde,
-        fecha_hasta: periodo.fecha_hasta,
         ...(agenciaAPI ? { agencia: agenciaAPI } : {}),
     });
 
@@ -1436,7 +1723,7 @@ async function cargarUsadosVentas(filtros, periodo, agenciaLimpia) {
 
     return {
         tipo: "usados_ventas",
-        nota: "Se consideran ventas emitidas (situación E), agrupadas por fecha de emisión.",
+        nota: "Histórico completo: incluye todas las ventas emitidas (situación E), agrupadas por fecha de emisión. Los filtros globales de año y mes no aplican; el filtro de agencia sí aplica.",
         kpis: [
             { label: "Unidades vendidas", valor: formatoNumeroPartes(unidades), sub: `${formatoNumeroPartes(totales.ventas_digitales)} ventas digitales`, icon: Car },
             { label: "Ingresos", valor: formatoMonedaCompleta(ingresos), sub: "Ingresos de ventas emitidas", icon: BadgeDollarSign },
@@ -1445,11 +1732,23 @@ async function cargarUsadosVentas(filtros, periodo, agenciaLimpia) {
             { label: "Margen", valor: `${formatoNumeroPartes(margen, 2)}%`, sub: "Utilidad sobre ingresos", icon: Percent },
         ],
         dimensiones: {
-            meses: (graficas.por_mes || []).map((item) => ({
-                name: item.periodo || `${item.mes || ""}/${item.anio || ""}`,
-                valor: numeroUsados(item.ingresos),
-                cantidad: numeroUsados(item.unidades_vendidas),
-            })),
+            anios: (() => {
+                const acumulado = new Map();
+                (graficas.por_mes || []).forEach((item) => {
+                    const periodo = String(item.periodo || "");
+                    const anioDetectado = periodo.match(/(?:19|20)\d{2}/)?.[0];
+                    const anio = String(item.anio || anioDetectado || "Sin año");
+                    const actual = acumulado.get(anio) || { name: anio, valor: 0, cantidad: 0 };
+                    actual.valor += numeroUsados(item.ingresos);
+                    actual.cantidad += numeroUsados(item.unidades_vendidas);
+                    acumulado.set(anio, actual);
+                });
+                return Array.from(acumulado.values()).sort((a, b) => {
+                    if (a.name === "Sin año") return 1;
+                    if (b.name === "Sin año") return -1;
+                    return Number(a.name) - Number(b.name);
+                });
+            })(),
             asesores: (graficas.por_asesor || []).map((item) => ({ name: item.asesor || "Sin asesor", valor: numeroUsados(item.unidades_vendidas) })).sort((a, b) => b.valor - a.valor).slice(0, 10),
             familias: (graficas.por_familia || []).map((item) => ({ name: item.familia || "Sin familia", valor: numeroUsados(item.unidades_vendidas) })).sort((a, b) => b.valor - a.valor).slice(0, 10),
             condicionesPago: (graficas.por_condicion_pago || []).map((item) => ({ name: item.condicion_pago || "Sin condición", valor: numeroUsados(item.unidades_vendidas) })).sort((a, b) => b.valor - a.valor).slice(0, 10),
@@ -1459,11 +1758,1393 @@ async function cargarUsadosVentas(filtros, periodo, agenciaLimpia) {
 }
 
 /* =========================
+   RETENCIÓN
+========================= */
+
+const AGENCIAS_RETENCION_TABLERO = ["VW Cordoba", "VW Orizaba"];
+
+function construirFiltrosRetencionTablero(filtros = {}, sinVenta = false) {
+    const meses = Array.isArray(filtros.meses) ? filtros.meses : [];
+    const esAnual = meses.length === 0 || meses.includes("anual") || meses.length === 12;
+    const mes = !esAnual ? Number(meses[0]) : null;
+    const agenciaGlobal = String(filtros.agencia || "").trim();
+    const esTodas = !agenciaGlobal || normalizarTexto(agenciaGlobal).includes("todas las agencias") || normalizarTexto(agenciaGlobal) === "todas";
+    const agenciaNormalizada = esTodas ? "" : normalizaAgenciaGrupo(agenciaGlobal);
+    const agenciaSoportada = !agenciaNormalizada || AGENCIAS_RETENCION_TABLERO.some(
+        (agencia) => normalizarTexto(agencia) === normalizarTexto(agenciaNormalizada)
+    );
+
+    if (!agenciaSoportada) {
+        return {
+            noDisponible: true,
+            agencia: agenciaGlobal,
+            anio: filtros.anio || "",
+            mes,
+        };
+    }
+
+    const params = {
+        ...(filtros.anio ? { anio: filtros.anio } : {}),
+        ...(mes && Number.isInteger(mes) && mes >= 1 && mes <= 12 ? { mes } : {}),
+        ...(!sinVenta ? { marca: "VOLKSWAGEN" } : {}),
+        ...(esTodas
+            ? { agencias_venta: AGENCIAS_RETENCION_TABLERO.join("|") }
+            : { agencias_venta: agenciaNormalizada }),
+        ...(sinVenta ? { sin_venta: true, omitir_primera_os: true } : {}),
+    };
+
+    return { params, esAnual };
+}
+
+function agruparRetencion(registros = [], obtenerEtiqueta, obtenerValor = null, limite = 10) {
+    const mapa = new Map();
+    for (const registro of registros) {
+        const etiqueta = String(obtenerEtiqueta(registro) ?? "").trim() || "Sin dato";
+        const actual = mapa.get(etiqueta) || { name: etiqueta, valor: 0 };
+        actual.valor += obtenerValor ? numeroPartes(obtenerValor(registro)) : 1;
+        mapa.set(etiqueta, actual);
+    }
+    return Array.from(mapa.values())
+        .sort((a, b) => b.valor - a.valor || a.name.localeCompare(b.name, "es"))
+        .slice(0, limite);
+}
+
+function agruparActividadMensualRetencion(registros = []) {
+    const mapa = new Map();
+    const nombresMes = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+
+    for (const registro of registros) {
+        const fecha = String(registro?.fecha_ultima_os || "");
+        const match = fecha.match(/^(\d{4})-(\d{2})/);
+        if (!match) continue;
+        const anio = Number(match[1]);
+        const mes = Number(match[2]);
+        if (mes < 1 || mes > 12) continue;
+        const clave = `${anio}-${String(mes).padStart(2, "0")}`;
+        const actual = mapa.get(clave) || {
+            name: `${nombresMes[mes - 1]} ${anio}`,
+            valor: 0,
+            servicio: 0,
+        };
+        actual.valor += 1;
+        actual.servicio += numeroPartes(registro?.total_ultimo_servicio_numero ?? registro?.total_ultimo_servicio);
+        mapa.set(clave, actual);
+    }
+
+    return Array.from(mapa.entries())
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([, item]) => item);
+}
+
+async function cargarRetencionTablero(filtros, sinVenta = false) {
+    const configuracion = construirFiltrosRetencionTablero(filtros, sinVenta);
+    const tipo = sinVenta ? "retencion_no_ventas" : "retencion_ventas";
+
+    if (configuracion.noDisponible) {
+        return {
+            tipo,
+            nota: "El módulo original de Retención contempla actualmente VW Córdoba y VW Orizaba. La agencia seleccionada no forma parte de esas fuentes.",
+            kpis: [
+                { label: "Vehículos", valor: "0", sub: "Sin cobertura para esta agencia", icon: Car },
+                { label: "Activos / Retenidos", valor: "0", sub: "Sin registros", icon: BadgeCheck },
+                { label: "Inactivos / En riesgo", valor: "0", sub: "Sin registros", icon: AlertCircle },
+                { label: "Total servicio", valor: formatoMonedaCompleta(0), sub: "Sin registros", icon: WalletCards },
+                { label: "Retorno", valor: "0.00%", sub: "Sin registros", icon: TrendingUp },
+            ],
+            dimensiones: { estados: [], segmentos: [], agencias: [], modelos: [], actividad: [] },
+            resumen: { total: 0, activos: 0, inactivos: 0, totalServicio: 0, retorno: 0 },
+        };
+    }
+
+    const filtrosAPI = configuracion.params;
+    const [resumen, respuestaGraficas] = await Promise.all([
+        apiRetencion.resumen(filtrosAPI),
+        apiRetencion.list({
+            ...filtrosAPI,
+            solo_graficas: true,
+            ...(sinVenta ? { omitir_primera_os: true } : {}),
+            ordering: "-fecha_ultima_os",
+        }),
+    ]);
+
+    const registros = extractArray(respuestaGraficas);
+    const totalRespuesta = Number(respuestaGraficas?.count ?? registros.length);
+    if (registros.length !== totalRespuesta) {
+        throw new Error(`Retención devolvió ${formatoNumeroPartes(registros.length)} de ${formatoNumeroPartes(totalRespuesta)} registros; no se mostrarán gráficas parciales.`);
+    }
+
+    const total = Number(resumen?.total_vehiculos ?? registros.length);
+    const activos = Number(sinVenta ? (resumen?.retenidos ?? resumen?.activos ?? 0) : (resumen?.activos ?? 0));
+    const inactivos = Number(resumen?.inactivos ?? 0);
+    const totalServicio = numeroPartes(resumen?.total_servicio);
+    const retorno = Number(resumen?.retorno ?? (total > 0 ? activos / total * 100 : 0));
+    const nombresEstados = sinVenta
+        ? ["Retenido / Activo", "En riesgo / Semiactivo", "Desertor / Perdido"]
+        : ["Activo", "Inactivo"];
+    const estados = sinVenta
+        ? [
+            { name: nombresEstados[0], valor: Number(resumen?.retenidos ?? activos) },
+            { name: nombresEstados[1], valor: Number(resumen?.en_riesgo ?? 0) },
+            { name: nombresEstados[2], valor: Number(resumen?.desertores ?? 0) },
+        ]
+        : agruparRetencion(registros, (item) => item?.estado_actividad);
+    const actividadMensual = agruparActividadMensualRetencion(registros);
+
+    return {
+        tipo,
+        nota: sinVenta
+            ? "Vehículos sin fecha de venta de VW Córdoba y VW Orizaba. Clasificación según meses calendario completos desde la última orden de servicio: hasta 12 meses retenido, 13 a 18 meses en riesgo y más de 18 meses desertor."
+            : "Retención de vehículos vendidos. El periodo se determina por la fecha de la última orden de servicio; se consideran las agencias VW Córdoba y VW Orizaba.",
+        kpis: [
+            { label: "Vehículos", valor: formatoNumeroPartes(total), sub: sinVenta ? "Sin fecha de venta" : "Vehículos con venta registrada", icon: Car },
+            { label: sinVenta ? "Retenidos" : "Activos", valor: formatoNumeroPartes(activos), sub: `${formatoNumeroPartes(retorno, 2)}% de la base`, icon: BadgeCheck },
+            { label: sinVenta ? "En riesgo + desertores" : "Inactivos", valor: formatoNumeroPartes(inactivos), sub: sinVenta ? "13 meses o más sin servicio" : "Vehículos inactivos", icon: AlertCircle },
+            { label: "Total servicio", valor: formatoMonedaCompleta(totalServicio), sub: "Último servicio acumulado", icon: WalletCards },
+            { label: "Retorno", valor: `${formatoNumeroPartes(retorno, 2)}%`, sub: sinVenta ? "Retenidos sobre total" : "Activos sobre total", icon: TrendingUp },
+        ],
+        dimensiones: {
+            estados,
+            segmentos: agruparRetencion(registros, (item) => item?.segmento),
+            agencias: agruparRetencion(registros, (item) => item?.agencia),
+            modelos: agruparRetencion(registros, (item) => item?.modelo_nombre, null, 10),
+            actividad: actividadMensual,
+            actividadServicio: actividadMensual.map((item) => ({ name: item.name, valor: item.servicio })),
+            // Para No Ventas se usan los conteos del endpoint resumen,
+            // que aplica los mismos cortes de fecha del backend.
+            categorias: estados,
+        },
+        resumen: { total, activos, inactivos, totalServicio, retorno },
+    };
+}
+
+
+
+/* ============================================================================
+   GESTIÓN DE CALIDAD — lógica integrada del servicio original de tableros
+   ============================================================================ */
+const obtenerDatosCalidadTablero = (() => {
+    const AGENCIAS_CODIGO = {
+        cordoba: "2923",
+        orizaba: "2924",
+        "poza rica": "2927",
+        tuxpan: "2929",
+        tuxtepec: "1905",
+    };
+
+    const AGENCIAS_NOMBRE = {
+        "2923": "VW Córdoba",
+        "2924": "VW Orizaba",
+        "2927": "VW Poza Rica",
+        "2929": "VW Tuxpan",
+        "1905": "VW Tuxtepec",
+    };
+
+    const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+
+    function normalizarTexto(valor) {
+        return String(valor ?? "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .toLowerCase();
+    }
+
+    function numero(valor) {
+        const n = Number(valor ?? 0);
+        return Number.isFinite(n) ? n : 0;
+    }
+
+    function extraerLista(respuesta) {
+        if (Array.isArray(respuesta)) return respuesta;
+        if (Array.isArray(respuesta?.results)) return respuesta.results;
+        if (Array.isArray(respuesta?.data)) return respuesta.data;
+        if (Array.isArray(respuesta?.items)) return respuesta.items;
+        return [];
+    }
+
+    function obtenerCodigoAgencia(agencia) {
+        const nombre = normalizarTexto(agencia).replace(/^vw\s+/, "");
+        if (!nombre || nombre.includes("todas")) return "";
+        return AGENCIAS_CODIGO[nombre] || "";
+    }
+
+    function obtenerPeriodo(filtros = {}) {
+        const anio = String(filtros.anio || new Date().getFullYear());
+        const meses = Array.isArray(filtros.meses) ? filtros.meses : [];
+        const anual = meses.length === 0 || meses.includes("anual") || meses.length === 12;
+        const mes = anual ? null : Number(meses[0]);
+        return { anio, mes, anual };
+    }
+
+    function partesFecha(valor) {
+        if (!valor) return null;
+        const texto = String(valor).trim();
+        const coincidencia = texto.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?/);
+        if (coincidencia) {
+            const anio = Number(coincidencia[1]);
+            const mes = Number(coincidencia[2]);
+            if (anio && mes >= 1 && mes <= 12) return { anio, mes };
+        }
+        const fecha = new Date(texto);
+        if (Number.isNaN(fecha.getTime())) return null;
+        return { anio: fecha.getFullYear(), mes: fecha.getMonth() + 1 };
+    }
+
+    function coincidePeriodo(item, periodo) {
+        const fecha = partesFecha(
+            item.periodo ||
+            item.fecha_encuesta ||
+            item.fecha_entrega ||
+            item.fecha_servicio ||
+            item.fecha_completo_encuesta ||
+            item.creado
+        );
+        if (!fecha) return false;
+        if (fecha.anio !== Number(periodo.anio)) return false;
+        return periodo.anual || fecha.mes === periodo.mes;
+    }
+
+    function coincideAgencia(item, agenciaSeleccionada) {
+        if (!agenciaSeleccionada || normalizarTexto(agenciaSeleccionada).includes("todas")) return true;
+        const objetivo = normalizarTexto(agenciaSeleccionada).replace(/^vw\s+/, "");
+        const codigo = String(item.codigo_concesionaria || "").trim();
+        const nombre = normalizarTexto(
+            AGENCIAS_NOMBRE[codigo] ||
+            item.concesionaria ||
+            item.agencia ||
+            ""
+        ).replace(/^vw\s+/, "");
+        return Boolean(nombre && (nombre.includes(objetivo) || objetivo.includes(nombre)));
+    }
+
+    function normalizarEscalaCinco(valor) {
+        const n = numero(valor);
+        if (!n) return 0;
+        return n > 5 ? (n / 10) * 5 : n;
+    }
+
+    function promedio(items, campo) {
+        const valores = items.map(item => numero(item[campo])).filter(n => n > 0);
+        return valores.length ? valores.reduce((a, b) => a + b, 0) / valores.length : 0;
+    }
+
+    function agrupar(items, obtenerClave, limite = 10) {
+        const grupos = new Map();
+        for (const item of items) {
+            const nombre = String(obtenerClave(item) || "Sin dato").trim() || "Sin dato";
+            if (!grupos.has(nombre)) grupos.set(nombre, { name: nombre, total: 0 });
+            grupos.get(nombre).total += 1;
+        }
+        return [...grupos.values()].sort((a, b) => b.total - a.total).slice(0, limite);
+    }
+
+    function normalizarEncuestaJDPower(item, servicio = false) {
+        const fecha = item.periodo || item.fecha_encuesta || item.fecha_entrega || item.fecha_servicio || item.fecha_completo_encuesta;
+        const recomendacion = servicio
+            ? numero(item.q3_recomendacion)
+            : numero(item.p3_recomendacion_distribuidor);
+        const q1 = numero(item.q1_satisfaccion_general);
+        const satisfaccion = normalizarEscalaCinco(q1);
+        const estatus = normalizarTexto(item.estatus);
+        const completada =
+            estatus.includes("complet") ||
+            estatus.includes("respond") ||
+            q1 > 0;
+
+        const comentario = [
+            item.q1_1_razones_calificacion,
+            item.q3_comentarios_adicionales,
+            item.q4_comentarios_servicio,
+            item.p1_1_comentarios_auto,
+        ].some(valor => String(valor || "").trim());
+
+        const codigoAgencia = String(item.codigo_concesionaria || "").trim();
+        return {
+            ...item,
+            _fecha: fecha,
+            _satisfaccion: satisfaccion,
+            _recomendacion: recomendacion,
+            _producto: numero(item.p1_satisfaccion_producto),
+            _completada: completada,
+            _comentario: comentario,
+            _asesor: String(item.asesor_nombre || item.id_asesor || "Sin identificar").trim(),
+            // El código oficial identifica la sucursal; el campo concesionaria
+            // puede traer la razón social común a más de una agencia.
+            _agencia: String(AGENCIAS_NOMBRE[codigoAgencia] || item.concesionaria || "Sin concesionaria").trim(),
+        };
+    }
+
+    function crearDatosJDPower(items, servicio = false) {
+        const datos = items.map(item => normalizarEncuestaJDPower(item, servicio));
+        const completadas = datos.filter(item => item._completada);
+        const calificadas = completadas.filter(item => item._satisfaccion > 0);
+        const recomendadas = completadas.filter(item => item._recomendacion > 0);
+
+        const promotores = recomendadas.filter(item => item._recomendacion >= 9).length;
+        const neutrales = recomendadas.filter(item => item._recomendacion >= 7 && item._recomendacion <= 8).length;
+        const detractores = recomendadas.filter(item => item._recomendacion <= 6).length;
+        const totalNps = promotores + neutrales + detractores;
+        const nps = totalNps ? Math.round(((promotores - detractores) / totalNps) * 100) : 0;
+
+        const distribucion = [1, 2, 3, 4, 5].map(estrellas => ({
+            name: `${estrellas} estrella${estrellas === 1 ? "" : "s"}`,
+            estrellas,
+            total: calificadas.filter(item => Math.round(item._satisfaccion) === estrellas).length,
+        }));
+
+        const embudo = [
+            { name: "Registros recibidos", total: datos.length },
+            { name: "Tamaño de muestra", total: datos.length },
+            { name: "Invitaciones enviadas", total: datos.filter(item => item.canal_envio && item.canal_envio !== "Sin canal").length || datos.length },
+            { name: "Encuestas completadas", total: completadas.length },
+        ];
+
+        const porMesMap = new Map();
+        for (const item of datos) {
+            const fecha = partesFecha(item._fecha);
+            if (!fecha) continue;
+            const key = `${fecha.anio}-${String(fecha.mes).padStart(2, "0")}`;
+            if (!porMesMap.has(key)) porMesMap.set(key, { key, name: `${MESES[fecha.mes - 1]} ${fecha.anio}`, encuestas: 0, satisfaccionTotal: 0, satisfaccionCount: 0 });
+            const grupo = porMesMap.get(key);
+            grupo.encuestas++;
+            if (item._satisfaccion > 0) {
+                grupo.satisfaccionTotal += item._satisfaccion;
+                grupo.satisfaccionCount++;
+            }
+        }
+        const porMes = [...porMesMap.values()]
+            .map(item => ({ ...item, satisfaccion: item.satisfaccionCount ? item.satisfaccionTotal / item.satisfaccionCount : 0 }))
+            .sort((a, b) => a.key.localeCompare(b.key));
+
+        const porAsesor = agrupar(datos, item => item._asesor, 10).map(grupo => {
+            const registros = datos.filter(item => item._asesor === grupo.name);
+            return { ...grupo, satisfaccion: promedio(registros, "_satisfaccion") };
+        });
+
+        const porAgencia = agrupar(datos, item => item._agencia, 10).map(grupo => {
+            const registros = datos.filter(item => item._agencia === grupo.name);
+            return { ...grupo, satisfaccion: promedio(registros, "_satisfaccion") };
+        });
+
+        const dimensionesCampos = servicio
+            ? [
+                ["Calidad del servicio", "q2_1_calidad_servicio"],
+                ["Cita de servicio", "q2_2_cita_servicio"],
+                ["Atención y valoración", "q2_3_atendido_valorado"],
+                ["Explicación e información", "q2_4_explicacion_info"],
+                ["Entrega", "q2_5_entrega"],
+                ["Instalaciones", "q2_6_instalaciones_amenidades"],
+                ["Producto", "p1_satisfaccion_producto"],
+                ["Recomendación", "q3_recomendacion"],
+            ]
+            : [
+                ["Proceso de entrega", "qr_2_1_proceso_entrega"],
+                ["Atención personal", "qr_2_2_atencion_personal"],
+                ["Instalaciones", "qr_2_3_instalaciones"],
+                ["Documentación", "qr_2_4_documentacion"],
+                ["Negociación", "qr_2_5_negociacion"],
+                ["Producto", "p1_satisfaccion_producto"],
+                ["Recomendación", "p3_recomendacion_distribuidor"],
+            ];
+
+        const dimensiones = dimensionesCampos.map(([name, campo]) => ({
+            name,
+            promedio: promedio(completadas, campo),
+        }));
+
+        return {
+            tipo: "jdpower",
+            modalidad: servicio ? "servicio" : "ventas",
+            resumen: {
+                total: datos.length,
+                completadas: completadas.length,
+                tasaRespuesta: datos.length ? (completadas.length / datos.length) * 100 : 0,
+                satisfaccion: calificadas.length ? calificadas.reduce((s, item) => s + item._satisfaccion, 0) / calificadas.length : 0,
+                recomendacion: recomendadas.length ? recomendadas.reduce((s, item) => s + item._recomendacion, 0) / recomendadas.length : 0,
+                producto: promedio(completadas, "_producto"),
+                comentarios: datos.filter(item => item._comentario).length,
+                promotores,
+                neutrales,
+                detractores,
+                nps,
+                alertas: completadas.filter(item => item._satisfaccion > 0 && (item._satisfaccion <= 3 || (item._recomendacion > 0 && item._recomendacion <= 6))).length,
+            },
+            distribucion,
+            embudo,
+            porMes,
+            porAsesor,
+            porAgencia,
+            dimensiones,
+        };
+    }
+
+    async function cargarJDPower(servicio, filtros) {
+        const periodo = obtenerPeriodo(filtros);
+        const codigo = obtenerCodigoAgencia(filtros.agencia);
+        const params = {
+            anio: periodo.anio,
+            mes: periodo.anual ? "Todos" : String(periodo.mes),
+            codigo_concesionaria: codigo || "Todas",
+            ordering: "-periodo",
+            limit: 10000,
+        };
+
+        const respuesta = servicio
+            ? await obtenerEncuestasJDPowerServicio(params)
+            : await obtenerEncuestasJDPower(params);
+
+        const lista = extraerLista(respuesta)
+            .filter(item => coincidePeriodo(item, periodo))
+            .filter(item => coincideAgencia(item, filtros.agencia));
+
+        return crearDatosJDPower(lista, servicio);
+    }
+
+    async function cargarInvitaciones(servicio, filtros) {
+        const codigo = obtenerCodigoAgencia(filtros.agencia);
+        const params = codigo ? { codigo_concesionaria: codigo } : {};
+        const respuesta = servicio
+            ? await http(`/jdpower/api/invitaciones-servicio/resumen/${buildQuery(params)}`)
+            : await obtenerResumenInvitacionesJDPower(params);
+
+        return {
+            tipo: "invitaciones_jdpower",
+            modalidad: servicio ? "servicio" : "ventas",
+            resumen: respuesta || {},
+            nota: "Ventana operativa de invitaciones pendientes de 0 a 15 días. El periodo global no aplica a este indicador.",
+        };
+    }
+
+    function mapearEncuestaNoConformidad(item, fuente) {
+        const fechaBase =
+            item.periodo ||
+            item.fecha_encuesta ||
+            item.fecha_entrega ||
+            item.fecha_servicio ||
+            item.creado ||
+            "";
+        const fecha = partesFecha(fechaBase);
+        const interna = fuente === "Enc. Servicio" || fuente === "Enc. Entrega";
+        const preguntas = fuente === "Enc. Entrega"
+            ? ["atencion_asesor", "seguimiento_asesor", "tiempo_entrega_unidad", "experiencia_recepcion"]
+            : fuente === "Enc. Servicio"
+                ? ["satisfaccion_atencion_asesor", "percepcion_calidad_precio", "satisfaccion_servicio_ryr"]
+                : [];
+
+        const calificacionesInternas = preguntas
+            .map(campo => numero(item[campo]))
+            .filter(valor => valor > 0);
+
+        const candidatos = [
+            "q1_satisfaccion_general",
+            "satisfaccion_general",
+            "calificacion_general",
+            "calificacion",
+            "satisfaccion",
+            "rating",
+            "estrellas",
+            "score",
+        ];
+
+        let satisfaccionRaw = 0;
+        if (interna) {
+            satisfaccionRaw = calificacionesInternas.length
+                ? calificacionesInternas.reduce((a, b) => a + b, 0) / calificacionesInternas.length
+                : 0;
+        } else {
+            for (const campo of candidatos) {
+                const valor = numero(item[campo]);
+                if (valor > 0) {
+                    satisfaccionRaw = valor;
+                    break;
+                }
+            }
+            if (!satisfaccionRaw) {
+                const campo = Object.keys(item).find(key => /satisfac/i.test(key) && numero(item[key]) > 0 && numero(item[key]) <= 10);
+                if (campo) satisfaccionRaw = numero(item[campo]);
+            }
+        }
+
+        const satisfaccion = normalizarEscalaCinco(satisfaccionRaw);
+        const severidad = interna
+            ? (calificacionesInternas.length ? Math.min(...calificacionesInternas) : 0)
+            : Math.round(satisfaccion);
+
+        const codigo = String(item.codigo_concesionaria || "").trim();
+        return {
+            fuente,
+            fecha,
+            anio: fecha?.anio || 0,
+            mes: fecha?.mes || 0,
+            severidad,
+            satisfaccion,
+            codigo_concesionaria: codigo,
+            concesionaria: String(AGENCIAS_NOMBRE[codigo] || item.concesionaria || item.agencia || "Sin concesionaria"),
+            asesor: String(item.id_asesor || item.asesor_atendio || item.asesor || "Sin asesor").trim(),
+            modelo: String(item.modelo || "Sin modelo").trim(),
+            comentario: String(
+                item.comentario ||
+                item.q4_comentarios_servicio ||
+                item.q3_comentarios_adicionales ||
+                item.q1_1_razones_calificacion ||
+                item.p1_1_comentarios_auto ||
+                item.comentarios ||
+                item.motivo ||
+                ""
+            ).trim(),
+        };
+    }
+
+    function agruparSeveridad(items, obtenerClave, limite = 10) {
+        const grupos = new Map();
+        for (const item of items) {
+            const name = String(obtenerClave(item) || "Sin dato").trim() || "Sin dato";
+            if (!grupos.has(name)) {
+                grupos.set(name, { name, total: 0, rating1: 0, rating2: 0, rating3: 0, rating4: 0 });
+            }
+            const grupo = grupos.get(name);
+            grupo.total++;
+            if (item.severidad >= 1 && item.severidad <= 4) grupo[`rating${item.severidad}`]++;
+        }
+        return [...grupos.values()].sort((a, b) => b.total - a.total).slice(0, limite);
+    }
+
+    async function cargarNoConformidades(filtros) {
+        const periodo = obtenerPeriodo(filtros);
+        const codigo = obtenerCodigoAgencia(filtros.agencia);
+        const params = {
+            anio: periodo.anio,
+            mes: periodo.anual ? "Todos" : String(periodo.mes),
+            limit: 10000,
+            ordering: "-periodo",
+            codigo_concesionaria: codigo || "Todas",
+        };
+
+        const fuentes = [
+            ["JD Power Ventas", () => obtenerEncuestasJDPower(params)],
+            ["JD Power Servicio", () => obtenerEncuestasJDPowerServicio(params)],
+            ["Enc. Servicio", () => apiServicio.list()],
+            ["Enc. Entrega", () => apiEncuestas.list()],
+        ];
+
+        const resultados = await Promise.allSettled(fuentes.map(([, cargar]) => cargar()));
+        const errores = [];
+        const registros = [];
+
+        resultados.forEach((resultado, indice) => {
+            if (resultado.status === "rejected") {
+                errores.push(fuentes[indice][0]);
+                return;
+            }
+            const fuente = fuentes[indice][0];
+            registros.push(...extraerLista(resultado.value).map(item => mapearEncuestaNoConformidad(item, fuente)));
+        });
+
+        if (!registros.length && errores.length === fuentes.length) {
+            throw new Error(`No fue posible consultar las fuentes de Calidad: ${errores.join(", ")}.`);
+        }
+
+        const datos = registros
+            .filter(item => item.severidad >= 1 && item.severidad <= 4)
+            .filter(item => item.anio === Number(periodo.anio) && (periodo.anual || item.mes === periodo.mes))
+            .filter(item => coincideAgencia(item, filtros.agencia));
+
+        const total = datos.length;
+        const critico = datos.filter(item => item.severidad === 1).length;
+        const grave = datos.filter(item => item.severidad === 2).length;
+        const leve = datos.filter(item => item.severidad === 3).length;
+        const aceptable = datos.filter(item => item.severidad === 4).length;
+        const conComentario = datos.filter(item => item.comentario).length;
+
+        const porMesMap = new Map();
+        for (const item of datos) {
+            const key = `${item.anio}-${String(item.mes).padStart(2, "0")}`;
+            if (!porMesMap.has(key)) porMesMap.set(key, { key, name: `${MESES[item.mes - 1]} ${item.anio}`, total: 0, rating1: 0, rating2: 0, rating3: 0, rating4: 0 });
+            const grupo = porMesMap.get(key);
+            grupo.total++;
+            grupo[`rating${item.severidad}`]++;
+        }
+
+        return {
+            tipo: "no_conformidades",
+            resumen: { total, critico, grave, leve, aceptable, conComentario },
+            porFuente: agruparSeveridad(datos, item => item.fuente, 10),
+            porAgencia: agruparSeveridad(datos, item => item.concesionaria || AGENCIAS_NOMBRE[item.codigo_concesionaria] || item.codigo_concesionaria, 10),
+            porAsesor: agruparSeveridad(datos, item => item.asesor, 10),
+            porModelo: agruparSeveridad(datos, item => item.modelo, 10),
+            porMes: [...porMesMap.values()].sort((a, b) => a.key.localeCompare(b.key)),
+            erroresFuentes: errores,
+        };
+    }
+
+    async function obtenerDatosCalidadTableroInterno(submoduloId, filtros = {}) {
+        switch (submoduloId) {
+            case "calidad_jdpower_ventas":
+                return cargarJDPower(false, filtros);
+            case "calidad_jdpower_servicio":
+                return cargarJDPower(true, filtros);
+            case "calidad_invitaciones_ventas":
+                return cargarInvitaciones(false, filtros);
+            case "calidad_invitaciones_servicio":
+                return cargarInvitaciones(true, filtros);
+            case "calidad_no_conformidades":
+                return cargarNoConformidades(filtros);
+            default:
+                throw new Error("Submódulo de Gestión de Calidad no reconocido.");
+        }
+    }
+    return obtenerDatosCalidadTableroInterno;
+})();
+
+
+/* ============================================================================
+   POSTVENTA / SAFETY CULTURE — lógica integrada del servicio original
+   ============================================================================ */
+const obtenerDatosSafetyCultureTablero = (() => {
+    function normalizarTexto(valor) {
+        return String(valor ?? "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/\s+/g, " ")
+            .trim()
+            .toLowerCase();
+    }
+
+    function extraerLista(respuesta) {
+        if (Array.isArray(respuesta)) return respuesta;
+        if (Array.isArray(respuesta?.results)) return respuesta.results;
+        if (Array.isArray(respuesta?.data)) return respuesta.data;
+        return [];
+    }
+
+    function fechaMexico(valor) {
+        if (!valor) return "";
+        const texto = String(valor).trim();
+        if (/^\d{4}-\d{2}-\d{2}$/.test(texto)) return texto;
+
+        const fecha = new Date(texto);
+        if (Number.isNaN(fecha.getTime())) return "";
+        const partes = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "America/Mexico_City",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+        }).formatToParts(fecha);
+        const valores = {};
+        for (const parte of partes) if (parte.type !== "literal") valores[parte.type] = parte.value;
+        return `${valores.year}-${valores.month}-${valores.day}`;
+    }
+
+    function obtenerFechaReporte(reporte) {
+        return fechaMexico(reporte?.fecha_reporte || reporte?.creado);
+    }
+
+    function obtenerChecklist(reporte) {
+        return Array.isArray(reporte?.checklist) ? reporte.checklist : [];
+    }
+
+    function obtenerAdjuntos(reporte) {
+        return Array.isArray(reporte?.adjuntos) ? reporte.adjuntos : [];
+    }
+
+    function resumenReporte(reporte) {
+        const checklist = obtenerChecklist(reporte);
+        const adjuntos = obtenerAdjuntos(reporte);
+        const puntosSi = checklist.filter(item => normalizarTexto(item?.estado) === "si").length;
+        const puntosNo = checklist.filter(item => normalizarTexto(item?.estado) === "no").length;
+        const puntosNa = checklist.filter(item => ["na", "n/a"].includes(normalizarTexto(item?.estado))).length;
+        const pendientes = checklist.filter(item => !String(item?.estado ?? "").trim()).length;
+        const evaluables = puntosSi + puntosNo;
+        return {
+            puntosSi,
+            puntosNo,
+            puntosNa,
+            pendientes,
+            evaluables,
+            evidencias: adjuntos.length,
+            cumplimiento: evaluables ? (puntosSi / evaluables) * 100 : 0,
+            tieneHallazgos: puntosNo > 0,
+        };
+    }
+
+    function coincidePeriodo(fecha, anio, mes) {
+        if (!fecha) return false;
+        const [year, month] = fecha.split("-").map(Number);
+        return year === Number(anio) && (!mes || month === Number(mes));
+    }
+
+    function coincideAgencia(valor, seleccionada) {
+        if (!seleccionada || normalizarTexto(seleccionada).includes("todas")) return true;
+        const agencia = normalizarTexto(valor).replace(/^vw\s+/, "");
+        const objetivo = normalizarTexto(seleccionada).replace(/^vw\s+/, "");
+        return Boolean(agencia && (agencia.includes(objetivo) || objetivo.includes(agencia)));
+    }
+
+    function agruparOperativo(reportes, clave) {
+        const grupos = new Map();
+        for (const reporte of reportes) {
+            const nombre = String(clave(reporte) || "Sin dato").trim() || "Sin dato";
+            if (!grupos.has(nombre)) {
+                grupos.set(nombre, {
+                    nombre,
+                    reportes: 0,
+                    reportesConHallazgos: 0,
+                    desviaciones: 0,
+                    puntosSi: 0,
+                    evaluables: 0,
+                });
+            }
+            const grupo = grupos.get(nombre);
+            const resumen = resumenReporte(reporte);
+            grupo.reportes++;
+            grupo.desviaciones += resumen.puntosNo;
+            grupo.puntosSi += resumen.puntosSi;
+            grupo.evaluables += resumen.evaluables;
+            if (resumen.tieneHallazgos) grupo.reportesConHallazgos++;
+        }
+        return [...grupos.values()]
+            .map(item => ({
+                ...item,
+                cumplimiento: item.evaluables ? (item.puntosSi / item.evaluables) * 100 : 0,
+            }))
+            .sort((a, b) => b.desviaciones - a.desviaciones || b.reportes - a.reportes)
+            .slice(0, 12);
+    }
+
+    async function obtenerDatosSafetyCultureTableroInterno(filtros = {}) {
+        const respuesta = await apiSafety.list();
+        const periodoAnio = String(filtros.anio || new Date().getFullYear());
+        const meses = Array.isArray(filtros.meses) ? filtros.meses : [];
+        const anual = meses.length === 0 || meses.includes("anual") || meses.length === 12;
+        const mes = anual ? null : Number(meses[0]);
+
+        const reportes = extraerLista(respuesta).filter(reporte => {
+            const fecha = obtenerFechaReporte(reporte);
+            return coincidePeriodo(fecha, periodoAnio, mes) &&
+                coincideAgencia(reporte?.agencia, filtros.agencia);
+        });
+
+        let puntosSi = 0;
+        let puntosNo = 0;
+        let puntosNa = 0;
+        let pendientes = 0;
+        let totalEvidencias = 0;
+        let reportesConHallazgos = 0;
+        let reportesConEvidencia = 0;
+
+        const desviacionesMap = new Map();
+        const periodosMap = new Map();
+
+        for (const reporte of reportes) {
+            const resumen = resumenReporte(reporte);
+            puntosSi += resumen.puntosSi;
+            puntosNo += resumen.puntosNo;
+            puntosNa += resumen.puntosNa;
+            pendientes += resumen.pendientes;
+            totalEvidencias += resumen.evidencias;
+            if (resumen.tieneHallazgos) reportesConHallazgos++;
+            if (resumen.evidencias > 0) reportesConEvidencia++;
+
+            const fecha = obtenerFechaReporte(reporte);
+            const periodo = fecha ? fecha.slice(0, 7) : "";
+            if (periodo) {
+                if (!periodosMap.has(periodo)) {
+                    periodosMap.set(periodo, {
+                        periodo,
+                        reportes: 0,
+                        desviaciones: 0,
+                        puntosSi: 0,
+                        puntosNo: 0,
+                        evaluables: 0,
+                    });
+                }
+                const grupo = periodosMap.get(periodo);
+                grupo.reportes++;
+                grupo.desviaciones += resumen.puntosNo;
+                grupo.puntosSi += resumen.puntosSi;
+                grupo.puntosNo += resumen.puntosNo;
+                grupo.evaluables += resumen.evaluables;
+            }
+
+            const tecnico = String(reporte?.tecnico_reparo || "Sin técnico").trim() || "Sin técnico";
+            for (const punto of obtenerChecklist(reporte)) {
+                if (normalizarTexto(punto?.estado) !== "no") continue;
+                const nombre = String(punto?.titulo || "Punto sin título").trim() || "Punto sin título";
+                if (!desviacionesMap.has(nombre)) {
+                    desviacionesMap.set(nombre, { nombre, cantidad: 0, reportesSet: new Set(), tecnicosSet: new Set() });
+                }
+                const item = desviacionesMap.get(nombre);
+                item.cantidad++;
+                item.reportesSet.add(reporte.id_reporte);
+                item.tecnicosSet.add(tecnico);
+            }
+        }
+
+        const principalesDesviaciones = [...desviacionesMap.values()]
+            .map(item => ({
+                nombre: item.nombre,
+                cantidad: item.cantidad,
+                reportes: item.reportesSet.size,
+                tecnicos: item.tecnicosSet.size,
+            }))
+            .sort((a, b) => b.cantidad - a.cantidad || a.nombre.localeCompare(b.nombre, "es"))
+            .slice(0, 12);
+
+        const periodos = [...periodosMap.values()]
+            .map(item => ({
+                ...item,
+                cumplimiento: item.evaluables ? (item.puntosSi / item.evaluables) * 100 : 0,
+            }))
+            .sort((a, b) => a.periodo.localeCompare(b.periodo))
+            .slice(-12);
+
+        let acumulado = 0;
+        const pareto = principalesDesviaciones.slice(0, 10).map(item => {
+            acumulado += item.cantidad;
+            return {
+                ...item,
+                acumulado: puntosNo > 0 ? (acumulado / puntosNo) * 100 : 0,
+            };
+        });
+
+        const evaluables = puntosSi + puntosNo;
+        const totalReportes = reportes.length;
+
+        return {
+            tipo: "safety_culture",
+            resumen: {
+                totalReportes,
+                reportesConHallazgos,
+                totalDesviaciones: puntosNo,
+                totalEvidencias,
+                cumplimiento: evaluables ? (puntosSi / evaluables) * 100 : 0,
+                puntosSi,
+                puntosNo,
+                puntosNa,
+                pendientes,
+                reportesConEvidencia,
+                promedioDesviaciones: totalReportes ? puntosNo / totalReportes : 0,
+                promedioEvidencias: totalReportes ? totalEvidencias / totalReportes : 0,
+                pctReportesHallazgos: totalReportes ? (reportesConHallazgos / totalReportes) * 100 : 0,
+            },
+            principalesDesviaciones,
+            pareto,
+            periodos,
+            agencias: agruparOperativo(reportes, item => item?.agencia || "Sin agencia"),
+            tecnicos: agruparOperativo(reportes, item => item?.tecnico_reparo || "Sin técnico"),
+            validadores: agruparOperativo(reportes, item => item?.valido_control_calidad || "Sin validador"),
+        };
+    }
+    return obtenerDatosSafetyCultureTableroInterno;
+})();
+
+async function cargarInicioTablero(submoduloId, filtros = {}) {
+    const fechaActual = new Date();
+    const anio = Number(filtros.anio || fechaActual.getFullYear());
+    const meses = Array.isArray(filtros.meses) ? filtros.meses : [];
+    const anual = !meses.length || meses.includes("anual") || meses.length === 12;
+    const mes = anual ? null : Number(meses[0]);
+
+    const desde = new Date(anio, anual ? 0 : mes - 1, 1, 0, 0, 0, 0);
+    let hasta = anual
+        ? new Date(anio, 11, 31, 23, 59, 59, 999)
+        : new Date(anio, mes, 0, 23, 59, 59, 999);
+
+    // Replica el rango del Inicio original: el periodo vigente llega hasta hoy.
+    if (anio === fechaActual.getFullYear() && (anual || mes === fechaActual.getMonth() + 1)) {
+        hasta = new Date(
+            fechaActual.getFullYear(),
+            fechaActual.getMonth(),
+            fechaActual.getDate(),
+            23, 59, 59, 999
+        );
+    }
+
+    const normalizaAgenciaInicio = (value) => String(value || "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/^VW\s+/i, "")
+        .toLowerCase()
+        .trim();
+    let agenciaFiltro = normalizaAgenciaInicio(filtros.agencia);
+    if (agenciaFiltro.includes("todas")) agenciaFiltro = "";
+
+    const tipoVista = submoduloId === "inicio_agencias"
+        ? "digital"
+        : submoduloId === "inicio_estados"
+            ? "piso"
+            : "resumen";
+
+    const claveCacheInicio = JSON.stringify({
+        submodulo: submoduloId,
+        anio,
+        meses: anual ? ["anual"] : [String(mes).padStart(2, "0")],
+        agencia: agenciaFiltro,
+    });
+    const forzarActualizacion = filtros.forzarActualizacion === true;
+    const cacheInicio = CACHE_INICIO_TABLERO.get(claveCacheInicio);
+    if (!forzarActualizacion && cacheInicio && Date.now() - cacheInicio.guardadoEn <= TTL_CACHE_INICIO_TABLERO) {
+        return cacheInicio.datos;
+    }
+    if (forzarActualizacion) CACHE_INICIO_TABLERO.delete(claveCacheInicio);
+
+    // Cada submódulo carga solamente las fuentes que necesita:
+    // Resumen: operación + satisfacción/casos; Digitales: prospectos/citas;
+    // Piso: citas/tráfico/pruebas/entregas. Las fuentes se cachean entre submódulos.
+    const paramsProspectos = { todos: 1, ligero: 1, page_size: 1000 };
+    const paramsPaginados = { page_size: 1000 };
+    const definicionesFuentes = {
+        prospectos: {
+            params: paramsProspectos,
+            loader: () => api.digitalesListProspectos(paramsProspectos),
+        },
+        citas: {
+            params: paramsPaginados,
+            loader: () => apiCitas.list(paramsPaginados),
+        },
+        traficoPiso: {
+            fuente: "trafico_piso",
+            params: paramsPaginados,
+            loader: () => apiTraficoPiso.list(paramsPaginados),
+        },
+        pruebas: {
+            params: paramsPaginados,
+            loader: () => apiPruebaManejo.list(paramsPaginados),
+        },
+        entregas: {
+            params: paramsPaginados,
+            loader: () => apiEntregas.list(paramsPaginados),
+        },
+        encuestas: {
+            params: {},
+            loader: () => apiEncuestas.list(),
+        },
+        casos: {
+            params: {},
+            loader: () => apiConformidad.listCasos(),
+        },
+    };
+    const fuentesPorVista = {
+        resumen: ["prospectos", "citas", "traficoPiso", "pruebas", "entregas", "encuestas", "casos"],
+        digital: ["prospectos", "citas"],
+        piso: ["citas", "traficoPiso", "pruebas", "entregas"],
+    };
+
+    const cargarCompletoInicio = async (nombreFuente) => {
+        const definicion = definicionesFuentes[nombreFuente];
+        const params = definicion.params || {};
+        const fuente = definicion.fuente || nombreFuente;
+        const claveFuente = `${fuente}:${JSON.stringify(params)}`;
+
+        const cacheFuente = CACHE_FUENTES_INICIO_TABLERO.get(claveFuente);
+        if (!forzarActualizacion && cacheFuente && Date.now() - cacheFuente.guardadoEn <= TTL_CACHE_FUENTES_INICIO_TABLERO) {
+            return cacheFuente.datos;
+        }
+        if (forzarActualizacion) {
+            CACHE_FUENTES_INICIO_TABLERO.delete(claveFuente);
+            PETICIONES_FUENTES_INICIO_TABLERO.delete(claveFuente);
+        } else if (PETICIONES_FUENTES_INICIO_TABLERO.has(claveFuente)) {
+            return PETICIONES_FUENTES_INICIO_TABLERO.get(claveFuente);
+        }
+
+        const solicitud = (async () => {
+            try {
+                const primero = await consultarApiCompartidaTablero(
+                    fuente,
+                    params,
+                    definicion.loader
+                );
+                if (Array.isArray(primero)) return primero;
+
+                const acumulado = [...extractArray(primero)];
+                let next = primero?.next ?? primero?.data?.next ?? null;
+                const visitados = new Set();
+
+                while (next && !visitados.has(String(next)) && visitados.size < 100) {
+                    const siguienteOriginal = String(next);
+                    const url = siguienteOriginal.replace(/^https?:\/\/[^/]+/i, "");
+                    visitados.add(siguienteOriginal);
+                    const pagina = await consultarApiCompartidaTablero(
+                        `${fuente}:pagina:${siguienteOriginal}`,
+                        {},
+                        () => http(url)
+                    );
+                    acumulado.push(...extractArray(pagina));
+                    next = pagina?.next ?? pagina?.data?.next ?? null;
+                }
+
+                return acumulado;
+            } catch (error) {
+                console.warn(`No se pudo cargar una fuente de Inicio (${nombreFuente}):`, error);
+                return [];
+            }
+        })();
+
+        PETICIONES_FUENTES_INICIO_TABLERO.set(claveFuente, solicitud);
+        try {
+            const datos = await solicitud;
+            CACHE_FUENTES_INICIO_TABLERO.set(claveFuente, {
+                datos,
+                guardadoEn: Date.now(),
+            });
+            while (CACHE_FUENTES_INICIO_TABLERO.size > 40) {
+                CACHE_FUENTES_INICIO_TABLERO.delete(CACHE_FUENTES_INICIO_TABLERO.keys().next().value);
+            }
+            return datos;
+        } finally {
+            if (PETICIONES_FUENTES_INICIO_TABLERO.get(claveFuente) === solicitud) {
+                PETICIONES_FUENTES_INICIO_TABLERO.delete(claveFuente);
+            }
+        }
+    };
+
+    const fuentesSolicitadas = fuentesPorVista[tipoVista];
+    const resultadosFuentes = await Promise.all(
+        fuentesSolicitadas.map(nombre => cargarCompletoInicio(nombre))
+    );
+    const fuentes = Object.fromEntries(
+        fuentesSolicitadas.map((nombre, index) => [nombre, resultadosFuentes[index]])
+    );
+
+    const camposFecha = {
+        prospectos: ["creado", "primer_contacto_at", "ultimo_contacto_at", "actualizado"],
+        citas: ["fecha_hora_cita", "creado_en", "fecha"],
+        traficoPiso: ["fecha_hora_cita", "creado_en", "fecha"],
+        pruebas: ["fecha_hora_cita", "creado_en", "fecha"],
+        entregas: ["fecha_hora_entrega", "creado_en", "fecha"],
+        encuestas: ["creado", "created_at", "creado_en", "fecha"],
+        casos: ["fecha_reclamacion", "fecha_atencion", "creado_en", "creado", "fecha"],
+    };
+    const camposAgencia = {
+        prospectos: ["agencia", "sucursal", "dealer"],
+        citas: ["agencia", "sucursal", "dealer"],
+        traficoPiso: ["agencia", "sucursal", "dealer"],
+        pruebas: ["agencia", "sucursal", "dealer"],
+        entregas: ["agencia", "sucursal", "dealer"],
+        encuestas: ["agencia", "sucursal", "dealer"],
+        casos: ["agencia", "sucursal", "dealer", "distribuidor"],
+    };
+
+    const fechaDeInicio = (item, modulo) => {
+        for (const key of camposFecha[modulo] || []) {
+            if (!item?.[key]) continue;
+            const fecha = new Date(item[key]);
+            if (!Number.isNaN(fecha.getTime())) return fecha;
+        }
+        return null;
+    };
+    const agenciaDeInicio = (item, modulo) => {
+        for (const key of camposAgencia[modulo] || []) {
+            const valor = String(item?.[key] ?? "").trim();
+            if (valor) return valor;
+        }
+        return "Sin agencia";
+    };
+    const filtrarInicio = (items, modulo) => (Array.isArray(items) ? items : []).filter((item) => {
+        const fecha = fechaDeInicio(item, modulo);
+        if (!fecha || fecha < desde || fecha > hasta) return false;
+
+        if (agenciaFiltro) {
+            const agencia = normalizaAgenciaInicio(agenciaDeInicio(item, modulo));
+            if (!agencia || !(agencia.includes(agenciaFiltro) || agenciaFiltro.includes(agencia))) {
+                return false;
+            }
+        }
+        return true;
+    });
+
+    const p = filtrarInicio(fuentes.prospectos || [], "prospectos");
+    const c = filtrarInicio(fuentes.citas || [], "citas");
+    const t = filtrarInicio(fuentes.traficoPiso || [], "traficoPiso");
+    const pr = filtrarInicio(fuentes.pruebas || [], "pruebas");
+    const e = filtrarInicio(fuentes.entregas || [], "entregas");
+
+    const esSiInicio = (valor) => {
+        if (valor === true || valor === 1) return true;
+        return ["1", "true", "si", "sí", "yes", "asistio", "asistió", "entregada", "reportada"]
+            .includes(String(valor ?? "").trim().toLowerCase());
+    };
+    const pruebasRealizadas = pr.filter((item) => esSiInicio(item?.asistencia));
+    const entregasRealizadas = e.filter((item) => esSiInicio(
+        item?.entrega_reportada ?? item?.entregada ?? item?.realizada
+    ));
+    const citasAsistidas = c.filter((item) => esSiInicio(item?.asistencia));
+
+    let resultado;
+
+    if (tipoVista === "digital") {
+        const map = new Map();
+        const obtener = (nombre) => {
+            const key = String(nombre ?? "").trim() || "Sin asignar";
+            if (!map.has(key)) {
+                map.set(key, {
+                    asesor: key,
+                    prospectos: 0,
+                    citas: 0,
+                    asistencias: 0,
+                    handoff: 0,
+                    score: 0,
+                });
+            }
+            return map.get(key);
+        };
+
+        p.forEach(item => obtener(item?.asesor_digital).prospectos++);
+        c.forEach(item => {
+            const asesor = obtener(item?.asesor_digital);
+            asesor.citas++;
+            if (esSiInicio(item?.asistencia)) asesor.asistencias++;
+            if (String(item?.asesor_piso ?? item?.asesor_asignado ?? "").trim()) asesor.handoff++;
+        });
+
+        const filas = [...map.values()].filter(item => item.asesor !== "Sin asignar");
+        const maxVolumen = Math.max(1, ...filas.map(item => item.prospectos));
+        filas.forEach(item => {
+            item.conversionCita = item.prospectos ? (item.citas / item.prospectos) * 100 : 0;
+            item.asistencia = item.citas ? (item.asistencias / item.citas) * 100 : 0;
+            item.tasaHandoff = item.citas ? (item.handoff / item.citas) * 100 : 0;
+            item.score = Math.min(100, Math.max(0,
+                item.conversionCita * 0.40 +
+                item.asistencia * 0.30 +
+                item.tasaHandoff * 0.20 +
+                (item.prospectos / maxVolumen) * 10
+            ));
+        });
+        filas.sort((a, b) => b.score - a.score);
+
+        const totales = filas.reduce((acc, item) => ({
+            prospectos: acc.prospectos + item.prospectos,
+            citas: acc.citas + item.citas,
+            asistencias: acc.asistencias + item.asistencias,
+            handoff: acc.handoff + item.handoff,
+        }), { prospectos: 0, citas: 0, asistencias: 0, handoff: 0 });
+
+        resultado = {
+            tipo: "inicio_tablero",
+            vista: "digital",
+            submodulo: submoduloId,
+            asesoresDigitales: {
+                resumen: {
+                    ...totales,
+                    conversionCita: totales.prospectos ? (totales.citas / totales.prospectos) * 100 : 0,
+                    mejorIndice: filas[0]?.score || 0,
+                    mejorAsesor: filas[0]?.asesor || "Sin datos",
+                },
+                porAsesor: filas.map(item => ({ ...item })),
+            },
+        };
+    } else if (tipoVista === "piso") {
+        const map = new Map();
+        const obtener = (nombre) => {
+            const key = String(nombre ?? "").trim() || "Sin asignar";
+            if (!map.has(key)) {
+                map.set(key, {
+                    asesor: key,
+                    citas: 0,
+                    citasAsistidas: 0,
+                    trafico: 0,
+                    pruebas: 0,
+                    pruebasAsistidas: 0,
+                    entregas: 0,
+                    score: 0,
+                });
+            }
+            return map.get(key);
+        };
+
+        const asesorPiso = item => String(
+            item?.asesor_piso ?? item?.asesor_ventas ?? item?.asesor_asignado ?? ""
+        ).trim() || "Sin asignar";
+        const asesorEntrega = item => String(
+            item?.asesor_ventas ?? item?.asesor_piso ?? ""
+        ).trim() || "Sin asignar";
+
+        c.forEach(item => {
+            const asesor = obtener(asesorPiso(item));
+            asesor.citas++;
+            if (esSiInicio(item?.asistencia)) asesor.citasAsistidas++;
+        });
+        t.forEach(item => obtener(asesorPiso(item)).trafico++);
+        pr.forEach(item => {
+            const asesor = obtener(asesorPiso(item));
+            asesor.pruebas++;
+            if (esSiInicio(item?.asistencia)) asesor.pruebasAsistidas++;
+        });
+        entregasRealizadas.forEach(item => obtener(asesorEntrega(item)).entregas++);
+
+        const filas = [...map.values()].filter(item => item.asesor !== "Sin asignar");
+        const maxTrafico = Math.max(1, ...filas.map(item => item.trafico));
+        const maxPruebas = Math.max(1, ...filas.map(item => item.pruebasAsistidas));
+        const maxEntregas = Math.max(1, ...filas.map(item => item.entregas));
+        filas.forEach(item => {
+            item.tasaAsistencia = item.citas ? (item.citasAsistidas / item.citas) * 100 : 0;
+            item.pruebaPorTrafico = item.trafico ? (item.pruebasAsistidas / item.trafico) * 100 : 0;
+            item.entregaPorTrafico = item.trafico ? (item.entregas / item.trafico) * 100 : 0;
+            item.score = Math.min(100, Math.max(0,
+                (item.entregas / maxEntregas) * 30 +
+                (item.pruebasAsistidas / maxPruebas) * 25 +
+                item.tasaAsistencia * 0.20 +
+                (item.trafico / maxTrafico) * 15 +
+                Math.min(100, Math.max(0, item.entregaPorTrafico)) * 0.10
+            ));
+        });
+        filas.sort((a, b) => b.score - a.score);
+
+        const totales = filas.reduce((acc, item) => ({
+            trafico: acc.trafico + item.trafico,
+            pruebas: acc.pruebas + item.pruebasAsistidas,
+            entregas: acc.entregas + item.entregas,
+            citas: acc.citas + item.citas,
+            citasAsistidas: acc.citasAsistidas + item.citasAsistidas,
+        }), { trafico: 0, pruebas: 0, entregas: 0, citas: 0, citasAsistidas: 0 });
+
+        const dias = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+        const conteoHoras = new Map();
+        t.forEach(item => {
+            const fecha = fechaDeInicio(item, "traficoPiso");
+            if (!fecha) return;
+            const dia = (fecha.getDay() + 6) % 7;
+            const hora = fecha.getHours();
+            if (hora < 8 || hora > 20) return;
+            const key = `${dia}-${hora}`;
+            conteoHoras.set(key, (conteoHoras.get(key) || 0) + 1);
+        });
+        const demandaHoraria = Array.from({ length: 13 }, (_, index) => {
+            const hora = index + 8;
+            const fila = { hora: `${String(hora).padStart(2, "0")}:00` };
+            dias.forEach((dia, diaIndex) => {
+                fila[dia] = conteoHoras.get(`${diaIndex}-${hora}`) || 0;
+            });
+            return fila;
+        });
+
+        resultado = {
+            tipo: "inicio_tablero",
+            vista: "piso",
+            submodulo: submoduloId,
+            asesoresPiso: {
+                resumen: {
+                    ...totales,
+                    conversionEntrega: totales.trafico ? (totales.entregas / totales.trafico) * 100 : 0,
+                    mejorIndice: filas[0]?.score || 0,
+                    mejorAsesor: filas[0]?.asesor || "Sin datos",
+                },
+                porAsesor: filas.map(item => ({ ...item })),
+                demandaHoraria,
+            },
+        };
+    } else {
+        const enc = filtrarInicio(fuentes.encuestas || [], "encuestas");
+        const cs = filtrarInicio(fuentes.casos || [], "casos");
+
+        const camposSatisfaccion = [
+            "atencion_asesor",
+            "seguimiento_asesor",
+            "tiempo_entrega_unidad",
+            "experiencia_recepcion",
+        ];
+        const puntuaciones = enc.map((encuesta) => {
+            const valores = camposSatisfaccion
+                .map((key) => Number(encuesta?.[key]))
+                .filter(Number.isFinite);
+            return valores.length
+                ? valores.reduce((total, valor) => total + valor, 0) / valores.length
+                : null;
+        }).filter((valor) => valor !== null);
+        const satisfaccion = puntuaciones.length
+            ? puntuaciones.reduce((total, valor) => total + valor, 0) / puntuaciones.length
+            : 0;
+
+        const estadosCerrados = new Set([
+            "cerrado", "cerrada", "resuelto", "resuelta", "solucionado",
+            "solucionada", "finalizado", "finalizada", "concluido", "concluida",
+        ]);
+        const casosAbiertos = cs.filter(
+            (item) => !estadosCerrados.has(String(item?.estado ?? "").trim().toLowerCase())
+        ).length;
+
+        const porAgencia = new Map();
+        const obtenerAgencia = (agencia) => {
+            const name = String(agencia || "").trim() || "Sin agencia";
+            if (!porAgencia.has(name)) {
+                porAgencia.set(name, {
+                    agencia: name,
+                    prospectos: 0,
+                    citas: 0,
+                    trafico: 0,
+                    pruebas: 0,
+                    entregas: 0,
+                });
+            }
+            return porAgencia.get(name);
+        };
+
+        p.forEach((item) => obtenerAgencia(agenciaDeInicio(item, "prospectos")).prospectos++);
+        c.forEach((item) => obtenerAgencia(agenciaDeInicio(item, "citas")).citas++);
+        t.forEach((item) => obtenerAgencia(agenciaDeInicio(item, "traficoPiso")).trafico++);
+        pruebasRealizadas.forEach((item) => obtenerAgencia(agenciaDeInicio(item, "pruebas")).pruebas++);
+        entregasRealizadas.forEach((item) => obtenerAgencia(agenciaDeInicio(item, "entregas")).entregas++);
+
+        const agenciasPerf = [...porAgencia.values()]
+            .filter((item) => item.agencia !== "Sin agencia")
+            .sort((a, b) => b.entregas - a.entregas || b.trafico - a.trafico);
+
+        const estados = new Map();
+        for (const item of p) {
+            const estado = String(item?.estado ?? "").trim() || "Sin dato";
+            estados.set(estado, (estados.get(estado) || 0) + 1);
+        }
+
+        resultado = {
+            tipo: "inicio_tablero",
+            vista: "resumen",
+            submodulo: submoduloId,
+            resumen: {
+                prospectos: p.length,
+                citas: c.length,
+                trafico: t.length,
+                pruebas: pruebasRealizadas.length,
+                entregas: entregasRealizadas.length,
+                satisfaccion,
+                encuestas: enc.length,
+                casosAbiertos,
+                citasAsistidas: citasAsistidas.length,
+            },
+            porAgencia: agenciasPerf,
+            estados: [...estados.entries()]
+                .map(([name, total]) => ({ name, total }))
+                .sort((a, b) => b.total - a.total)
+                .slice(0, 8),
+        };
+    }
+
+    CACHE_INICIO_TABLERO.set(claveCacheInicio, {
+        datos: resultado,
+        guardadoEn: Date.now(),
+    });
+    while (CACHE_INICIO_TABLERO.size > 30) {
+        CACHE_INICIO_TABLERO.delete(CACHE_INICIO_TABLERO.keys().next().value);
+    }
+
+    return resultado;
+}
+
+/* =========================
    SERVICIO PRINCIPAL
 ========================= */
 
 export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {}) {
-    const anio = filtros.anio || "2026";
+    if (moduloId === "inicio") return cargarInicioTablero(submoduloId, filtros);
+    if (moduloId === "gestion_calidad") {
+        return obtenerDatosCalidadTablero(submoduloId, filtros);
+    }
+
+    if (moduloId === "postventa" && submoduloId === "postventa_safety_culture") {
+        return obtenerDatosSafetyCultureTablero(filtros);
+    }
+
+    const anio = filtros.anio || String(new Date().getFullYear());
     const esAnual = !filtros.meses || filtros.meses.length === 0 || filtros.meses.includes("anual") || filtros.meses.length === 12;
     const mesNum = esAnual ? null : Number(filtros.meses[0]);
     const pad = n => String(n).padStart(2, "0");
@@ -1494,7 +3175,16 @@ export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {})
             return cargarUsadosInventario(filtros);
         }
         if (submoduloId === "usados_ventas") {
-            return cargarUsadosVentas(filtros, periodoUsados, agenciaLimpia);
+            return cargarUsadosVentas(agenciaLimpia);
+        }
+    }
+
+    if (moduloId === "retencion") {
+        if (submoduloId === "retencion_ventas") {
+            return cargarRetencionTablero(filtros, false);
+        }
+        if (submoduloId === "retencion_no_ventas") {
+            return cargarRetencionTablero(filtros, true);
         }
     }
 
@@ -1978,11 +3668,17 @@ export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {})
     ========================= */
 
     if (
-        moduloId === "gestion_negocio" &&
-        (submoduloId === "solicitudes_credito" || submoduloId === "credito")
+        (moduloId === "gestion_negocio" &&
+            (submoduloId === "solicitudes_credito" || submoduloId === "credito")) ||
+        (moduloId === "financieros" && submoduloId === "financieros_credito")
     ) {
-        const res = await apiCredito.list();
-        const lista = normalizarSolicitudesCreditoTablero(Array.isArray(res) ? res : res?.results || []);
+        const listaCompleta = await obtenerTodosLosRegistrosFinancieros(
+            (params) => apiCredito.list(params),
+            {},
+            "Solicitudes de Crédito",
+            100
+        );
+        const lista = normalizarSolicitudesCreditoTablero(listaCompleta);
 
         const solicitudes = lista.filter(c => {
             if (!c?.fecha_hora_cita) return false;
@@ -2000,6 +3696,10 @@ export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {})
         });
 
         const totalSolicitudes = solicitudes.length;
+        const montoSolicitado = solicitudes.reduce(
+            (total, solicitud) => total + numeroFinancieroTablero(solicitud?.monto_credito),
+            0
+        );
 
         const autorizadas = solicitudes.filter(c =>
             /autoriz|ejercid|aprob|aceptad|formaliz/i.test(c.estatus_solicitud || "")
@@ -2057,13 +3757,16 @@ export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {})
         const porModelo = convertir(modelosMap);
 
         return {
-            tipo: "solicitudes_credito",
+            tipo: moduloId === "financieros" ? "financieros_credito" : "solicitudes_credito",
 
             kpis: [
                 { label: "Solicitudes", valor: totalSolicitudes.toLocaleString("es-MX"), sub: "Total registradas", icon: FileText },
                 { label: "Autorizadas", valor: autorizadas.toLocaleString("es-MX"), sub: "Autorizadas / ejercidas", icon: CreditCard },
                 { label: "% Autorización", valor: `${pctAutorizacion}%`, sub: `${autorizadas} de ${totalSolicitudes}`, icon: BadgeDollarSign },
                 { label: "Modelos", valor: porModelo.length.toLocaleString("es-MX"), sub: "Modelos solicitados", icon: Car },
+                ...(moduloId === "financieros"
+                    ? [{ label: "Monto solicitado", valor: formatoMonedaCompleta(montoSolicitado), sub: "Suma de monto_financiero", icon: WalletCards }]
+                    : []),
             ],
 
             dimensiones: {
@@ -2154,22 +3857,21 @@ export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {})
             todos: 1,
             ligero: 1,
             page: 1,
-            page_size: 200,
+            page_size: 1000,
+            limit: 1000,
             ...(agenciaSeleccionada ? { agencia: agenciaSeleccionada } : {}),
         };
 
-        // Primera página para obtener los KPIs calculados por el backend.
-        const primeraPagina = await api.digitalesListProspectos(params);
+        // La misma primera página aporta los KPIs y se reutiliza para construir las gráficas.
+        const primeraPagina = await consultarApiCompartidaTablero(
+            "prospectos",
+            params,
+            () => api.digitalesListProspectos(params)
+        );
 
         const serverKpis = primeraPagina?.kpis || null;
         const totalServidor = Number(primeraPagina?.count || 0);
-
-        // Cargamos todos los prospectos únicamente para construir las gráficas.
-        const prospectosRaw = await listarProspectosDashboard({
-            todos: 1,
-            ligero: 1,
-            ...(agenciaSeleccionada ? { agencia: agenciaSeleccionada } : {}),
-        });
+        const prospectosRaw = await listarProspectosDashboard(params, primeraPagina);
 
         const prospectos = prospectosRaw
             .map(normalizarProspectoGC)
@@ -2398,16 +4100,15 @@ export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {})
                     .filter(Boolean)
             )];
 
-            const respuestas = await Promise.all(
-                numeros.map(numero =>
-                    api.digitalesAnaliticaAsesores({
-                        fecha_desde: fechaDesde,
-                        fecha_hasta: fechaHasta,
-                        numero_asesor: numero,
-                        page: 1,
-                        page_size: 200,
-                    }).catch(() => null)
-                )
+            // Evita lanzar decenas de consultas individuales al mismo tiempo.
+            const respuestas = await mapearConLimite(numeros, 8, numero =>
+                api.digitalesAnaliticaAsesores({
+                    fecha_desde: fechaDesde,
+                    fecha_hasta: fechaHasta,
+                    numero_asesor: numero,
+                    page: 1,
+                    page_size: 200,
+                }).catch(() => null)
             );
 
             const validas = respuestas.filter(Boolean);
@@ -2502,8 +4203,13 @@ export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {})
 
         if (agenciaSeleccionada) params.agencia = agenciaSeleccionada;
 
-        const res = await apiCitas.list(params);
-        const citas = Array.isArray(res) ? res : extractArray(res);
+        const citas = await listarRegistrosPaginadosTablero(
+            filtrosPagina => apiCitas.list(filtrosPagina),
+            params,
+            "citas de Gestión Comercial",
+            1000,
+            "citas"
+        );
 
         const filas = citas.filter(c => {
             if (!c?.fecha_hora_cita) return false;
@@ -2810,8 +4516,13 @@ export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {})
     ) {
         // Vista en tiempo real:
         // NO usa agencia, año ni mes del tablero.
-        const data = await apiPruebaManejo.listAll();
-        const registros = Array.isArray(data) ? data : [];
+        const registros = await listarRegistrosPaginadosTablero(
+            params => apiPruebaManejo.list(params),
+            {},
+            "pruebas de manejo",
+            1000,
+            "pruebas"
+        );
 
         const total = registros.length;
         const asistencias = registros.filter(r => !!r.asistencia).length;
@@ -2929,8 +4640,13 @@ export async function obtenerDatosSubmodulo(moduloId, submoduloId, filtros = {})
         submoduloId === "comercial_entregas"
     ) {
         // Gráficas del módulo original trabajan con todos los registros.
-        const data = await apiEntregas.listAll();
-        const lista = Array.isArray(data) ? data : [];
+        const lista = await listarRegistrosPaginadosTablero(
+            params => apiEntregas.list(params),
+            {},
+            "entregas",
+            1000,
+            "entregas"
+        );
 
         const entregas = lista.filter(r => {
             if (!r?.fecha_hora_entrega) return false;

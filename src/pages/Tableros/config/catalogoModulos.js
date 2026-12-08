@@ -7,7 +7,9 @@ import {
     HandCoins,
     TrendingUp,
     UserCheck,
-    Send,
+    LayoutDashboard,
+    ShieldCheck,
+    ClipboardCheck,
 } from "lucide-react";
 
 export const AGENCIAS = [
@@ -34,65 +36,111 @@ export const MESES = [
     { key: "12", label: "Dic", num: 12 },
 ];
 
-// Paleta armónica de azules para Recharts y visualizaciones
+// Orden solicitado para los módulos que ya forman parte del tablero.
+// Los módulos futuros no incluidos aquí se conservan al final, en su orden original.
+export const ORDEN_MODULOS_TABLEROS = [
+    "gestion_negocio",
+    "partes",
+    "servicio",
+    "usados",
+    "inicio",
+    "gestion_calidad",
+    "comercial",
+    "postventa",
+    "retencion",
+    "financieros",
+];
+
+export const ORDEN_SECCIONES_TABLEROS = [
+    "Negocio",
+    "Comercial",
+    "Gestión de Calidad",
+    "Postventa",
+    "Retención",
+    "Financiero",
+];
+
+export function ordenarModulosTableros(modulos = []) {
+    const prioridades = new Map(
+        ORDEN_MODULOS_TABLEROS.map((id, indice) => [id, indice])
+    );
+
+    return [...modulos].sort((a, b) => {
+        const prioridadA = prioridades.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+        const prioridadB = prioridades.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+        return prioridadA - prioridadB;
+    });
+}
+
+// Paleta corporativa sobria inspirada en Volkswagen.
+// El azul marino sigue siendo el color institucional; cada módulo usa
+// un tono secundario distinto para facilitar su identificación.
 export const PALETA_AZULES = [
     "#001E50", // Azul marino VW
-    "#0C3473", // Azul zafiro
-    "#164E9B", // Azul cobalto medio
-    "#1D5FD1", // Azul rey
-    "#1677FF", // Azul eléctrico
-    "#0284C7", // Azul océano
-    "#0EA5E9", // Azul cian
-    "#38BDF8", // Azul glaciar
+    "#173D68", // Azul petróleo
+    "#315B86", // Azul acero
+    "#4E7394", // Azul pizarra
+    "#6889A5", // Azul grisáceo
+    "#286B7A", // Turquesa profundo
+    "#4A8790", // Turquesa grisáceo
+    "#8AA0B2", // Azul glaciar
 ];
 
 export const COLOR_CONFIG = {
     blue: {
         headerBg: "#001E50",
-        barBg: "#1677FF",
-        accent: "#1677FF",
+        barBg: "#315B86",
+        accent: "#315B86",
     },
-
     teal: {
-        headerBg: "#0F766E",
-        barBg: "#14B8A6",
-        accent: "#14B8A6",
+        headerBg: "#0B6674",
+        barBg: "#438A93",
+        accent: "#438A93",
     },
-
     amber: {
-        headerBg: "#92400E",
-        barBg: "#F59E0B",
-        accent: "#F59E0B",
+        headerBg: "#87502B",
+        barBg: "#B77B4B",
+        accent: "#B77B4B",
     },
-
     cyan: {
-        headerBg: "#155E75",
-        barBg: "#06B6D4",
-        accent: "#06B6D4",
+        headerBg: "#286B7A",
+        barBg: "#55919C",
+        accent: "#55919C",
     },
-
     indigo: {
-        headerBg: "#3730A3",
-        barBg: "#6366F1",
-        accent: "#6366F1",
+        headerBg: "#414B78",
+        barBg: "#737FA8",
+        accent: "#737FA8",
     },
-
     emerald: {
-        headerBg: "#047857",
-        barBg: "#10B981",
-        accent: "#10B981",
+        headerBg: "#80683D",
+        barBg: "#B0925A",
+        accent: "#B0925A",
     },
-
     violet: {
-        headerBg: "#6D28D9",
-        barBg: "#8B5CF6",
-        accent: "#8B5CF6",
+        headerBg: "#665783",
+        barBg: "#8B7CA6",
+        accent: "#8B7CA6",
     },
-
     rose: {
-        headerBg: "#BE123C",
-        barBg: "#F43F5E",
-        accent: "#F43F5E",
+        headerBg: "#865866",
+        barBg: "#B17D8A",
+        accent: "#B17D8A",
+    },
+    steel: {
+        headerBg: "#315675",
+        barBg: "#6689A7",
+        accent: "#6689A7",
+    },
+    slate: {
+        headerBg: "#53677D",
+        barBg: "#8295A8",
+        accent: "#8295A8",
+    },
+    forest: {
+        headerBg: "#416B59",
+        barBg: "#719581",
+        accent: "#719581",
     },
 };
 
@@ -159,6 +207,18 @@ export const CATALOGO_CRM = [
         seccion: "Comercial",
         modulos: [
             {
+                id: "inicio",
+                nombre: "Inicio",
+                icon: LayoutDashboard,
+                color: "steel",
+                disponible: true,
+                submodulos: [
+                    { id: "inicio_resumen", nombre: "Resumen ejecutivo" },
+                    { id: "inicio_agencias", nombre: "Asesores digitales" },
+                    { id: "inicio_estados", nombre: "Asesores de piso" },
+                ],
+            },
+            {
                 id: "comercial",
                 nombre: "Gestión Comercial",
                 icon: HandCoins,
@@ -205,8 +265,9 @@ export const CATALOGO_CRM = [
                 nombre: "Servicios Financieros",
                 icon: TrendingUp,
                 color: "emerald",
-                disponible: false,
+                disponible: true,
                 submodulos: [
+                    { id: "financieros_credito", nombre: "Solicitudes de Crédito" },
                 ],
             },
         ],
@@ -219,22 +280,44 @@ export const CATALOGO_CRM = [
                 nombre: "Retención",
                 icon: UserCheck,
                 color: "violet",
-                disponible: false,
+                disponible: true,
                 submodulos: [
+                    { id: "retencion_ventas", nombre: "Retención de Ventas" },
+                    { id: "retencion_no_ventas", nombre: "Retención No Ventas" },
                 ],
             },
         ],
     },
     {
-        seccion: "Marketing",
+        seccion: "Gestión de Calidad",
         modulos: [
             {
-                id: "marketing",
-                nombre: "Marketing",
-                icon: Send,
-                color: "rose",
-                disponible: false,
+                id: "gestion_calidad",
+                nombre: "Gestión de Calidad",
+                icon: ShieldCheck,
+                color: "slate",
+                disponible: true,
                 submodulos: [
+                    { id: "calidad_jdpower_ventas", nombre: "JD Power Ventas" },
+                    { id: "calidad_jdpower_servicio", nombre: "JD Power Servicio" },
+                    { id: "calidad_invitaciones_ventas", nombre: "JD Power Invitaciones Ventas" },
+                    { id: "calidad_invitaciones_servicio", nombre: "JD Power Invitaciones Servicio" },
+                    { id: "calidad_no_conformidades", nombre: "No Conformidades" },
+                ],
+            },
+        ],
+    },
+    {
+        seccion: "Postventa",
+        modulos: [
+            {
+                id: "postventa",
+                nombre: "Postventa",
+                icon: ClipboardCheck,
+                color: "forest",
+                disponible: true,
+                submodulos: [
+                    { id: "postventa_safety_culture", nombre: "Safety Culture" },
                 ],
             },
         ],

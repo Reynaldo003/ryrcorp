@@ -2,13 +2,27 @@
 import { useState, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { FolderKanban, X, Search } from "lucide-react";
-import { CATALOGO_CRM, COLOR_CONFIG } from "../config/catalogoModulos";
+import {
+    CATALOGO_CRM,
+    COLOR_CONFIG,
+    ORDEN_SECCIONES_TABLEROS,
+    ordenarModulosTableros,
+} from "../config/catalogoModulos";
 
 export default function ModalCatalogo({ abierto, onClose, onSelectSubmodulo }) {
     const [seccionFiltro, setSeccionFiltro] = useState("Todas");
     const [busqueda, setBusqueda] = useState("");
 
-    const seccionesUnicas = useMemo(() => ["Todas", ...CATALOGO_CRM.map((c) => c.seccion)], []);
+    const seccionesUnicas = useMemo(() => {
+        const existentes = CATALOGO_CRM.map(grupo => grupo.seccion);
+        const ordenadas = [...existentes].sort((a, b) => {
+            const prioridadA = ORDEN_SECCIONES_TABLEROS.indexOf(a);
+            const prioridadB = ORDEN_SECCIONES_TABLEROS.indexOf(b);
+            return (prioridadA < 0 ? Number.MAX_SAFE_INTEGER : prioridadA) -
+                (prioridadB < 0 ? Number.MAX_SAFE_INTEGER : prioridadB);
+        });
+        return ["Todas", ...ordenadas];
+    }, []);
 
     const catalogoFiltrado = useMemo(() => {
         const q = busqueda.trim().toLowerCase();
@@ -41,29 +55,14 @@ export default function ModalCatalogo({ abierto, onClose, onSelectSubmodulo }) {
     }, [seccionFiltro, busqueda]);
 
     const modulosOrdenados = useMemo(() => {
-        const prioridad = {
-            gestion_negocio: 0,
-            comercial: 1,
-        };
+        const lista = catalogoFiltrado.flatMap((grupo) =>
+            grupo.modulos.map((mod) => ({
+                ...mod,
+                seccion: grupo.seccion,
+            }))
+        );
 
-        return catalogoFiltrado
-            .flatMap((grupo) =>
-                grupo.modulos.map((mod) => ({
-                    ...mod,
-                    seccion: grupo.seccion,
-                }))
-            )
-            .sort((a, b) => {
-                const prioridadA =
-                    prioridad[a.id] ??
-                    (a.disponible === false ? 100 : 10);
-
-                const prioridadB =
-                    prioridad[b.id] ??
-                    (b.disponible === false ? 100 : 10);
-
-                return prioridadA - prioridadB;
-            });
+        return ordenarModulosTableros(lista);
     }, [catalogoFiltrado]);
 
     if (!abierto) return null;

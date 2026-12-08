@@ -80,9 +80,9 @@ export default function BarraFiltros({
                         onChange={e => setPeriodoAnio(e.target.value)}
                         className="h-9 cursor-pointer rounded-xl border border-slate-200 bg-white px-3 text-xs font-bold text-[#001E50] outline-none"
                     >
-                        <option value="2026">2026</option>
-                        <option value="2025">2025</option>
-                        <option value="2024">2024</option>
+                        {[anioActual, anioActual - 1, anioActual - 2].map(anio => (
+                            <option key={anio} value={String(anio)}>{anio}</option>
+                        ))}
                     </select>
                 </div>
 
