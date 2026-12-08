@@ -2,7 +2,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../auth/AuthContext";
 import { ChatDrawer } from "../Digitales/DigitalesBandeja";
-import { obtenerNumerosWhatsAppUsuario } from "../../config/lineasWhatsApp";
+import {
+    LINEAS_WHATSAPP,
+    obtenerNumerosWhatsAppUsuario,
+    obtenerEtiquetaLinea,
+} from "../../config/lineasWhatsApp";
 import { createPortal } from "react-dom";
 import ReactECharts from "echarts-for-react";
 import * as echarts from "echarts";
@@ -49,20 +53,44 @@ import {
 const NAVY = "#131E5C";
 const ACCENT = "#378ADD";
 
-// Alcance confirmado por Rey: ÚNICAMENTE las agencias de servicio Córdoba y Orizaba.
-const DEALERS_RETENCION = ["Vw Cordoba", "Vw Orizaba"];
-const AGENCIAS_SERVICIO_NO_VENTAS = DEALERS_RETENCION.join("|");
+// Las agencias de servicio se obtienen dinámicamente desde las opciones del backend.
+
+const AGENCIAS_VW_GRUPO = [
+    "VW Cordoba",
+    "VW Orizaba",
+    "VW Poza Rica",
+    "VW Tuxtepec",
+    "VW Tuxpan",
+];
 
 const WHATSAPP_NUMERO_SERVICIO_CBA = "522711076834";
 const WHATSAPP_NUMERO_SERVICIO_OBA = "522721831635";
 const STORAGE_LINEA_RETENCION = "retencion_numero_servicio_activo";
 
-const LINEAS_WHATSAPP_SERVICIO = [
+// Mantiene las dos líneas conocidas como respaldo y agrega automáticamente
+// las líneas de servicio/postventa registradas en la configuración central.
+const LINEAS_WHATSAPP_SERVICIO_BASE = [
     { numero: WHATSAPP_NUMERO_SERVICIO_CBA, etiqueta: "Servicio Córdoba" },
     { numero: WHATSAPP_NUMERO_SERVICIO_OBA, etiqueta: "Servicio Orizaba" },
 ];
 
+const LINEAS_WHATSAPP_SERVICIO_CONFIG = Object.keys(LINEAS_WHATSAPP || {})
+    .map((numero) => ({
+        numero: normalizaTelefonoMx(numero),
+        etiqueta: obtenerEtiquetaLinea(numero),
+    }))
+    .filter((linea) => /servicio|postventa|posventa/i.test(linea.etiqueta || ""));
+
+const LINEAS_WHATSAPP_SERVICIO = Array.from(
+    new Map(
+        [...LINEAS_WHATSAPP_SERVICIO_BASE, ...LINEAS_WHATSAPP_SERVICIO_CONFIG]
+            .filter((linea) => linea.numero)
+            .map((linea) => [linea.numero, linea])
+    ).values()
+);
+
 const NUMEROS_WHATSAPP_SERVICIO = LINEAS_WHATSAPP_SERVICIO.map((linea) => linea.numero);
+
 
 const SEGMENTO_COLORS = ["#378ADD", "#1D9E75", "#D85A30", "#7F77DD", "#D4537E", "#F0A500"];
 const ESTADO_COLORS = {
@@ -2351,6 +2379,16 @@ export default function RetencionNoVentas() {
         condiciones: [],
     });
 
+    const agenciasDisponibles = useMemo(() => {
+        const unicas = new Map();
+        [...AGENCIAS_VW_GRUPO, ...(opciones.agencias || [])].forEach((agencia) => {
+            const nombre = String(agencia || "").trim();
+            const clave = normalizarTexto(nombre);
+            if (clave && !unicas.has(clave)) unicas.set(clave, nombre);
+        });
+        return [...unicas.values()].sort((a, b) => a.localeCompare(b, "es"));
+    }, [opciones.agencias]);
+
     const [loading, setLoading] = useState(true);
     // Evita desmontar el buscador durante las consultas posteriores a la carga inicial.
     const [cargaInicialCompleta, setCargaInicialCompleta] = useState(false);
@@ -2469,15 +2507,17 @@ export default function RetencionNoVentas() {
 
     const PAGE_SIZE = 100;
     function construirFiltrosRetencion(filtros = {}) {
-        // El backend interpreta agencias_venta como agencias de SERVICIO sólo
-        // cuando sin_venta=true; evita afectar el módulo Retención VW.
+        // En No Ventas, el backend interpreta agencias_venta como agencia
+        // de servicio. Si el filtro está en "Todos", no se envía restricción.
         const filtrosBackend = {
             ...filtros,
             sin_venta: true,
-            agencias_venta: filtros.agencia && filtros.agencia !== "Todos"
-                ? filtros.agencia
-                : AGENCIAS_SERVICIO_NO_VENTAS,
         };
+        if (filtros.agencia && filtros.agencia !== "Todos") {
+            filtrosBackend.agencias_venta = filtros.agencia;
+        } else {
+            delete filtrosBackend.agencias_venta;
+        }
         delete filtrosBackend.agencia;
         return filtrosBackend;
     }
@@ -2599,7 +2639,6 @@ export default function RetencionNoVentas() {
         estado,
         marca,
         busqueda,
-        opciones.agencias,
         cargarOrdenes,
         refreshKey,
     ]);
@@ -2699,13 +2738,9 @@ export default function RetencionNoVentas() {
         return [...new Set(datosRaw.map((item) => item.mes))].filter(Boolean).sort((a, b) => a - b);
     }, [anio, opciones.anio_mes, datosRaw]);
 
-    const datosFiltrados = useMemo(() => {
-        return datosRaw.filter((item) =>
-            DEALERS_RETENCION.some(
-                (dealer) => normalizarTexto(item.agencia) === normalizarTexto(dealer)
-            )
-        );
-    }, [datosRaw]);
+    // El backend ya filtra por fecha de venta y por la agencia seleccionada.
+    // Conservar todos los registros de la página, sin restringirlos a dos agencias.
+    const datosFiltrados = datosRaw;
     const resumen = useMemo(() => ({
         totalVehiculos: resumenBackend.total_vehiculos,
         totalServicio: resumenBackend.total_servicio,
@@ -3045,13 +3080,9 @@ export default function RetencionNoVentas() {
 
         try {
             const data = await apiRetencion.historial(cliente.vin);
-            // Mostrar sólo órdenes sin fecha de venta en las agencias de servicio
-            // autorizadas; no excluir tipos C/G/I por su código (no son ventas demostradas).
-            setHistorial((Array.isArray(data) ? data : []).filter((os) =>
-                !os.fecha_venta && DEALERS_RETENCION.some((dealer) =>
-                    normalizarTexto(os.agencia) === normalizarTexto(dealer)
-                )
-            ));
+            // Mostrar todas las órdenes del historial que no tengan fecha de venta;
+            // no excluir tipos C/G/I por su código (no son ventas demostradas).
+            setHistorial((Array.isArray(data) ? data : []).filter((os) => !os.fecha_venta));
         } catch (err) {
             setErrorHistorial(err.message || "No se pudo cargar el historial.");
         } finally {
@@ -3150,7 +3181,7 @@ export default function RetencionNoVentas() {
             setErrorWhatsApp(
                 isAdmin
                     ? "Selecciona una línea de servicio antes de abrir el chat."
-                    : "Tu usuario no tiene asignada una línea de WhatsApp de Servicio Córdoba u Orizaba."
+                    : "Tu usuario no tiene asignada una línea de WhatsApp de servicio configurada."
             );
             return;
         }
@@ -3200,7 +3231,7 @@ export default function RetencionNoVentas() {
                 <div>
                     <h2 className="text-2xl font-black text-slate-800">Retención No Ventas</h2>
                     <p className="text-sm text-slate-400">
-                        Vehículos sin fecha de venta registrada y con historial de servicio · Córdoba y Orizaba.
+                        Vehículos sin fecha de venta registrada y con historial de servicio en todas las agencias del grupo.
                     </p>
                 </div>
 
@@ -3385,8 +3416,8 @@ export default function RetencionNoVentas() {
 
                     {[
                         { label: "Todas las agencias", value: "Todos" },
-                        ...DEALERS_RETENCION.map((item) => ({
-                            label: item === "Vw Cordoba" ? "VW Córdoba" : "VW Orizaba",
+                        ...agenciasDisponibles.map((item) => ({
+                            label: item,
                             value: item,
                         })),
                     ].map((opcion) => (
@@ -3564,7 +3595,7 @@ export default function RetencionNoVentas() {
                     ) : null}
                     <div className={cargandoGraficas ? "rounded-2xl ring-1 ring-sky-100" : ""}>
                         <VistaGraficas
-                            datos={datosGraficas.filter((item) => DEALERS_RETENCION.some((dealer) => normalizarTexto(item.agencia) === normalizarTexto(dealer)))}
+                            datos={datosGraficas}
                             segmento={segmento}
                             onAbrirDetalle={abrirDetalle}
                         />

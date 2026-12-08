@@ -2,7 +2,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../../auth/AuthContext";
 import { ChatDrawer } from "../Digitales/DigitalesBandeja";
-import { obtenerNumerosWhatsAppUsuario } from "../../config/lineasWhatsApp";
+import {
+    LINEAS_WHATSAPP,
+    obtenerNumerosWhatsAppUsuario,
+    obtenerEtiquetaLinea,
+} from "../../config/lineasWhatsApp";
 import { createPortal } from "react-dom";
 import ReactECharts from "echarts-for-react";
 import * as echarts from "echarts";
@@ -49,18 +53,43 @@ import {
 const NAVY = "#131E5C";
 const ACCENT = "#378ADD";
 
-const DEALERS_RETENCION = ["VW Cordoba", "VW Orizaba"];
+
+const AGENCIAS_VW_GRUPO = [
+    "VW Cordoba",
+    "VW Orizaba",
+    "VW Poza Rica",
+    "VW Tuxtepec",
+    "VW Tuxpan",
+];
 
 const WHATSAPP_NUMERO_SERVICIO_CBA = "522711076834";
 const WHATSAPP_NUMERO_SERVICIO_OBA = "522721831635";
 const STORAGE_LINEA_RETENCION = "retencion_numero_servicio_activo";
 
-const LINEAS_WHATSAPP_SERVICIO = [
+// Mantiene las dos líneas conocidas como respaldo y agrega automáticamente
+// las líneas de servicio/postventa registradas en la configuración central.
+const LINEAS_WHATSAPP_SERVICIO_BASE = [
     { numero: WHATSAPP_NUMERO_SERVICIO_CBA, etiqueta: "Servicio Córdoba" },
     { numero: WHATSAPP_NUMERO_SERVICIO_OBA, etiqueta: "Servicio Orizaba" },
 ];
 
+const LINEAS_WHATSAPP_SERVICIO_CONFIG = Object.keys(LINEAS_WHATSAPP || {})
+    .map((numero) => ({
+        numero: normalizaTelefonoMx(numero),
+        etiqueta: obtenerEtiquetaLinea(numero),
+    }))
+    .filter((linea) => /servicio|postventa|posventa/i.test(linea.etiqueta || ""));
+
+const LINEAS_WHATSAPP_SERVICIO = Array.from(
+    new Map(
+        [...LINEAS_WHATSAPP_SERVICIO_BASE, ...LINEAS_WHATSAPP_SERVICIO_CONFIG]
+            .filter((linea) => linea.numero)
+            .map((linea) => [linea.numero, linea])
+    ).values()
+);
+
 const NUMEROS_WHATSAPP_SERVICIO = LINEAS_WHATSAPP_SERVICIO.map((linea) => linea.numero);
+
 
 const SEGMENTO_COLORS = ["#378ADD", "#1D9E75", "#D85A30", "#7F77DD", "#D4537E", "#F0A500"];
 const ESTADO_COLORS = { activo: "#1D9E75", inactivo: "#D85A30" };
@@ -2302,6 +2331,16 @@ export default function Retencion() {
         condiciones: [],
     });
 
+    const agenciasDisponibles = useMemo(() => {
+        const unicas = new Map();
+        [...AGENCIAS_VW_GRUPO, ...(opciones.agencias || [])].forEach((agencia) => {
+            const nombre = String(agencia || "").trim();
+            const clave = normalizarTexto(nombre);
+            if (clave && !unicas.has(clave)) unicas.set(clave, nombre);
+        });
+        return [...unicas.values()].sort((a, b) => a.localeCompare(b, "es"));
+    }, [opciones.agencias]);
+
     const [loading, setLoading] = useState(true);
     // Evita desmontar el buscador durante las consultas posteriores a la carga inicial.
     const [cargaInicialCompleta, setCargaInicialCompleta] = useState(false);
@@ -2420,22 +2459,15 @@ export default function Retencion() {
 
     const PAGE_SIZE = 100;
     function construirFiltrosRetencion(filtros = {}) {
-        const dealersDisponibles = opciones.agencias.filter((item) =>
-            DEALERS_RETENCION.some(
-                (dealer) => normalizarTexto(item) === normalizarTexto(dealer)
-            )
-        );
-
         const filtrosBackend = { ...filtros };
 
         if (filtros.agencia && filtros.agencia !== "Todos") {
             filtrosBackend.agencias_venta = filtros.agencia;
-        } else if (dealersDisponibles.length > 0) {
-            filtrosBackend.agencias_venta = dealersDisponibles.join("|");
+        } else {
+            delete filtrosBackend.agencias_venta;
         }
 
         delete filtrosBackend.agencia;
-
         return filtrosBackend;
     }
 
@@ -2446,24 +2478,10 @@ export default function Retencion() {
 
         const pageCache = cacheRef.current.get("paginado");
 
-        const dealersDisponibles = opciones.agencias.filter((item) =>
-            DEALERS_RETENCION.some(
-                (dealer) => normalizarTexto(item) === normalizarTexto(dealer)
-            )
-        );
-
-        const filtrosBackend = {
+        const filtrosBackend = construirFiltrosRetencion({
             ...filtros,
             page_size: PAGE_SIZE,
-        };
-
-        if (filtros.agencia && filtros.agencia !== "Todos") {
-            filtrosBackend.agencias_venta = filtros.agencia;
-        } else if (dealersDisponibles.length > 0) {
-            filtrosBackend.agencias_venta = dealersDisponibles.join("|");
-        }
-
-        delete filtrosBackend.agencia;
+        });
 
         const cacheKey = JSON.stringify(filtrosBackend);
 
@@ -2489,7 +2507,7 @@ export default function Retencion() {
         pageCache.set(cacheKey, resultado);
 
         return resultado;
-    }, [opciones.agencias]);
+    }, []);
 
     const [pagina, setPagina] = useState(1);
     const [totalRegistros, setTotalRegistros] = useState(0);
@@ -2567,7 +2585,6 @@ export default function Retencion() {
         estado,
         marca,
         busqueda,
-        opciones.agencias,
         cargarOrdenes,
         refreshKey,
     ]);
@@ -2649,7 +2666,7 @@ export default function Retencion() {
         }
         cargarGraficas();
         return () => { vigente = false; controller.abort(); };
-    }, [vista, anio, mes, semana, segmento, agencia, estado, marca, busqueda, refreshKey, opciones.agencias]);
+    }, [vista, anio, mes, semana, segmento, agencia, estado, marca, busqueda, refreshKey]);
 
     const aniosDisponibles = useMemo(() => {
         if (opciones.anios.length > 0) return opciones.anios;
@@ -2669,13 +2686,9 @@ export default function Retencion() {
         return [...new Set(datosRaw.map((item) => item.mes))].filter(Boolean).sort((a, b) => a - b);
     }, [anio, opciones.anio_mes, datosRaw]);
 
-    const datosFiltrados = useMemo(() => {
-        return datosRaw.filter((item) =>
-            DEALERS_RETENCION.some(
-                (dealer) => normalizarTexto(item.agencia) === normalizarTexto(dealer)
-            )
-        );
-    }, [datosRaw]);
+    // El backend ya entrega los registros según los filtros seleccionados.
+    // No limitar la tabla a una lista fija de agencias.
+    const datosFiltrados = datosRaw;
     const resumen = useMemo(() => ({
         totalVehiculos: resumenBackend.total_vehiculos,
         totalServicio: resumenBackend.total_servicio,
@@ -3111,7 +3124,7 @@ export default function Retencion() {
             setErrorWhatsApp(
                 isAdmin
                     ? "Selecciona una línea de servicio antes de abrir el chat."
-                    : "Tu usuario no tiene asignada una línea de WhatsApp de Servicio Córdoba u Orizaba."
+                    : "Tu usuario no tiene asignada una línea de WhatsApp de servicio configurada."
             );
             return;
         }
@@ -3333,11 +3346,7 @@ export default function Retencion() {
 
                         {[
                             { label: "Todas las agencias", value: "Todos" },
-                            ...opciones.agencias
-                                .filter((item) => DEALERS_RETENCION.some(
-                                    (dealer) => normalizarTexto(item) === normalizarTexto(dealer)
-                                ))
-                                .map((item) => ({ label: item, value: item })),
+                            ...agenciasDisponibles.map((item) => ({ label: item, value: item })),
                         ].map((opcion) => (
                             <button
                                 key={opcion.value}
@@ -3550,7 +3559,7 @@ export default function Retencion() {
                     ) : null}
                     <div className={cargandoGraficas ? "rounded-2xl ring-1 ring-sky-100" : ""}>
                         <VistaGraficas
-                            datos={datosGraficas.filter((item) => DEALERS_RETENCION.some((dealer) => normalizarTexto(item.agencia) === normalizarTexto(dealer)))}
+                            datos={datosGraficas}
                             segmento={segmento}
                             onAbrirDetalle={abrirDetalle}
                         />
