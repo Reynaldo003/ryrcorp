@@ -497,7 +497,40 @@ function FotoAsesorV14({nombre,foto,size='normal'}) {
 // Variantes ortográficas no inequívocas requieren un alias explícitamente validado.
 const nombreConcentrado = valor => normaliza(valor)
   .replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
-const ALIAS_ASESORES_CONFIRMADOS = Object.freeze({});
+// Equivalencias verificadas en el directorio por el equipo comercial.
+// No aplicar coincidencias difusas a todos los nombres: dos personas pueden
+// compartir nombres o tener apellidos parecidos.
+// V27.5: equivalencias de alta confianza de la auditoría global 2026.
+// No modificar la fuente ni inferir equivalencias por compartir nombres comunes.
+// Cada pareja aquí fue revisada; las coincidencias dudosas quedan pendientes.
+const ALIAS_ASESORES_CONFIRMADOS = Object.freeze({
+  // Equivalencias de las versiones anteriores.
+  'idalmy jimenez': 'idalmy jimenez sanchez',
+  'idalmy jimenez sanchez': 'idalmy jimenez sanchez',
+  'maria de guadalupe vanvollenho': 'maria de guadalupe vanvollenhoven diaz',
+  'maria de guadalupe vanvollenhoven': 'maria de guadalupe vanvollenhoven diaz',
+  'maria de guadalupe vanvollenhoven diaz': 'maria de guadalupe vanvollenhoven diaz',
+  // Auditoría 2026: 8 parejas revisadas para fusión.
+  'luis alberto ramirez santamaria': 'luis alberto ramirez santamaria',
+  'ramirez santamaria luis alberto': 'luis alberto ramirez santamaria',
+  'bianca chavez alarcon': 'bianca isabel chavez alarcon',
+  'bianca isabel chavez alarcon': 'bianca isabel chavez alarcon',
+  'cristian fernando rivera godinez': 'cristian fernando rivera godinez',
+  'cristian fernando rivera godin': 'cristian fernando rivera godinez',
+  'edgar omar noguera solis': 'edgar omar noguera solis',
+  'edgar omar nogera solis': 'edgar omar noguera solis',
+  'elia ines arano reyes': 'elia ines arano reyes',
+  'elia arano reyes': 'elia ines arano reyes',
+  'jorge antonio rodriguez martinez': 'jorge antonio rodriguez martinez',
+  'jorge antonio rodriguez martin': 'jorge antonio rodriguez martinez',
+  'juan manuel sobrevilla vicencio': 'juan manuel sobrevilla vicencio',
+  'juan manuel sobrevilla vicenci': 'juan manuel sobrevilla vicencio',
+  'erendira santos coyotzi': 'erendira santos coyotzi',
+  'erendira santos c': 'erendira santos coyotzi',
+  // Equivalencia de persona confirmada en VW Orizaba.
+  'luis alvarez': 'luis manuel alvarez martinez',
+  'luis manuel alvarez martinez': 'luis manuel alvarez martinez',
+});
 const claveConcentrado = valor => ALIAS_ASESORES_CONFIRMADOS[nombreConcentrado(valor)] || nombreConcentrado(valor);
 const CAMPOS_SUMABLES_CONCENTRADO = [
   'prospectos','prospectos_calificados','prospectos_cotizados','citas','citas_asistidas',
@@ -529,10 +562,105 @@ function unirMapaNumerico(destino, origen) {
   }
   return destino;
 }
+// V27.6: conciliación para TODO el directorio, no una lista de nombres puntuales.
+// Admite un nombre + apellido frente a dos nombres + dos apellidos, e incluso
+// un segmento interior (Monserrath Zarate / Maria Monserrath Zarate Gamboa).
+// Fusiona SOLO cuando el nombre corto tiene UN destino inequívoco en la misma
+// agencia. Los casos ambiguos permanecen separados para la auditoría CSV.
+function clavesAsesoresConcentrados(filas) {
+  const nombres=[...new Set(filas.map(f=>claveConcentrado(f.nombre)).filter(Boolean))];
+  const agenciasPorNombre=new Map(nombres.map(n=>[n,new Set()]));
+  for (const f of filas) {
+    const nombre=claveConcentrado(f.nombre);
+    if (nombre) agenciasPorNombre.get(nombre)?.add(normaliza(f.agencia));
+  }
+  const tokens=n=>n.split(' ').filter(Boolean);
+  const mismaAgencia=(a,b)=>[...(agenciasPorNombre.get(a)||[])].some(
+    ag=>agenciasPorNombre.get(b)?.has(ag));
+  const excluidas=new Set(['de','del','la','las','los','el','y']);
+  const relevantes=n=>tokens(n).filter(t=>!excluidas.has(t));
+  const subsecuencia=(corto,largo)=>{
+    let i=0;
+    for (const palabra of largo) if (palabra===corto[i]) i++;
+    return i===corto.length;
+  };
+  const distanciaUno=(a,b)=>{
+    if(a===b||Math.abs(a.length-b.length)>1)return false;
+    if(a.length===b.length){let errores=0;for(let i=0;i<a.length;i++)if(a[i]!==b[i]&&++errores>1)return false;return errores===1;}
+    const corto=a.length<b.length?a:b,largo=a.length<b.length?b:a;
+    let i=0,j=0,errores=0;
+    while(i<corto.length&&j<largo.length){if(corto[i]===largo[j]){i++;j++;}else{errores++;j++;if(errores>1)return false;}}
+    return true;
+  };
+  const varianteAbreviada=(corto,largo)=>{
+    const a=relevantes(corto),b=relevantes(largo);
+    // Exigir al menos nombre + apellido distintivos, nunca una palabra aislada.
+    // Un "Luis Alvarez" puede ser "Luis Manuel Alvarez Martinez".
+    // La unicidad del destino se comprueba más abajo contra el catálogo ENTERO.
+    if(a.length<2||a.length>=b.length||a.length>4||a.some(t=>t.length<3))return false;
+    if(a.join('').length<9||a.at(-1).length<5)return false;
+    return subsecuencia(a,b);
+  };
+  const varianteNombreConError=(a,b)=>{
+    const x=relevantes(a),y=relevantes(b);
+    if(x.length<3||x.length!==y.length||x.slice(-2).join(' ')!==y.slice(-2).join(' '))return false;
+    const dif=x.slice(0,-2).map((t,i)=>[t,y[i]]).filter(([u,v])=>u!==v);
+    return dif.length===1&&dif[0][0].length>=5&&dif[0][1].length>=5&&distanciaUno(...dif[0]);
+  };
+  const padre=new Map(nombres.map(n=>[n,n]));
+  const buscar=n=>{let x=n;while(padre.get(x)!==x)x=padre.get(x);return x;};
+  // Buscar parejas globalmente, con agencia compartida y nombre abreviado único.
+  // No emplear una similitud porcentual que fusione homónimos.
+  for(const corto of [...nombres].sort((a,b)=>a.length-b.length)) {
+    const posibles=nombres.filter(largo=>largo!==corto&&mismaAgencia(corto,largo)&&
+      (varianteAbreviada(corto,largo)||varianteNombreConError(corto,largo)));
+    const raices=[...new Set(posibles.map(buscar))];
+    if(raices.length!==1)continue;
+    const destino=raices[0];
+    // Confirmar la existencia de una pareja directa en el grupo de destino.
+    if(!nombres.some(n=>buscar(n)===destino&&
+       (varianteAbreviada(corto,n)||varianteNombreConError(corto,n))))continue;
+    padre.set(buscar(corto),destino);
+  }
+  return padre;
+}
+// Auditoría GLOBAL de identidades potencialmente repetidas: ninguna pareja
+// "por revisar" se fusiona automáticamente. Considera TODO el periodo cargado.
+function auditarNombresAsesores(grupos) {
+  const comunes=new Set(['de','del','la','las','los','el','y']);
+  const tokens=n=>nombreConcentrado(n).split(' ').filter(t=>t&&!comunes.has(t));
+  const candidatos=[];
+  const agenciaCompartida=(a,b)=>a.agencias_origen.some(ag=>b.agencias_origen.includes(ag));
+  for(let i=0;i<grupos.length;i++)for(let j=i+1;j<grupos.length;j++){
+    const a=grupos[i],b=grupos[j],x=tokens(a.nombre),y=tokens(b.nombre);
+    if(x.length<2||y.length<2)continue;
+    const mismaAgencia=agenciaCompartida(a,b);
+    const corto=x.length<=y.length?x:y,largo=x.length<=y.length?y:x;
+    const comun=corto.filter(t=>t.length>=4&&largo.includes(t));
+    const compartenDos=comun.length>=2;
+    const prefijo=x.slice(0,2).join(' ')===y.slice(0,2).join(' ');
+    const ultimosIguales=x.at(-1)===y.at(-1);
+    const contiene=corto.every((t,k)=>largo.some((u)=>u===t)) && corto.length<largo.length;
+    const coincidenciaRelevante=(compartenDos && (mismaAgencia||prefijo)) ||
+      (mismaAgencia && prefijo && (ultimosIguales || Math.min(x.length,y.length)>=3));
+    if(!coincidenciaRelevante)continue;
+    const tipo=contiene?'Nombre incompleto / distinto orden':prefijo?'Nombre o apellido diferente':'Coincidencia parcial';
+    candidatos.push({a,b,tipo,mismaAgencia,comunes:comun.length});
+  }
+  return candidatos.sort((x,y)=>Number(y.mismaAgencia)-Number(x.mismaAgencia)||y.comunes-x.comunes||
+    x.a.nombre.localeCompare(y.a.nombre,'es'));
+}
+
 function concentrarFilasAsesor(filas, ventasDeFila) {
   const grupos = new Map();
+  const equivalencias=clavesAsesoresConcentrados(filas);
+  const raiz=nombre=>{
+    let actual=claveConcentrado(nombre);
+    while(equivalencias.get(actual)&&equivalencias.get(actual)!==actual)actual=equivalencias.get(actual);
+    return actual;
+  };
   for (const fila of filas) {
-    const clave=claveConcentrado(fila.nombre);
+    const clave=raiz(fila.nombre);
     if (!clave) continue;
     if (!grupos.has(clave)) grupos.set(clave,[]);
     grupos.get(clave).push(fila);
@@ -592,6 +720,20 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   // y sus fichas; no altera los totales globales ni los reportes de otras secciones.
   const asesoresGlobales=concentrarFilasAsesor(registrosOriginales,ventas);
   const duplicadosUnificados=registrosOriginales.length-asesoresGlobales.length;
+  // Los candidatos no fusionados son un inventario para revisión, no "duplicados" confirmados.
+  const posiblesDuplicados=auditarNombresAsesores(asesoresGlobales);
+  const exportarAuditoriaNombres=()=>{
+    const cabeceras=['Estado','Motivo','Nombre A','Agencias A','Ventas nuevas A','Ventas usadas A','Entregas A','Citas A','Nombre B','Agencias B','Ventas nuevas B','Ventas usadas B','Entregas B','Citas B','Agencia compartida'];
+    const registros=posiblesDuplicados.map(({a,b,tipo,mismaAgencia})=>[
+      'REVISAR - NO FUSIONADO',tipo,a.nombre,a.agencias_origen.join(' | '),a.vn_unidades,a.vu_unidades,a.entregas,a.citas,
+      b.nombre,b.agencias_origen.join(' | '),b.vn_unidades,b.vu_unidades,b.entregas,b.citas,mismaAgencia?'Si':'No'
+    ]);
+    const contenido='\uFEFF'+[cabeceras,...registros].map(f=>f.map(csv).join(',')).join('\r\n');
+    const blob=new Blob([contenido],{type:'text/csv;charset=utf-8;'});
+    const url=URL.createObjectURL(blob);const link=document.createElement('a');
+    link.href=url;link.download=`auditoria_asesores_${anio}_${String(mes).padStart(2,'0')}.csv`;
+    document.body.appendChild(link);link.click();link.remove();URL.revokeObjectURL(url);
+  };
   const gruposAutorizados=[...new Set(registrosOriginales.map(f=>f.agencia))].sort((a,b)=>a.localeCompare(b,'es'));
   const agenciaElegida=esVW(agencia)?agencia:'';
   // Reutilizar los filtros superiores existentes, sin duplicarlos dentro del directorio.
@@ -672,6 +814,16 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
     <strong className="block text-[15px] xl:text-[15px] leading-[19px] font-extrabold text-[#001E50] tabular-nums break-words">{valor==null?'—':valor}</strong>
   </div>;
   const seccion=(nombre,subtitulo)=> <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1"><div><h3 className="font-vw-head font-extrabold text-[15px] md:text-[17px]">{nombre}</h3>{subtitulo&&<p className="text-[11px] text-slate-500">{subtitulo}</p>}</div></div>;
+  const ejercidasCredito=estados=>{
+    if(!estados||typeof estados!=='object'||Array.isArray(estados))return '—';
+    const entradas=Object.entries(estados);
+    if(!entradas.length)return '—';
+    // Solo se consideran estados literalmente 'Ejercida/o'. No se presupone
+    // que una autorización equivalga a un crédito ejercido o dispersado.
+    const seleccion=entradas.filter(([nombre])=>/\bejercid[ao]s?\b/i.test(normaliza(nombre)));
+    const cantidades=seleccion.map(([,valor])=>Number(valor));
+    return cantidades.every(Number.isFinite)?formato(cantidades.reduce((a,b)=>a+b,0)):'—';
+  };
   const autorizadasCredito=estados=>{
     if(!estados||typeof estados!=='object'||Array.isArray(estados))return '—';
     const entradas=Object.entries(estados);
@@ -704,6 +856,10 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-slate-500">{tarjetas.length} asesores en esta selección · filtros del reporte aplicados{duplicadosUnificados>0?` · ${duplicadosUnificados} registros integrados en fichas únicas`:''}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] text-slate-500">{posiblesDuplicados.length} parejas de nombres por revisar (todo el directorio)</span>
+            <button type="button" onClick={exportarAuditoriaNombres} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-[11px] font-semibold text-[#001E50] hover:bg-blue-50">Descargar auditoría CSV</button>
+          </div>
           <select aria-label="Ordenar asesores" value={orden} onChange={e=>setOrden(e.target.value)} className={`${CLASE_INPUT} text-sm`}><option value="ventas">Más ventas</option><option value="entregas">Más entregas</option><option value="citas">Más citas asistidas</option><option value="prospectos">Más prospectos</option></select>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -793,7 +949,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
                   {mini('Costo usados',dinero(valorVN(asesor,'vu_costo',estadoVN)))}
                   {mini('Utilidad usados',dinero(valorVN(asesor,'vu_utilidad',estadoVN)),{acento:true})}
                   {mini('Utilidad bruta estimada',dinero(utilidadBrutaAsesor(asesor,estadoVN)),{acento:true})}
-                  {mini('Utilidad de tomas',fuente?.indicadores_estado?.tomas?.disponible&&asesor.tomas_utilidad_bruta!=null?dinero(Number(asesor.tomas_utilidad_bruta)):'—',{acento:true})}
+                  <div className="min-w-0"><TomasDetalleDesplegable asesor={asesor} parametros={parametros} habilitado={Boolean(fuente?.indicadores_estado?.tomas?.disponible)} admin={admin} valor={fuente?.indicadores_estado?.tomas?.disponible&&asesor.tomas_utilidad_bruta!=null?dinero(Number(asesor.tomas_utilidad_bruta)):'—'}/></div>
                 </>}
               </div>
               <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
@@ -810,11 +966,12 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
                       autorizado/aprobado. No se consideran las ventas ni las cotizaciones. */}
                   <div className="rounded-md border border-blue-100 bg-blue-50/60 px-2 py-1">
                     <p className="text-[11px] font-bold text-[#001E50] mb-1">Solicitudes de crédito</p>
-                    <div className="grid grid-cols-2 gap-1">
+                    <div className="grid grid-cols-3 gap-1">
                       {mini('Ingresadas',asesor.creditos==null?'—':formato(asesor.creditos))}
                       {mini('Autorizadas',autorizadasCredito(asesor.estados_credito))}
+                      {mini('Ejercidas',ejercidasCredito(asesor.estados_credito))}
                     </div>
-                    <p className="text-[10px] leading-tight text-slate-500 mt-1">Autorizadas según estados registrados; “—” si no hay desglose.</p>
+                    <p className="text-[10px] leading-tight text-slate-500 mt-1">Autorizadas y ejercidas según los estados registrados; “—” si no hay desglose.</p>
                   </div>
                   {[["Estados de prospectos",asesor.estados_prospectos],["Tipos de actividad",asesor.tipos_actividad]].map(([titulo,datos])=><div key={titulo} className="flex items-start gap-2 rounded-md border border-slate-100 bg-white px-2 py-1"><span className="text-[11px] font-semibold text-slate-600 w-28 shrink-0">{titulo}</span><div className="flex-1 min-w-0">{chips(datos,99)}</div></div>)}
                 </div>
@@ -832,6 +989,96 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
       {error&&<p role="alert" className="text-xs text-red-700">{error}</p>}
     </div>
   </section>;
+}
+
+// V28.1: desglose de tomas en un dialogo accesible fuera del layout de la ficha.
+// Conserva la consulta de solo lectura, la atribucion por fila de origen y los permisos.
+function TomasDetalleDesplegable({asesor,parametros,habilitado,admin,valor}) {
+  const [abierto,setAbierto]=useState(false);
+  const tieneTomas=Number(asesor?.tomas_vendidas||0)>0;
+  return <div className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 min-w-0">
+    <button type="button" onClick={()=>setAbierto(true)} disabled={!habilitado||!tieneTomas}
+      aria-haspopup="dialog" aria-label={`Ver detalle de utilidad de tomas: ${valor}`}
+      className="w-full text-left disabled:cursor-default group">
+      <span className="flex items-center justify-between gap-1 text-[11px] text-slate-500">
+        Utilidad de tomas
+        {habilitado&&tieneTomas&&<ChevronRight size={13} className="text-blue-700 group-hover:translate-x-0.5 transition-transform"/>}
+      </span>
+      <strong className="block text-[15px] leading-[19px] text-[#001E50] tabular-nums">{valor}</strong>
+      {habilitado&&tieneTomas&&<span className="block mt-0.5 text-[10px] text-blue-700 font-semibold group-hover:underline">Ver {formato(asesor.tomas_vendidas)} {Number(asesor.tomas_vendidas)===1?'unidad vinculada':'unidades vinculadas'}</span>}
+    </button>
+    {abierto&&<TomasDetalleModal asesor={asesor} parametros={parametros} admin={admin} valor={valor} cerrar={()=>setAbierto(false)}/>}
+  </div>;
+}
+
+function TomasDetalleModal({asesor,parametros,admin,valor,cerrar}) {
+  const dialogo=useRef(null);
+  const [registros,setRegistros]=useState(null);
+  const [error,setError]=useState('');
+  const [intento,setIntento]=useState(0);
+  const fuentes=asesor?.registros_origen||[asesor].filter(Boolean);
+  const candidatas=fuentes.filter(f=>f.id&&Number(f.tomas_vendidas||0)>0);
+  const claveFuentes=candidatas.map(f=>`${f.agencia}|${f.id}`).join('::');
+  useEffect(()=>{
+    const nodo=dialogo.current;
+    if(!nodo)return;
+    if(!nodo.open)nodo.showModal();
+    return ()=>{if(nodo.open)nodo.close();};
+  },[]);
+  useEffect(()=>{
+    let activo=true;
+    setRegistros(null);setError('');
+    if(!candidatas.length){setRegistros([]);return()=>{activo=false};}
+    Promise.all(candidatas.map(f=>apiReporteAsesores.list({
+      ...parametros,agencia:f.agencia,detalle_tomas:'1',asesor_id:f.id,
+    }))).then(respuestas=>{
+      if(!activo)return;
+      if(respuestas.some(r=>!Array.isArray(r?.registros)))throw new Error('El backend no devolvio el desglose actualizado.');
+      const vistos=new Set();
+      const unicos=respuestas.flatMap(r=>r.registros).filter(r=>{
+        const clave=[r.vin,r.fecha_venta,r.factura].join('|');
+        if(vistos.has(clave))return false;
+        vistos.add(clave);return true;
+      });
+      setRegistros(unicos);
+    }).catch(e=>{if(activo)setError(e?.message||'No se pudo consultar el detalle.');});
+    return ()=>{activo=false};
+  },[claveFuentes,parametros?.anio,parametros?.mes,parametros?.desde,parametros?.hasta,intento]);
+  const totalDetalle=registros?.reduce((total,r)=>total+Number(r.utilidad||0),0)||0;
+  return createPortal(<dialog ref={dialogo} onCancel={e=>{e.preventDefault();cerrar();}}
+    aria-labelledby="titulo-modal-tomas" className="fixed inset-0 m-auto w-[min(94vw,560px)] max-h-[80dvh] rounded-xl border border-slate-200 bg-white p-0 text-[#001E50] shadow-2xl backdrop:bg-slate-950/50 overflow-hidden">
+    <div className="flex max-h-[80dvh] flex-col min-h-0">
+      <div className="shrink-0 flex items-start justify-between gap-2 border-b border-blue-100 bg-blue-50 px-3 py-2.5 sm:px-4">
+        <div className="min-w-0 space-y-0.5">
+          <h2 id="titulo-modal-tomas" className="font-bold text-sm sm:text-base">Unidades vinculadas a la utilidad de tomas</h2>
+          <p className="text-[11px] sm:text-xs text-slate-600 break-words">{asesor?.nombre||'Asesor'} · {formato(asesor?.tomas_vendidas||0)} {Number(asesor?.tomas_vendidas||0)===1?'toma vendida':'tomas vendidas'} en el periodo</p>
+          {admin&&<p className="text-base font-bold tabular-nums">{valor} <span className="text-xs font-normal text-slate-500">utilidad estimada total</span></p>}
+        </div>
+        <button type="button" autoFocus onClick={cerrar} className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600">Cerrar</button>
+      </div>
+      <div className="min-h-0 overflow-y-auto overscroll-contain p-3 sm:p-3.5 space-y-2">
+        {error?<div role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{error} <button type="button" onClick={()=>setIntento(n=>n+1)} className="ml-2 font-semibold underline">Reintentar</button></div>
+        :registros===null?<p role="status" className="py-8 text-center text-sm text-slate-600">Consultando VIN y facturas…</p>
+        :registros.length===0?<p className="py-8 text-center text-sm text-slate-600">No se encontraron operaciones elegibles para este periodo.</p>
+        :<>
+          <p className="text-xs text-slate-600">{formato(registros.length)} {registros.length===1?'unidad identificada':'unidades identificadas'} por VIN y factura. El monto es una estimación basada en los datos de ventas.</p>
+          {registros.map((r,i)=><article key={`${r.vin}-${r.factura}-${r.fecha_venta}-${i}`} className="rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm space-y-1.5">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+              <h3 className="font-bold text-sm">Unidad {i+1}</h3>
+              {admin&&<span className="text-sm font-bold text-blue-800 tabular-nums">{r.utilidad!=null?dinero(Number(r.utilidad)):'No calculable'}</span>}
+            </div>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] sm:text-xs">
+              <div className="sm:col-span-2 min-w-0"><dt className="text-slate-500">VIN completo</dt><dd className="mt-0.5 font-semibold font-mono break-all select-text">{r.vin||'Sin VIN'}</dd></div>
+              <div><dt className="text-slate-500">Factura</dt><dd className="font-semibold">{r.factura||'Sin numero'}</dd></div>
+              <div><dt className="text-slate-500">Fecha de venta</dt><dd className="font-semibold">{r.fecha_venta||'Sin fecha'}</dd></div>
+              <div className="sm:col-span-2"><dt className="text-slate-500">Fecha de referencia de la toma</dt><dd className="font-semibold">{r.fecha_base||'Sin fecha'}</dd></div>
+            </dl>
+          </article>)}
+          {admin&&<div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"><strong>Utilidad estimada de las unidades del detalle</strong><span className="font-bold text-base tabular-nums">{dinero(totalDetalle)}</span></div>}
+        </>}
+      </div>
+    </div>
+  </dialog>,document.body);
 }
 
 // Consulta de solo lectura. Detalles principales visibles en ficha sin modal.
