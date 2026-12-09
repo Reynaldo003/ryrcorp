@@ -816,6 +816,23 @@ export default function RegistroCredito() {
         });
     }, [solicitudes, filters, isAdmin, userAgencias, userTieneAgencia]);
 
+    // Resumen de solicitudes del periodo visible. No modifica el estado de los registros.
+    // "Autorizadas" y "Ejercidas" son estados actuales excluyentes, no acumulados.
+    const resumenEstadosCredito = useMemo(() => {
+        const normalizarEstado = (valor) => String(valor ?? "")
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .trim()
+            .toLowerCase();
+
+        return filtered.reduce((total, solicitud) => {
+            const estado = normalizarEstado(solicitud.estado_financiamiento);
+            if (estado === "autorizado") total.autorizadas += 1;
+            if (estado === "ejercido") total.ejercidas += 1;
+            return total;
+        }, { ingresadas: filtered.length, autorizadas: 0, ejercidas: 0 });
+    }, [filtered]);
+
     const sorted = useMemo(() => {
         const data = [...filtered];
         const { key, dir } = sort;
@@ -1211,6 +1228,23 @@ export default function RegistroCredito() {
                         </FilterBlock>
                     </div>
                 </div>
+            </div>
+
+            {/* Indicadores de los registros visibles; comparten los filtros de la tabla y las gráficas. */}
+            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3" aria-label="Resumen de solicitudes de crédito">
+                {[
+                    { titulo: "Ingresadas", cantidad: resumenEstadosCredito.ingresadas, descripcion: "Solicitudes registradas" },
+                    { titulo: "Autorizadas", cantidad: resumenEstadosCredito.autorizadas, descripcion: "Estado: Autorizado" },
+                    { titulo: "Ejercidas", cantidad: resumenEstadosCredito.ejercidas, descripcion: "Estado: Ejercido" },
+                ].map(({ titulo, cantidad, descripcion }) => (
+                    <div key={titulo} className="rounded-xl border border-[#131E5C]/15 bg-white px-4 py-3 shadow-sm">
+                        <div className="text-xs font-semibold text-slate-500">{titulo}</div>
+                        <div className="mt-1 text-2xl font-extrabold tabular-nums text-[#131E5C]">
+                            {loadingList ? "..." : cantidad.toLocaleString("es-MX")}
+                        </div>
+                        <div className="mt-1 text-[11px] text-slate-500">{descripcion}</div>
+                    </div>
+                ))}
             </div>
 
             {viewMode === "graficas" ? <GraficasSolicitudes rows={sorted} /> : null}
