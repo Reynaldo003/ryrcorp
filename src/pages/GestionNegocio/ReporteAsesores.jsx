@@ -1068,6 +1068,7 @@ function TomasDetalleModal({asesor,parametros,admin,valor,cerrar}) {
               {admin&&<span className="text-sm font-bold text-blue-800 tabular-nums">{r.utilidad!=null?dinero(Number(r.utilidad)):'No calculable'}</span>}
             </div>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] sm:text-xs">
+              <div className="sm:col-span-2 min-w-0"><dt className="text-slate-500">Vehículo (avalúo)</dt><dd className="mt-0.5 font-semibold break-words">{r.vehiculo||'No especificado en el avalúo'}</dd></div>
               <div className="sm:col-span-2 min-w-0"><dt className="text-slate-500">VIN completo</dt><dd className="mt-0.5 font-semibold font-mono break-all select-text">{r.vin||'Sin VIN'}</dd></div>
               <div><dt className="text-slate-500">Factura</dt><dd className="font-semibold">{r.factura||'Sin numero'}</dd></div>
               <div><dt className="text-slate-500">Fecha de venta</dt><dd className="font-semibold">{r.fecha_venta||'Sin fecha'}</dd></div>
