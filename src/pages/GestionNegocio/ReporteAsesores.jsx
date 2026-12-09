@@ -693,6 +693,8 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
                   {mini('Tráfico de piso',info('piso'))}
                   {mini('Créditos',info('creditos'))}
                   {mini('Avalúos',info('avaluos'))}
+                  {mini('Tomas cerradas',fuente?.indicadores_estado?.tomas?.disponible?info('tomas_cerradas'):'—')}
+                  {mini('Tomas vendidas',fuente?.indicadores_estado?.tomas?.disponible?info('tomas_vendidas'):'—')}
                   {mini('Ventas digitales',valorMetrica(asesor,'facturadas_digitales',fuente?.ventas_estado)==null?'—':info('facturadas_digitales'))}
                 </div>
               </section>
@@ -723,6 +725,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
                   {mini('Costo usados',dinero(valorVN(asesor,'vu_costo',estadoVN)))}
                   {mini('Utilidad usados',dinero(valorVN(asesor,'vu_utilidad',estadoVN)),{acento:true})}
                   {mini('Utilidad bruta estimada',dinero(utilidadBrutaAsesor(asesor,estadoVN)),{acento:true})}
+                  {mini('Utilidad de tomas',fuente?.indicadores_estado?.tomas?.disponible&&asesor.tomas_utilidad_bruta!=null?dinero(Number(asesor.tomas_utilidad_bruta)):'—',{acento:true})}
                 </>}
               </div>
               <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
