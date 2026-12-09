@@ -748,11 +748,30 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
     if(buscarExterno&&!normaliza(`${f.nombre} ${f.nombres_origen.join(' ')} ${f.agencias_origen.join(' ')}`).includes(normaliza(buscarExterno)))return false;
     return true;
   });
-  const ordenar=(a,b)=>{
-    const indicador=orden==='ventas'?ventas:orden==='entregas'?f=>n(f.entregas):orden==='citas'?f=>n(f.citas_asistidas):f=>n(f.prospectos);
-    return indicador(b)-indicador(a)||n(b.entregas)-n(a.entregas)||String(a.nombre||'').localeCompare(String(b.nombre||''),'es');
+  // V30: ordenar los perfiles por la métrica elegida, sin confundir la utilidad
+  // de venta con la utilidad atribuida a quien capturó la toma.
+  // El backend restringe los importes a usuarios autorizados; el selector
+  // también se oculta cuando esos importes no están disponibles.
+  const permisoUtilidadVentas=Boolean(estadoVN?.finanzas_permitidas && estadoVN?.disponible && estadoVN?.usadosDisponible);
+  const permisoUtilidadTomas=Boolean(admin && fuente?.indicadores_estado?.tomas?.disponible && estadoVN?.finanzas_permitidas);
+  const ordenActivo=orden==='utilidad_bruta'&&!permisoUtilidadVentas?'ventas':orden==='utilidad_tomas'&&!permisoUtilidadTomas?'ventas':orden;
+  const etiquetaRanking={ventas:'ventas',utilidad_bruta:'utilidad bruta de ventas',utilidad_tomas:'utilidad de tomas',entregas:'entregas',citas:'citas asistidas',prospectos:'prospectos'}[ordenActivo]||'ventas';
+  const valorRanking=f=>{
+    if(ordenActivo==='utilidad_bruta')return utilidadBrutaAsesor(f,estadoVN);
+    if(ordenActivo==='utilidad_tomas')return f.tomas_utilidad_bruta == null?null:Number(f.tomas_utilidad_bruta);
+    if(ordenActivo==='entregas')return n(f.entregas);
+    if(ordenActivo==='citas')return n(f.citas_asistidas);
+    if(ordenActivo==='prospectos')return n(f.prospectos);
+    return ventasDisponibles?ventas(f):null;
   };
-  const rankingTotal=[...asesoresGlobales].sort((a,b)=>ventas(b)-ventas(a)||n(b.entregas)-n(a.entregas)||String(a.nombre||'').localeCompare(String(b.nombre||''),'es'));
+  const ordenar=(a,b)=>{
+    const va=valorRanking(a),vb=valorRanking(b);
+    // Sin fuentes financieras completas: no equiparar datos ausentes a $0.
+    if(va==null&&vb!=null)return 1;
+    if(vb==null&&va!=null)return -1;
+    return (Number(vb||0)-Number(va||0)) || ventas(b)-ventas(a) || n(b.entregas)-n(a.entregas) || String(a.nombre||'').localeCompare(String(b.nombre||''),'es');
+  };
+  const rankingTotal=[...asesoresGlobales].sort(ordenar);
   const clasificacion=new Map(rankingTotal.map((f,i)=>[String(f.id),i+1]));
   const tarjetas=[...visibles].sort(ordenar);
   const asesor=asesoresGlobales.find(f=>String(f.id)===asesorId)||null;
@@ -860,7 +879,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
             <span className="text-[11px] text-slate-500">{posiblesDuplicados.length} parejas de nombres por revisar (todo el directorio)</span>
             <button type="button" onClick={exportarAuditoriaNombres} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-[11px] font-semibold text-[#001E50] hover:bg-blue-50">Descargar auditoría CSV</button>
           </div>
-          <select aria-label="Ordenar asesores" value={orden} onChange={e=>setOrden(e.target.value)} className={`${CLASE_INPUT} text-sm`}><option value="ventas">Más ventas</option><option value="entregas">Más entregas</option><option value="citas">Más citas asistidas</option><option value="prospectos">Más prospectos</option></select>
+          <select aria-label="Ordenar asesores" value={ordenActivo} onChange={e=>setOrden(e.target.value)} className={`${CLASE_INPUT} text-sm`}><option value="ventas">Más ventas</option>{permisoUtilidadVentas&&<option value="utilidad_bruta">Utilidad bruta</option>}{permisoUtilidadTomas&&<option value="utilidad_tomas">Utilidad de tomas</option>}<option value="entregas">Más entregas</option><option value="citas">Más citas asistidas</option><option value="prospectos">Más prospectos</option></select>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
           {tarjetas.map(f=>{
@@ -876,7 +895,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
                 <p className="text-[11px] font-semibold text-blue-700">Ver ficha de asesor →</p>
               </div>
               <div className="shrink-0 w-[104px] sm:w-[112px] 2xl:w-[108px] grid grid-cols-2 gap-1 text-center">
-                <div className="col-span-2 rounded-lg bg-[#001E50] px-2 py-1 text-white"><span className="block text-[9px] text-blue-100">Ventas totales</span><strong className="text-xl font-extrabold leading-5 tabular-nums">{ventasDisponibles?formato(ventas(f)):'—'}</strong></div>
+                <div className="col-span-2 rounded-lg bg-[#001E50] px-2 py-1 text-white"><span className="block text-[9px] text-blue-100">{ordenActivo==='utilidad_bruta'?'Utilidad bruta':ordenActivo==='utilidad_tomas'?'Utilidad de tomas':'Ventas totales'}</span><strong className={`${ordenActivo.startsWith('utilidad_')?'text-[12px] 2xl:text-[13px]':'text-xl'} font-extrabold leading-5 tabular-nums`}>{ordenActivo.startsWith('utilidad_')?dinero(valorRanking(f)):ventasDisponibles?formato(ventas(f)):'—'}</strong></div>
                 {[["Nuevos",nuevo],["Usados",usado],["Entregas",f.entregas],["Citas",f.citas]].map(([k,v])=><div key={k} className="rounded-md border border-slate-100 bg-slate-50 px-1 py-1"><span className="block text-[9px] text-slate-500">{k}</span><b className="block text-[12px] text-[#001E50]">{k==='Nuevos'||k==='Usados'?formatoVN(v,'n'):formato(v)}</b></div>)}
               </div>
             </button>;
@@ -895,7 +914,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
               <FotoAsesorV14 nombre={asesor.nombre} foto={fotoCompleta(fotoAsesor(asesor))} size="portada"/>
             </div>
             <div className="rounded-xl bg-white/95 border border-blue-100 p-2.5 shadow-sm">
-              <p className="text-[11px] uppercase font-extrabold tracking-wide text-blue-700">{ventasDisponibles?`#${clasificacion.get(String(asesor.id))} · Ranking de ventas`:'Desempeño comercial'}</p>
+              <p className="text-[11px] uppercase font-extrabold tracking-wide text-blue-700">{valorRanking(asesor)!=null?`#${clasificacion.get(String(asesor.id))} · Ranking por ${etiquetaRanking}`:'Desempeño comercial'}</p>
               <h2 className="font-vw-head font-extrabold text-lg lg:text-xl leading-snug break-words">{asesor.nombre}</h2>
               <p className="text-xs text-slate-500">{asesor.agencia} · {asesor.tipo_asesor||'Asesor comercial'}{asesor.agencias_origen?.length>1?` · ${asesor.agencias_origen.length} agencias`:''}</p>{asesor.numero_registros_origen>1&&<p className="mt-1 text-[10px] leading-tight text-blue-800" title={asesor.nombres_origen.join(' · ')}>{asesor.numero_registros_origen} registros integrados · {asesor.agencias_origen.join(', ')}</p>}
               <div className="mt-1.5 rounded-lg bg-[#001E50] text-white flex justify-between items-center px-2.5 py-1.5"><span className="text-xs font-semibold">Ventas totales</span><strong className="text-2xl font-extrabold tabular-nums">{ventasDisponibles?formato(ventas(asesor)):'—'}</strong></div>
@@ -995,7 +1014,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
 // Conserva la consulta de solo lectura, la atribucion por fila de origen y los permisos.
 function TomasDetalleDesplegable({asesor,parametros,habilitado,admin,valor}) {
   const [abierto,setAbierto]=useState(false);
-  const tieneTomas=Number(asesor?.tomas_vendidas||0)>0;
+  const tieneTomas=Number(asesor?.tomas_cerradas||0)>0;
   return <div className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 min-w-0">
     <button type="button" onClick={()=>setAbierto(true)} disabled={!habilitado||!tieneTomas}
       aria-haspopup="dialog" aria-label={`Ver detalle de utilidad de tomas: ${valor}`}
@@ -1005,7 +1024,7 @@ function TomasDetalleDesplegable({asesor,parametros,habilitado,admin,valor}) {
         {habilitado&&tieneTomas&&<ChevronRight size={13} className="text-blue-700 group-hover:translate-x-0.5 transition-transform"/>}
       </span>
       <strong className="block text-[15px] leading-[19px] text-[#001E50] tabular-nums">{valor}</strong>
-      {habilitado&&tieneTomas&&<span className="block mt-0.5 text-[10px] text-blue-700 font-semibold group-hover:underline">Ver {formato(asesor.tomas_vendidas)} {Number(asesor.tomas_vendidas)===1?'unidad vinculada':'unidades vinculadas'}</span>}
+      {habilitado&&tieneTomas&&<span className="block mt-0.5 text-[10px] text-blue-700 font-semibold group-hover:underline">Ver VIN de {formato(asesor.tomas_cerradas)} {Number(asesor.tomas_cerradas)===1?'toma cerrada':'tomas cerradas'}</span>}
     </button>
     {abierto&&<TomasDetalleModal asesor={asesor} parametros={parametros} admin={admin} valor={valor} cerrar={()=>setAbierto(false)}/>}
   </div>;
@@ -1017,7 +1036,7 @@ function TomasDetalleModal({asesor,parametros,admin,valor,cerrar}) {
   const [error,setError]=useState('');
   const [intento,setIntento]=useState(0);
   const fuentes=asesor?.registros_origen||[asesor].filter(Boolean);
-  const candidatas=fuentes.filter(f=>f.id&&Number(f.tomas_vendidas||0)>0);
+  const candidatas=fuentes.filter(f=>f.id&&Number(f.tomas_cerradas||0)>0);
   const claveFuentes=candidatas.map(f=>`${f.agencia}|${f.id}`).join('::');
   useEffect(()=>{
     const nodo=dialogo.current;
@@ -1036,7 +1055,7 @@ function TomasDetalleModal({asesor,parametros,admin,valor,cerrar}) {
       if(respuestas.some(r=>!Array.isArray(r?.registros)))throw new Error('El backend no devolvio el desglose actualizado.');
       const vistos=new Set();
       const unicos=respuestas.flatMap(r=>r.registros).filter(r=>{
-        const clave=[r.vin,r.fecha_venta,r.factura].join('|');
+        const clave=[r.vin,r.fecha_venta,r.factura,r.estado_venta].join('|');
         if(vistos.has(clave))return false;
         vistos.add(clave);return true;
       });
@@ -1051,7 +1070,7 @@ function TomasDetalleModal({asesor,parametros,admin,valor,cerrar}) {
       <div className="shrink-0 flex items-start justify-between gap-2 border-b border-blue-100 bg-blue-50 px-3 py-2.5 sm:px-4">
         <div className="min-w-0 space-y-0.5">
           <h2 id="titulo-modal-tomas" className="font-bold text-sm sm:text-base">Unidades vinculadas a la utilidad de tomas</h2>
-          <p className="text-[11px] sm:text-xs text-slate-600 break-words">{asesor?.nombre||'Asesor'} · {formato(asesor?.tomas_vendidas||0)} {Number(asesor?.tomas_vendidas||0)===1?'toma vendida':'tomas vendidas'} en el periodo</p>
+          <p className="text-[11px] sm:text-xs text-slate-600 break-words">{asesor?.nombre||'Asesor'} · {formato(asesor?.tomas_cerradas||0)} {Number(asesor?.tomas_cerradas||0)===1?'toma cerrada':'tomas cerradas'} en el periodo</p>
           {admin&&<p className="text-base font-bold tabular-nums">{valor} <span className="text-xs font-normal text-slate-500">utilidad estimada total</span></p>}
         </div>
         <button type="button" autoFocus onClick={cerrar} className="shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600">Cerrar</button>
@@ -1061,22 +1080,67 @@ function TomasDetalleModal({asesor,parametros,admin,valor,cerrar}) {
         :registros===null?<p role="status" className="py-8 text-center text-sm text-slate-600">Consultando VIN y facturas…</p>
         :registros.length===0?<p className="py-8 text-center text-sm text-slate-600">No se encontraron operaciones elegibles para este periodo.</p>
         :<>
-          <p className="text-xs text-slate-600">{formato(registros.length)} {registros.length===1?'unidad identificada':'unidades identificadas'} por VIN y factura. El monto es una estimación basada en los datos de ventas.</p>
+          <p className="text-xs text-slate-600">{formato(registros.length)} {registros.length===1?'VIN de toma cerrada':'VIN de tomas cerradas'}. Las ventas de VW_VN y de inventario con estado V, factura y operación única forman parte de la utilidad estimada; las demás requieren revisión.</p>
           {registros.map((r,i)=><article key={`${r.vin}-${r.factura}-${r.fecha_venta}-${i}`} className="rounded-lg border border-slate-200 bg-white px-3 py-2 shadow-sm space-y-1.5">
             <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
               <h3 className="font-bold text-sm">Unidad {i+1}</h3>
-              {admin&&<span className="text-sm font-bold text-blue-800 tabular-nums">{r.utilidad!=null?dinero(Number(r.utilidad)):'No calculable'}</span>}
+              {admin&&<span className="text-sm font-bold text-blue-800 tabular-nums">{r.utilidad!=null?dinero(Number(r.utilidad)):'Por confirmar'}</span>}
             </div>
+            <p className={`text-[11px] font-semibold ${['confirmada_vw_vn','confirmada_inventario'].includes(r.estado_venta)?'text-emerald-700':'text-amber-800'}`}>
+              {r.estado_venta==='confirmada_vw_vn'?'Venta confirmada · VW_VN':r.estado_venta==='confirmada_inventario'?'Venta registrada en inventario · estado V':r.estado_venta==='inventario_sin_importes'?'Venta en inventario · importes por revisar':r.estado_venta==='pendiente_validar_inventario'?'Movimiento usado en inventario · venta y utilidad pendientes de confirmar':r.estado_venta==='inventario_ambiguo'?'Varios movimientos de inventario · revisar':'Sin venta posterior confirmada'}
+            </p>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] sm:text-xs">
               <div className="sm:col-span-2 min-w-0"><dt className="text-slate-500">Vehículo (avalúo)</dt><dd className="mt-0.5 font-semibold break-words">{r.vehiculo||'No especificado en el avalúo'}</dd></div>
+              <div className="sm:col-span-2 min-w-0"><dt className="text-slate-500">Asesor que realizó la toma</dt><dd className="mt-0.5 font-semibold break-words">{r.asesor_toma||asesor?.nombre||'Sin identificar'}</dd></div>
+              <div className="sm:col-span-2 min-w-0"><dt className="text-slate-500">Asesor que vendió la unidad</dt><dd className="mt-0.5 font-semibold break-words">{r.asesor_vendedor|| (r.codigo_vendedor ? `Código ${r.codigo_vendedor} (nombre por verificar)` : 'No identificado')}</dd></div>
               <div className="sm:col-span-2 min-w-0"><dt className="text-slate-500">VIN completo</dt><dd className="mt-0.5 font-semibold font-mono break-all select-text">{r.vin||'Sin VIN'}</dd></div>
-              <div><dt className="text-slate-500">Factura</dt><dd className="font-semibold">{r.factura||'Sin numero'}</dd></div>
-              <div><dt className="text-slate-500">Fecha de venta</dt><dd className="font-semibold">{r.fecha_venta||'Sin fecha'}</dd></div>
+              <div><dt className="text-slate-500">{['confirmada_vw_vn','confirmada_inventario'].includes(r.estado_venta)?'Factura':'Referencia de factura en inventario'}</dt><dd className="font-semibold">{r.factura||'Sin número'}</dd></div>
+              <div><dt className="text-slate-500">{['confirmada_vw_vn','confirmada_inventario'].includes(r.estado_venta)?'Fecha de venta':'Fecha de movimiento'}</dt><dd className="font-semibold">{r.fecha_venta||'Sin fecha'}</dd></div>
               <div className="sm:col-span-2"><dt className="text-slate-500">Fecha de referencia de la toma</dt><dd className="font-semibold">{r.fecha_base||'Sin fecha'}</dd></div>
             </dl>
           </article>)}
-          {admin&&<div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"><strong>Utilidad estimada de las unidades del detalle</strong><span className="font-bold text-base tabular-nums">{dinero(totalDetalle)}</span></div>}
+          {admin&&<div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"><strong>Utilidad estimada de las ventas confirmadas</strong><span className="font-bold text-base tabular-nums">{dinero(totalDetalle)}</span></div>}
         </>}
+      </div>
+    </div>
+  </dialog>,document.body);
+}
+
+// V32: todas las operaciones de venta del asesor, visibles bajo demanda.
+// Solo reutiliza el detalle de ventas existente; no transforma operaciones en tomas.
+function VinVentasListadoModal({asesor,tipo,registros,cerrar}) {
+  const dialogo=useRef(null);
+  const etiqueta=tipo==='nuevos'?'nuevos':'usados';
+  useEffect(()=>{
+    const nodo=dialogo.current;
+    if(!nodo)return;
+    if(!nodo.open)nodo.showModal();
+    return()=>{if(nodo.open)nodo.close();};
+  },[]);
+  return createPortal(<dialog ref={dialogo} onCancel={e=>{e.preventDefault();cerrar();}}
+    aria-labelledby="titulo-modal-ventas-vin"
+    className="fixed inset-0 m-auto w-[min(94vw,620px)] max-h-[80dvh] rounded-xl border border-slate-200 bg-white p-0 text-[#001E50] shadow-2xl backdrop:bg-slate-950/50 overflow-hidden">
+    <div className="flex max-h-[80dvh] min-h-0 flex-col">
+      <header className="shrink-0 flex items-start justify-between gap-3 border-b border-blue-100 bg-blue-50 px-4 py-3">
+        <div className="min-w-0">
+          <h2 id="titulo-modal-ventas-vin" className="font-bold text-sm sm:text-base">VIN y facturas · Ventas de {etiqueta}</h2>
+          <p className="mt-0.5 text-xs text-slate-600 break-words">{asesor?.nombre||'Asesor'} · {formato(registros.length)} operaciones en el periodo</p>
+        </div>
+        <button type="button" autoFocus onClick={cerrar} className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-slate-100">Cerrar</button>
+      </header>
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4 space-y-2">
+        {registros.map((r,i)=><article key={`${r.vin||''}-${r.factura||''}-${r.fecha||''}-${i}`} className="rounded-lg border border-slate-200 bg-white p-3 shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-1.5 text-xs">
+            <strong>Operación {i+1}</strong>
+            <span className="text-slate-500">{r.fecha?String(r.fecha).slice(0,10):'Fecha no disponible'}</span>
+          </div>
+          <dl className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-2 text-xs">
+            <div className="sm:col-span-2 min-w-0"><dt className="text-slate-500">Vehículo / modelo</dt><dd className="font-semibold break-words">{r.modelo||'Sin modelo registrado'}</dd></div>
+            <div className="sm:col-span-2 min-w-0"><dt className="text-slate-500">VIN completo</dt><dd className="font-semibold font-mono select-text break-all">{r.vin||'Sin VIN'}</dd></div>
+            <div><dt className="text-slate-500">Factura</dt><dd className="font-semibold">{[r.serie,r.factura].filter(Boolean).join(' · ')||'Sin número'}</dd></div>
+            <div><dt className="text-slate-500">Fecha de facturación</dt><dd className="font-semibold">{r.fecha?String(r.fecha).slice(0,10):'Sin fecha'}</dd></div>
+          </dl>
+        </article>)}
       </div>
     </div>
   </dialog>,document.body);
@@ -1087,12 +1151,13 @@ function TomasDetalleModal({asesor,parametros,admin,valor,cerrar}) {
 function VinAsesorCompacto({asesor,estadoVN,parametros}) {
   const [datos,setDatos]=useState({nuevos:null,usados:null});
   const [errores,setErrores]=useState({});
+  const [modalVentas,setModalVentas]=useState(null);
   const nuevos=Number(valorVN(asesor,'vn_unidades',estadoVN))||0;
   const usados=Number(valorVN(asesor,'vu_unidades',estadoVN))||0;
   const claveFuentesDetalle=(asesor?.registros_origen||[asesor].filter(Boolean)).map(f=>`${f.id}@${f.agencia}:${f.vn_unidades}/${f.vu_unidades}`).join('|');
   useEffect(()=>{
     let vivo=true;
-    setDatos({nuevos:null,usados:null});setErrores({});
+    setDatos({nuevos:null,usados:null});setErrores({});setModalVentas(null);
     if(!asesor?.id||!parametros)return()=>{vivo=false};
     const fuentes=asesor.registros_origen||[asesor];
     for(const [tipo,k,cantidad] of [['nuevos','vn_unidades',nuevos],['usados','vu_unidades',usados]]){
@@ -1111,11 +1176,18 @@ function VinAsesorCompacto({asesor,estadoVN,parametros}) {
       <div className="flex-1 min-w-0">
         {!total?<span className="text-slate-400">Sin ventas</span>:errores[tipo]?<span className="text-amber-700">Detalle no disponible</span>:!datos[tipo]?<span className="text-slate-500">Consultando…</span>:<>
           {(datos[tipo].registros||[]).slice(0,2).map((r,i)=><div key={i} className="truncate" title={[r.vin,r.factura,r.modelo].filter(Boolean).join(' · ')}><b>{r.vin||'Sin VIN'}</b>{r.factura?` · Fact. ${r.factura}`:''}{r.modelo?` · ${r.modelo}`:''}</div>)}
-          {datos[tipo].registros.length>2&&<span className="font-semibold text-slate-500">+{datos[tipo].registros.length-2} operaciones adicionales</span>}
+          {datos[tipo].registros.length>0&&<button type="button" onClick={()=>setModalVentas(tipo)}
+            className="mt-1 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-[10px] font-semibold text-blue-800 hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-blue-600"
+            aria-label={`Ver las ${datos[tipo].registros.length} operaciones de ${etiqueta.toLowerCase()} de ${asesor?.nombre||'este asesor'}`}>
+            Ver {datos[tipo].registros.length===1?'la operación':`las ${formato(datos[tipo].registros.length)} operaciones`}
+            <ChevronRight size={12}/>
+          </button>}
           {!datos[tipo].registros.length&&<span>Sin registros detallados</span>}
         </>}
       </div>
     </div>)}
+    {modalVentas&&datos[modalVentas]?.registros?.length>0&&<VinVentasListadoModal
+      asesor={asesor} tipo={modalVentas} registros={datos[modalVentas].registros} cerrar={()=>setModalVentas(null)}/>}
   </div>;
 }
 
