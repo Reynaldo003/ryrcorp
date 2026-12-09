@@ -492,12 +492,91 @@ function FotoAsesorV14({nombre,foto,size='normal'}) {
   </div>;
 }
 
+// CONCENTRADO_ASESORES_V27: une las cifras de las filas originales SIN modificar
+// la API, ni sumar porcentajes/promedios. Cada fila queda disponible para detalles.
+// Variantes ortográficas no inequívocas requieren un alias explícitamente validado.
+const nombreConcentrado = valor => normaliza(valor)
+  .replace(/[^a-z0-9\s]/g,' ').replace(/\s+/g,' ').trim();
+const ALIAS_ASESORES_CONFIRMADOS = Object.freeze({});
+const claveConcentrado = valor => ALIAS_ASESORES_CONFIRMADOS[nombreConcentrado(valor)] || nombreConcentrado(valor);
+const CAMPOS_SUMABLES_CONCENTRADO = [
+  'prospectos','prospectos_calificados','prospectos_cotizados','citas','citas_asistidas',
+  'pruebas','pruebas_realizadas','entregas','entregas_programadas','piso','creditos',
+  'avaluos','actividades','facturadas_digitales','facturadas','contactos_humanos',
+  'entregas_digitales','vn_unidades','vn_ingresos','vn_costo','vn_vwfs',
+  'vu_unidades','vu_ingresos','vu_costo','tomas_cerradas','tomas_vendidas',
+  'tomas_utilidad_bruta','sf_prospectos','sf_calificados','sf_cotizaciones',
+  'sf_procesos','sf_cerrados','sf_vinculados','sf_detalles','sf_ganados',
+  'sf_financiados','sf_pruebas','sf_pruebas_realizadas','sf_act_prospectos',
+  'sf_act_procesos','sf_act_prospectos_cerradas','sf_act_procesos_cerradas',
+  'sf_facturas','sf_entregas','sf_facturado','sf_previsto','sf_oportunidades',
+  'sf_monto_financiar','sf_valor_entregas','sf_horas_suma','sf_horas_n',
+  'jd_encuestas','jd_completadas','jd_promotores','jd_neutrales','jd_detractores',
+  'vn_stock_muestra','vu_stock_muestra'
+];
+const DESGLOSES_SUMABLES_CONCENTRADO = [
+  'tipos_actividad','estados_credito','estados_prospectos','formas_pago',
+  'estados_buro','vn_modelos','vn_formas_pago','sf_estados','sf_etapas',
+  'sf_tipos_actividad','semanas'
+];
+function unirMapaNumerico(destino, origen) {
+  for (const [clave,valor] of Object.entries(origen || {})) {
+    if (valor && typeof valor==='object' && !Array.isArray(valor)) {
+      destino[clave] = unirMapaNumerico({...destino[clave]}, valor);
+    } else if (valor != null && Number.isFinite(Number(valor))) {
+      destino[clave] = Number(destino[clave] || 0) + Number(valor);
+    }
+  }
+  return destino;
+}
+function concentrarFilasAsesor(filas, ventasDeFila) {
+  const grupos = new Map();
+  for (const fila of filas) {
+    const clave=claveConcentrado(fila.nombre);
+    if (!clave) continue;
+    if (!grupos.has(clave)) grupos.set(clave,[]);
+    grupos.get(clave).push(fila);
+  }
+  return [...grupos.values()].map(grupo=>{
+    const ordenados=[...grupo].sort((a,b)=>
+      (ventasDeFila(b)*8+Number(b.entregas||0)*3+Number(b.citas||0))-
+      (ventasDeFila(a)*8+Number(a.entregas||0)*3+Number(a.citas||0)) ||
+      String(a.id).localeCompare(String(b.id)));
+    const principal=ordenados[0];
+    const resultado={...principal, registros_origen:grupo, numero_registros_origen:grupo.length,
+      agencias_origen:[...new Set(grupo.map(f=>f.agencia).filter(Boolean))],
+      nombres_origen:[...new Set(grupo.map(f=>f.nombre).filter(Boolean))],
+      es_digital:grupo.some(f=>f.es_digital),
+      tiene_actividad_piso:grupo.some(f=>!f.es_digital),
+      business:[...new Set(grupo.flatMap(f=>String(f.business||'').split(' / ').filter(x=>x&&x!=='Sin clasificar')))].join(' / ')||'Sin clasificar'};
+    for (const campo of CAMPOS_SUMABLES_CONCENTRADO) {
+      const disponibles=grupo.map(f=>f[campo]).filter(v=>v!==null&&v!==undefined);
+      resultado[campo]=disponibles.length ? disponibles.reduce((total,v)=>total+Number(v||0),0) : null;
+    }
+    for (const campo of DESGLOSES_SUMABLES_CONCENTRADO) {
+      resultado[campo]=grupo.reduce((acc,f)=>unirMapaNumerico(acc,f[campo]),{});
+    }
+    const completadas=Number(resultado.jd_completadas||0);
+    resultado.jd_satisfaccion=completadas ? grupo.reduce((total,f)=>
+      total+Number(f.jd_satisfaccion||0)*Number(f.jd_completadas||0),0)/completadas : null;
+    const respuestas=Number(resultado.jd_promotores||0)+Number(resultado.jd_neutrales||0)+Number(resultado.jd_detractores||0);
+    resultado.jd_nps=respuestas ? 100*(Number(resultado.jd_promotores||0)-Number(resultado.jd_detractores||0))/respuestas : null;
+    for (const prefijo of ['vn','vu']) {
+      const muestra=Number(resultado[`${prefijo}_stock_muestra`]||0);
+      resultado[`${prefijo}_stock_dias`]=muestra ? grupo.reduce((acc,f)=>
+        acc+Number(f[`${prefijo}_stock_dias`]||0)*Number(f[`${prefijo}_stock_muestra`]||0),0)/muestra : null;
+    }
+    return resultado;
+  });
+}
+
 function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,mes,loading,error,estadoVN,parametros,abrirVentas,onFichaChange,buscarExterno,setBuscarExterno,tipoExterno,setTipoExterno,businessExterno,setBusinessExterno}) {
   const {user,token}=useAuth();
   const admin=String(user?.rol||user?.nombre_rol||'').toLowerCase().trim()==='administrador';
   const [vista,setVista]=useState('comercial');
   const [asesorId,setAsesorId]=useState('');
   const [orden,setOrden]=useState('ventas');
+  const [segmentoAsesores,setSegmentoAsesores]=useState('piso');
   const [fotosDirectorio,setFotosDirectorio]=useState({});
   const [errorFotos,setErrorFotos]=useState('');
   const [subiendo,setSubiendo]=useState(false);
@@ -509,38 +588,22 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   const ventasDisponibles=Boolean(estadoVN?.disponible||estadoVN?.usadosDisponible);
   const ventas=f=>(estadoVN?.disponible?n(valorVN(f,'vn_unidades',estadoVN)):0)+(estadoVN?.usadosDisponible?n(valorVN(f,'vu_unidades',estadoVN)):0);
   const registrosOriginales=(fuente?.asesores||[]).filter(f=>!f.sin_asignar&&f.id!=null&&esVW(f.agencia));
-  // El mismo asesor puede venir asociado a varias agencias. La depuración es SOLO visual:
-  // nunca sumamos las filas, ni cambiamos los identificadores reales del backend.
-  // Si no hay un identificador único de persona, agrupamos por nombre completo normalizado
-  // y preferimos la fila con mayor evidencia de actividad. Se conserva la agencia de esa fila.
-  const pesoRegistro=f=>{
-    const unidades=ventas(f);
-    return unidades*8+n(f.citas)*1+n(f.citas_asistidas)*2+n(f.entregas)*3+
-      n(f.pruebas)+n(f.sf_prospectos)*0.1+n(f.prospectos)*0.1+
-      n(f.vn_unidades)*0.01+n(f.vu_unidades)*0.01;
-  };
-  const porPersona=new Map();
-  for(const fila of registrosOriginales){
-    const clave=normaliza(fila.nombre).replace(/\s+/g,' ');
-    if(!clave)continue;
-    const anterior=porPersona.get(clave);
-    if(!anterior||pesoRegistro(fila)>pesoRegistro(anterior)||
-       (pesoRegistro(fila)===pesoRegistro(anterior)&&ventas(fila)>ventas(anterior))){
-      porPersona.set(clave,fila);
-    }
-  }
-  const asesoresGlobales=[...porPersona.values()];
-  const duplicadosOmitidos=registrosOriginales.length-asesoresGlobales.length;
+  // Los datos del backend siguen intactos. El concentrado solo afecta estas tarjetas
+  // y sus fichas; no altera los totales globales ni los reportes de otras secciones.
+  const asesoresGlobales=concentrarFilasAsesor(registrosOriginales,ventas);
+  const duplicadosUnificados=registrosOriginales.length-asesoresGlobales.length;
   const gruposAutorizados=[...new Set(registrosOriginales.map(f=>f.agencia))].sort((a,b)=>a.localeCompare(b,'es'));
   const agenciaElegida=esVW(agencia)?agencia:'';
   // Reutilizar los filtros superiores existentes, sin duplicarlos dentro del directorio.
   const visibles=asesoresGlobales.filter(f=>{
-    if(agenciaElegida&&f.agencia!==agenciaElegida)return false;
+    if(agenciaElegida&&!f.agencias_origen.includes(agenciaElegida))return false;
     if(businessExterno&&!(f.business||'Sin clasificar').split(' / ').includes(businessExterno))return false;
     if(tipoExterno==='sin_asignar')return false;
     if(tipoExterno==='digital'&&!f.es_digital)return false;
-    if(tipoExterno==='otros'&&f.es_digital)return false;
-    if(buscarExterno&&!normaliza(`${f.nombre} ${f.agencia}`).includes(normaliza(buscarExterno)))return false;
+    if(tipoExterno==='otros'&&!f.tiene_actividad_piso)return false;
+    if(segmentoAsesores==='piso'&&!f.tiene_actividad_piso)return false;
+    if(segmentoAsesores==='digital'&&!f.es_digital)return false;
+    if(buscarExterno&&!normaliza(`${f.nombre} ${f.nombres_origen.join(' ')} ${f.agencias_origen.join(' ')}`).includes(normaliza(buscarExterno)))return false;
     return true;
   });
   const ordenar=(a,b)=>{
@@ -557,7 +620,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   // No se utiliza f.id como identificador persistente, pues su estabilidad
   // entre meses no ha sido certificada por el endpoint del reporte.
   const claveFoto=f=>`${normaliza(f?.agencia)}|${normaliza(f?.nombre)}`;
-  const fotoAsesor=f=>fotosDirectorio[claveFoto(f)]||'';
+  const fotoAsesor=f=>fotosDirectorio[claveFoto(f)]||f?.registros_origen?.map(claveFoto).map(k=>fotosDirectorio[k]).find(Boolean)||'';
   useEffect(()=>{
     if(!token)return;
     let vigente=true;
@@ -603,7 +666,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   const info=k=>formato(asesor?.[k]);
   const alAbrirAsesor=id=>{setAsesorId(String(id));onFichaChange?.(true);window.scrollTo?.({top:0,behavior:'instant'});};
   const regreso=()=>{setAsesorId('');setDesglose(null);onFichaChange?.(false);window.scrollTo?.({top:0,behavior:'instant'});};
-  const reiniciar=()=>{setAsesorId('');setDesglose(null);setOrden('ventas');setAgencia('');setBuscarExterno?.('');setTipoExterno?.('');setBusinessExterno?.('');onFichaChange?.(false);};
+  const reiniciar=()=>{setAsesorId('');setDesglose(null);setOrden('ventas');setSegmentoAsesores('piso');setAgencia('');setBuscarExterno?.('');setTipoExterno?.('');setBusinessExterno?.('');onFichaChange?.(false);};
   const mini=(etiqueta,valor,{acento=false}={})=><div className={`min-w-0 rounded-lg border px-2 py-1 ${acento?'border-blue-200 bg-blue-50':'border-slate-200 bg-white'}`}>
     <p className="text-[11px] leading-[13px] text-slate-500">{etiqueta}</p>
     <strong className="block text-[15px] xl:text-[15px] leading-[19px] font-extrabold text-[#001E50] tabular-nums break-words">{valor==null?'—':valor}</strong>
@@ -635,7 +698,12 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
           <button type="button" onClick={reiniciar} className="inline-flex gap-2 items-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold shadow-sm hover:bg-blue-50"><RefreshCw size={15}/> Restablecer</button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-slate-500">{tarjetas.length} asesores en esta selección · filtros del reporte aplicados{duplicadosOmitidos>0?` · ${duplicadosOmitidos} registros repetidos ocultos`:''}</p>
+          <div role="group" aria-label="Mostrar asesores" className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
+            {[['piso','Asesores de piso'],['digital','Asesores digitales'],['todos','Todos los asesores']].map(([valor,etiqueta])=><button key={valor} type="button" aria-pressed={segmentoAsesores===valor} onClick={()=>{setSegmentoAsesores(valor);setAsesorId('');}} className={`rounded-lg px-3 py-2 text-xs sm:text-sm font-bold transition ${segmentoAsesores===valor?'bg-[#001E50] text-white shadow-sm':'bg-transparent text-[#001E50] hover:bg-white'}`}>{etiqueta}</button>)}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-slate-500">{tarjetas.length} asesores en esta selección · filtros del reporte aplicados{duplicadosUnificados>0?` · ${duplicadosUnificados} registros integrados en fichas únicas`:''}</p>
           <select aria-label="Ordenar asesores" value={orden} onChange={e=>setOrden(e.target.value)} className={`${CLASE_INPUT} text-sm`}><option value="ventas">Más ventas</option><option value="entregas">Más entregas</option><option value="citas">Más citas asistidas</option><option value="prospectos">Más prospectos</option></select>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -648,7 +716,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap gap-1 items-center"><span className="text-[11px] font-extrabold text-blue-700">#{String(puesto).padStart(2,'0')}</span>{puesto<=3&&<span className="text-[10px] text-amber-700 font-semibold">{puesto===1?'🏆 1.er lugar':puesto===2?'🥈 2.º lugar':'🥉 3.er lugar'}</span>}</div>
                 <p className="font-vw-head font-extrabold text-[12px] 2xl:text-[13px] text-[#001E50] leading-tight break-words group-hover:text-blue-700">{f.nombre}</p>
-                <p className="text-[11px] text-slate-500">{f.agencia}{f.tipo_asesor?` · ${f.tipo_asesor}`:''}</p>
+                <p className="text-[11px] text-slate-500">{f.agencia}{f.agencias_origen.length>1?` · +${f.agencias_origen.length-1} agencias`:''}{f.tipo_asesor?` · ${f.tipo_asesor}`:''}</p>
                 <p className="text-[11px] font-semibold text-blue-700">Ver ficha de asesor →</p>
               </div>
               <div className="shrink-0 w-[104px] sm:w-[112px] 2xl:w-[108px] grid grid-cols-2 gap-1 text-center">
@@ -673,7 +741,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
             <div className="rounded-xl bg-white/95 border border-blue-100 p-2.5 shadow-sm">
               <p className="text-[11px] uppercase font-extrabold tracking-wide text-blue-700">{ventasDisponibles?`#${clasificacion.get(String(asesor.id))} · Ranking de ventas`:'Desempeño comercial'}</p>
               <h2 className="font-vw-head font-extrabold text-lg lg:text-xl leading-snug break-words">{asesor.nombre}</h2>
-              <p className="text-xs text-slate-500">{asesor.agencia} · {asesor.tipo_asesor||'Asesor comercial'}</p>
+              <p className="text-xs text-slate-500">{asesor.agencia} · {asesor.tipo_asesor||'Asesor comercial'}{asesor.agencias_origen?.length>1?` · ${asesor.agencias_origen.length} agencias`:''}</p>{asesor.numero_registros_origen>1&&<p className="mt-1 text-[10px] leading-tight text-blue-800" title={asesor.nombres_origen.join(' · ')}>{asesor.numero_registros_origen} registros integrados · {asesor.agencias_origen.join(', ')}</p>}
               <div className="mt-1.5 rounded-lg bg-[#001E50] text-white flex justify-between items-center px-2.5 py-1.5"><span className="text-xs font-semibold">Ventas totales</span><strong className="text-2xl font-extrabold tabular-nums">{ventasDisponibles?formato(ventas(asesor)):'—'}</strong></div>
               {admin&&<div className="mt-2"><input ref={inputFoto} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e=>{const archivo=e.target.files?.[0];e.target.value='';if(archivo)cambiarFoto(archivo);}}/><button disabled={subiendo} type="button" onClick={()=>inputFoto.current?.click()} className="w-full rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold hover:bg-blue-100 disabled:opacity-50">{subiendo?'Guardando foto…':fotoAsesor(asesor)?'Cambiar fotografía':'Agregar fotografía'}</button></div>}
             </div>
@@ -773,18 +841,22 @@ function VinAsesorCompacto({asesor,estadoVN,parametros}) {
   const [errores,setErrores]=useState({});
   const nuevos=Number(valorVN(asesor,'vn_unidades',estadoVN))||0;
   const usados=Number(valorVN(asesor,'vu_unidades',estadoVN))||0;
+  const claveFuentesDetalle=(asesor?.registros_origen||[asesor].filter(Boolean)).map(f=>`${f.id}@${f.agencia}:${f.vn_unidades}/${f.vu_unidades}`).join('|');
   useEffect(()=>{
     let vivo=true;
     setDatos({nuevos:null,usados:null});setErrores({});
     if(!asesor?.id||!parametros)return()=>{vivo=false};
+    const fuentes=asesor.registros_origen||[asesor];
     for(const [tipo,k,cantidad] of [['nuevos','vn_unidades',nuevos],['usados','vu_unidades',usados]]){
       if(cantidad<=0)continue;
-      apiReporteAsesores.list({...parametros,agencia:asesor.agencia,detalle_venta:k,asesor_id:asesor.id})
-        .then(res=>{if(vivo){if(!Array.isArray(res?.registros))throw new Error('No se recibió detalle');setDatos(p=>({...p,[tipo]:res}));}})
+      const fuentesConVentas=fuentes.filter(f=>Number(f[k]||0)>0);
+      Promise.all(fuentesConVentas.map(f=>apiReporteAsesores.list({...parametros,agencia:f.agencia,detalle_venta:k,asesor_id:f.id})))
+        .then(respuestas=>{if(!vivo)return;if(respuestas.some(r=>!Array.isArray(r?.registros)))throw new Error('No se recibió detalle');
+          setDatos(p=>({...p,[tipo]:{registros:respuestas.flatMap(r=>r.registros)}}));})
         .catch(()=>{if(vivo)setErrores(p=>({...p,[tipo]:true}));});
     }
     return()=>{vivo=false};
-  },[asesor?.id,asesor?.agencia,parametros?.anio,parametros?.mes,parametros?.desde,parametros?.hasta,nuevos,usados]);
+  },[claveFuentesDetalle,parametros?.anio,parametros?.mes,parametros?.desde,parametros?.hasta,nuevos,usados]);
   return <div className="space-y-1 text-[11px]">
     {[['nuevos','Nuevos',nuevos],['usados','Usados',usados]].map(([tipo,etiqueta,total])=><div key={tipo} className="flex gap-1 items-start">
       <span className="font-bold text-blue-800 min-w-[47px]">{etiqueta} ({total}):</span>
