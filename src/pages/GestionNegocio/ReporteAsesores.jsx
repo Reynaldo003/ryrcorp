@@ -358,7 +358,7 @@ function ReporteContenido() {
     const url = URL.createObjectURL(new Blob(['\uFEFF',contenido],{type:'text/csv;charset=utf-8;'}));
     const a = document.createElement('a'); a.href=url; a.download=`Reporte_Asesores_${anio}_${mes}_${agencia || 'Todas'}.csv`; a.click(); URL.revokeObjectURL(url);
   };
-  return <main className={`bg-slate-50 ${fichaExclusiva?'p-2 lg:p-3 lg:min-h-[calc(100dvh-112px)] lg:overflow-visible':'min-h-screen p-4 md:p-6'} space-y-4 text-[#001E50] font-vw-text`}>
+  return <main className={`bg-slate-50 ${fichaExclusiva?'p-2 lg:p-2 min-h-0 overflow-hidden':'min-h-screen p-4 md:p-6'} space-y-4 text-[#001E50] font-vw-text`}>
     {!fichaExclusiva&&<><section className="rounded-2xl bg-[#001E50] p-5 md:p-7 text-white flex flex-wrap justify-between items-center gap-4 shadow-sm">
       <div><div className="text-base text-sky-300 uppercase tracking-widest font-bold"></div><h1 className="text-2xl md:text-3xl font-vw-head font-extrabold mt-1">Reporte por asesores</h1><p className="text-base text-blue-100 mt-1"></p></div>
       <button type="button" onClick={exportar} disabled={loading || !filas.length} className="flex items-center gap-2 bg-white text-[#001E50] px-4 py-2 rounded-lg font-bold text-base disabled:opacity-50"><FileDown size={17}/> Exportar CSV (Excel)</button>
@@ -926,15 +926,46 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
     abrirVentas({id:asesor.id,nombre:asesor.nombre,agencia:asesor.agencia,indicador:k,titulo:k==='vn_unidades'?'Ventas nuevos':'Ventas usados',cantidad:valorVN(asesor,k,estadoVN),params:{...parametros,agencia:asesor.agencia}});
   };
   const [desglose,setDesglose]=useState(null);
+  const [detallesKpiAbiertos,setDetallesKpiAbiertos]=useState(false);
   const info=k=>formato(asesor?.[k]);
-  const alAbrirAsesor=id=>{setAsesorId(String(id));onFichaChange?.(true);window.scrollTo?.({top:0,behavior:'instant'});};
-  const regreso=()=>{setAsesorId('');setDesglose(null);onFichaChange?.(false);window.scrollTo?.({top:0,behavior:'instant'});};
+  const alAbrirAsesor=id=>{setDetallesKpiAbiertos(false);setAsesorId(String(id));onFichaChange?.(true);window.scrollTo?.({top:0,behavior:'instant'});};
+  const regreso=()=>{setDetallesKpiAbiertos(false);setAsesorId('');setDesglose(null);onFichaChange?.(false);window.scrollTo?.({top:0,behavior:'instant'});};
   const reiniciar=()=>{setAsesorId('');setDesglose(null);setOrden('ventas');setSegmentoAsesores('piso');setAgencia('');setBuscarExterno?.('');setTipoExterno?.('');setBusinessExterno?.('');onFichaChange?.(false);};
-  const mini=(etiqueta,valor,{acento=false}={})=><div className={`min-w-0 rounded-lg border px-2 py-1 ${acento?'border-blue-200 bg-blue-50':'border-slate-200 bg-white'}`}>
-    <p className="text-[11px] leading-[13px] text-slate-500">{etiqueta}</p>
-    <strong className="block text-[15px] xl:text-[15px] leading-[19px] font-extrabold text-[#001E50] tabular-nums break-words">{valor==null?'—':valor}</strong>
-  </div>;
-  const seccion=(nombre,subtitulo)=> <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1"><div><h3 className="font-vw-head font-extrabold text-[15px] md:text-[17px]">{nombre}</h3>{subtitulo&&<p className="text-[11px] text-slate-500">{subtitulo}</p>}</div></div>;
+  // V37.5: referencia estable por métrica entre TODOS los asesores Volkswagen del periodo.
+  // No se calcula a partir de los primeros 20 visibles ni se reinicia al cambiar filtro.
+  const valorComparacion=(fila,clave)=>{
+    if(!fila)return null;
+    if(clave==='ventas_totales')return ventasDisponibles?ventas(fila):null;
+    if(clave==='vn_penetracion')return valorVN(fila,clave,estadoVN);
+    if(clave==='vn_utilidad'||clave==='vu_utilidad')return valorVN(fila,clave,estadoVN);
+    if(clave==='utilidad_bruta')return utilidadBrutaAsesor(fila,estadoVN);
+    if(clave==='tomas_utilidad_bruta')return fila.tomas_utilidad_bruta==null?null:Number(fila.tomas_utilidad_bruta);
+    if(clave==='jd_respuesta')return porcentajeJD(fila);
+    if(clave==='asistencia')return Number(fila.citas)>0?pct(fila.citas_asistidas,fila.citas):null;
+    if(['vn_unidades','vu_unidades','vn_vwfs','vn_ingresos','vn_costo','vu_ingresos','vu_costo'].includes(clave))return valorVN(fila,clave,estadoVN);
+    return fila[clave]==null?null:Number(fila[clave]);
+  };
+  const maximosKpi={};
+  const maximoKpi=clave=>{
+    if(clave==='jd_satisfaccion')return 5;
+    if(['jd_nps','jd_respuesta','asistencia','vn_penetracion'].includes(clave))return 100;
+    if(!(clave in maximosKpi))maximosKpi[clave]=Math.max(0,...asesoresGlobales.map(f=>Number(valorComparacion(f,clave))||0));
+    return maximosKpi[clave];
+  };
+  const mini=(etiqueta,valor,{clave,acento=false,color='#1677ff',numero=null,onClick=null}={})=>{
+    const actual=numero==null?(clave?valorComparacion(asesor,clave):null):numero;
+    const maximo=clave?maximoKpi(clave):0;
+    const definido=valor!==null&&valor!==undefined&&valor!=='—'&&actual!=null&&Number.isFinite(Number(actual));
+    const porcentaje=definido&&maximo>0?Math.min(100,Math.max(0,Number(actual)/maximo*100)):0;
+    const tituloBarra=!definido?'Sin dato':maximo>0?`${porcentaje.toFixed(1)}% del referente (${Number(maximo).toLocaleString('es-MX',{maximumFractionDigits:2})})`:'Sin valores positivos en el periodo';
+    const contenido=<>
+      <span className="v375-kpi-label" title={etiqueta}>{etiqueta}</span>
+      <span className="v375-kpi-number" title={String(valor??'—')}>{valor==null?'—':valor}</span>
+      <span className="v375-kpi-track" title={tituloBarra} role="img" aria-label={tituloBarra}><span style={{width:`${porcentaje}%`,backgroundColor:color}}/></span>
+    </>;
+    return onClick?<button type="button" onClick={onClick} className={`v375-kpi v375-kpi-click ${acento?'v375-kpi-acento':''}`} style={{'--kpi-color':color}}>{contenido}</button>:<div className={`v375-kpi ${acento?'v375-kpi-acento':''}`} style={{'--kpi-color':color}}>{contenido}</div>;
+  };
+  const seccion=(nombre,subtitulo)=> <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-2"><div><h3 className="font-vw-head font-extrabold text-[16px] md:text-[18px]">{nombre}</h3>{subtitulo&&<p className="text-[11px] text-slate-500">{subtitulo}</p>}</div></div>;
   const ejercidasCredito=estados=>{
     if(!estados||typeof estados!=='object'||Array.isArray(estados))return '—';
     const entradas=Object.entries(estados);
@@ -963,8 +994,8 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
       {!items.length&&<span className="text-[10px] text-slate-400">Sin registros</span>}
     </div>;
   };
-  return <section className={`rounded-[22px] border border-slate-200 bg-white shadow-sm overflow-hidden ${asesor?'mx-auto w-full lg:h-[calc(100dvh-190px)] lg:min-h-[480px]':''}`} aria-label="Directorio de desempeño de asesores">
-    <div className={`${asesor?'p-2 lg:p-3 lg:h-full lg:flex lg:flex-col lg:gap-0':'p-4 md:p-6'} space-y-3 bg-gradient-to-b from-[#f5f8ff] via-white to-white`}>
+  return <section className={`rounded-[22px] border border-slate-200 bg-white shadow-sm overflow-hidden ${asesor?'mx-auto w-full':''}`} aria-label="Directorio de desempeño de asesores">
+    <div className={`${asesor?'p-1.5 lg:p-2':'p-4 md:p-6'} space-y-3 bg-gradient-to-b from-[#f5f8ff] via-white to-white`}>
       {!asesor?<>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div><h2 className="font-vw-head text-xl md:text-2xl font-extrabold">Directorio de desempeño comercial</h2><p className="text-xs text-slate-500 mt-1">{MESES[mes]} {anio} · {asesoresGlobales.length} asesores Volkswagen</p></div>
@@ -1006,107 +1037,119 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
         {tarjetas.length>cantidadTarjetas&&<div ref={centinelaTarjetas} className="flex flex-wrap items-center justify-center gap-3 py-4 text-xs text-slate-600" role="status"><span>Mostrando {listaTarjetas.length} de {tarjetas.length} asesores</span><button type="button" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 font-semibold text-blue-800" onClick={()=>setCantidadTarjetas(v=>Math.min(v+20,tarjetas.length))}>Mostrar 20 más</button></div>}
         {!tarjetas.length&&<p className="p-10 text-center text-sm text-slate-500">No se encontraron asesores con los filtros actuales.</p>}
       </>:<>
-        {/* Ficha tipo Pokédex: retrato grande a la izquierda y todas las métricas visibles a la derecha. */}
-        <div className="lg:grid lg:grid-cols-[minmax(235px,29%)_minmax(0,1fr)] lg:gap-3 lg:flex-1 lg:min-h-0 space-y-3 lg:space-y-0">
-          <aside className="relative flex flex-col gap-2 rounded-2xl border border-blue-200 bg-gradient-to-b from-[#eaf3ff] via-white to-[#e6f0fc] p-2.5 min-h-[420px] lg:min-h-0 overflow-hidden shadow-sm">
-            <div className="flex justify-between items-center gap-2">
-              <button type="button" onClick={regreso} className="rounded-lg bg-white border border-blue-200 px-2.5 py-1.5 text-xs font-bold text-[#001E50] hover:bg-blue-50">← Directorio</button>
-              <span className="text-[11px] text-slate-500">{MESES[mes]} {anio}</span>
+        {/* V37.8: tipografia KPI y chips mas visible sin aumentar la altura de la ficha. */}
+        <style>{`
+          .v376-ficha{height:calc(100dvh - 214px);min-height:0;display:grid;grid-template-columns:minmax(195px,28%) minmax(0,1fr);gap:9px;overflow:hidden}
+          .v376-perfil{display:flex;flex-direction:column;min-height:0;min-width:0;gap:6px;padding:8px;border-radius:13px;border:1px solid #bfdbfe;background:linear-gradient(180deg,#eaf3ff,#fff);overflow:hidden}
+          .v376-foto{flex:1 1 0;min-height:0;overflow:hidden;border-radius:10px;background:#eaf3ff}
+          .v376-perfil-info{flex:0 0 auto;min-height:0;padding:7px;border-radius:9px;background:#fff;display:grid;gap:5px}
+          .v376-perfil-nombre{font-size:clamp(14px,1.08vw,18px);font-weight:800;line-height:1.18;overflow-wrap:anywhere}
+          .v376-paneles{min-height:0;min-width:0;display:grid;grid-template-rows:minmax(0,31fr) minmax(0,32fr) minmax(0,37fr);gap:7px}
+          .v376-superior{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:7px;min-height:0}
+          .v376-seccion{min-height:0;min-width:0;display:flex;flex-direction:column;gap:5px;padding:7px;border-radius:11px;border:1px solid #dbeafe;background:#f8fbff;overflow:hidden}
+          .v376-seccion h3{font-size:clamp(14px,1vw,17px);font-weight:800;color:#001e50;line-height:1.12;flex-shrink:0}
+          .v376-grid-actividad,.v376-grid-jd,.v376-grid-fin{display:grid;gap:5px;min-height:0;flex:1;grid-auto-rows:minmax(0,1fr)}
+          .v376-grid-actividad{grid-template-columns:repeat(5,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+          .v376-grid-jd{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+          .v376-grid-fin{grid-template-columns:repeat(6,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr))}
+          .v375-kpi{min-height:0;min-width:0;display:flex;flex-direction:column;justify-content:space-between;gap:2px;text-align:left;padding:4px 6px;border:1px solid #dbe4f0;border-top:2px solid var(--kpi-color);border-radius:8px;background:#fff;overflow:hidden}
+          .v375-kpi-acento{background:#f1f7ff}
+          .v375-kpi-click:hover{background:#eaf3ff;border-color:#1677ff;cursor:pointer}
+          .v375-kpi-label{font-size:clamp(11px,.82vw,13px);line-height:1.12;color:#52637a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v375-kpi-number{font-size:clamp(16px,1.16vw,21px);line-height:1.1;font-weight:800;color:#001e50;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+          .v375-kpi-track{display:block;flex-shrink:0;height:4px;width:100%;background:#e2e8f0;border-radius:99px;overflow:hidden}
+          .v375-kpi-track>span{display:block;height:100%;border-radius:99px;transition:width .35s ease}
+          .v376-abajo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:minmax(0,.92fr) minmax(0,1.08fr);gap:6px;min-height:0;min-width:0}
+          .v376-subpanel{min-width:0;min-height:0;display:flex;flex-direction:column;gap:3px;overflow:hidden;padding:5px 7px;border-radius:8px;background:#f7f9fd;border:1px solid #e2e8f0}
+          .v376-subpanel h4{font-size:clamp(12px,.88vw,14px);font-weight:800;color:#001e50;line-height:1.1;flex-shrink:0}
+          .v376-chips{min-height:0;overflow:hidden;display:flex;flex-wrap:wrap;align-content:flex-start;gap:3px}
+          .v376-chip{font-size:clamp(10px,.73vw,12px);line-height:1.14;border:1px solid #dbe4f0;padding:2px 4px;border-radius:4px;background:white;color:#334155;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v376-creditos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;min-height:0;flex:1}
+          .v376-creditos .v375-kpi{padding:3px 5px}
+          .v376-detalles{min-height:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px}
+          .v376-tomas .rounded-xl{min-height:0;height:100%;padding:5px 7px;box-shadow:none}
+          .v376-tomas .rounded-xl strong{margin-top:2px;font-size:clamp(13px,.95vw,17px)}
+          .v376-vin{font-size:12px;min-height:0;overflow:hidden}
+          .v376-vin>div{max-height:100%;overflow:hidden}
+          /* El texto crece en pantallas normales; en pantallas bajas se compacta de forma segura. */
+          @media(max-height:760px){.v375-kpi-label{font-size:10px}.v375-kpi-number{font-size:14px}.v376-chip{font-size:9px;padding:1px 3px}.v376-subpanel h4{font-size:11px}}
+          @media(max-height:700px){.v376-ficha{height:calc(100dvh - 178px)}.v376-paneles{grid-template-rows:minmax(0,30fr) minmax(0,31fr) minmax(0,39fr)}.v376-seccion{padding:4px;gap:2px}.v375-kpi{padding:2px 4px}.v376-chip{padding:1px 3px}}
+          @media(max-height:800px){.v376-ficha{height:calc(100dvh - 200px)}.v376-paneles{gap:5px}.v376-seccion{padding:5px;gap:3px}.v376-abajo{gap:4px}.v376-subpanel{padding:4px 5px}.v375-kpi{padding:3px 5px}.v375-kpi-track{height:3px}.v376-perfil{padding:5px}.v376-foto{min-height:0}}
+          @media(max-width:1400px){.v376-ficha{grid-template-columns:minmax(180px,26%) minmax(0,1fr)}.v376-superior{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}.v376-grid-actividad{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}.v376-grid-fin{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}}
+          @media(max-width:980px){.v376-ficha{grid-template-columns:minmax(140px,23%) minmax(0,1fr);gap:5px}.v376-paneles,.v376-superior{gap:4px}.v376-superior{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}.v376-grid-actividad{gap:3px}.v376-grid-jd,.v376-grid-fin{gap:3px}.v376-grid-jd{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}.v376-seccion h3{font-size:12px}.v375-kpi-label{font-size:11px}}
+        `}</style>
+        <div className="v376-ficha">
+          <aside className="v376-perfil">
+            <div className="flex items-center justify-between gap-1">
+              <button type="button" onClick={regreso} className="rounded-md bg-white border border-blue-200 px-2 py-1 text-[12px] font-bold text-[#001E50]">← Directorio</button>
+              <span className="text-[11px] text-slate-500 truncate">{MESES[mes]} {anio}</span>
             </div>
-            <div className="flex-1 min-h-[230px] lg:min-h-0 overflow-hidden rounded-2xl border border-blue-100 bg-[#edf5ff] shadow-inner">
-              <FotoAsesorV14 nombre={asesor.nombre} foto={fotoCompleta(fotoAsesor(asesor))} size="portada"/>
-            </div>
-            <div className="rounded-xl bg-white/95 border border-blue-100 p-2.5 shadow-sm">
-              <p className="text-[11px] uppercase font-extrabold tracking-wide text-blue-700">{valorRanking(asesor)!=null?`#${clasificacion.get(String(asesor.id))} · Ranking por ${etiquetaRanking}`:'Desempeño comercial'}</p>
-              <h2 className="font-vw-head font-extrabold text-lg lg:text-xl leading-snug break-words">{asesor.nombre}</h2>
-              <p className="text-xs text-slate-500">{asesor.agencia} · {asesor.tipo_asesor||'Asesor comercial'}{asesor.agencias_origen?.length>1?` · ${asesor.agencias_origen.length} agencias`:''}</p>{asesor.numero_registros_origen>1&&<p className="mt-1 text-[10px] leading-tight text-blue-800" title={asesor.nombres_origen.join(' · ')}>{asesor.numero_registros_origen} registros integrados · {asesor.agencias_origen.join(', ')}</p>}
-              <div className="mt-1.5 rounded-lg bg-[#001E50] text-white flex justify-between items-center px-2.5 py-1.5"><span className="text-xs font-semibold">Ventas totales</span><strong className="text-2xl font-extrabold tabular-nums">{ventasDisponibles?formato(ventas(asesor)):'—'}</strong></div>
-              {admin&&<div className="mt-2"><input ref={inputFoto} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e=>{const archivo=e.target.files?.[0];e.target.value='';if(archivo)cambiarFoto(archivo);}}/><button disabled={subiendo} type="button" onClick={()=>inputFoto.current?.click()} className="w-full rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold hover:bg-blue-100 disabled:opacity-50">{subiendo?'Guardando foto…':fotoAsesor(asesor)?'Cambiar fotografía':'Agregar fotografía'}</button></div>}
+            <div className="v376-foto"><FotoAsesorV14 nombre={asesor.nombre} foto={fotoCompleta(fotoAsesor(asesor))} size="portada"/></div>
+            <div className="v376-perfil-info">
+              <div>
+                <p className="text-[11px] font-extrabold text-blue-700">{valorRanking(asesor)!=null?`#${clasificacion.get(String(asesor.id))} · RANKING POR ${etiquetaRanking.toUpperCase()}`:'DESEMPEÑO COMERCIAL'}</p>
+                <h2 className="v376-perfil-nombre">{asesor.nombre}</h2>
+                <p className="text-[12px] text-slate-500">{asesor.agencia} · {asesor.tipo_asesor||'Comercial'}</p>
+              </div>
+              {mini('Ventas totales',ventasDisponibles?formato(ventas(asesor)):'—',{clave:'ventas_totales',color:'#001e50',acento:true})}
+              {admin&&<div><input ref={inputFoto} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e=>{const archivo=e.target.files?.[0];e.target.value='';if(archivo)cambiarFoto(archivo);}}/><button disabled={subiendo} type="button" onClick={()=>inputFoto.current?.click()} className="w-full rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-[12px] font-bold">{subiendo?'Guardando…':'Cambiar fotografía'}</button></div>}
             </div>
           </aside>
-          <div className="min-w-0 lg:min-h-0 grid grid-rows-[auto_auto_auto] lg:grid-rows-[minmax(0,1.07fr)_minmax(0,1fr)_minmax(0,0.85fr)] gap-2">
-            <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.8fr)_minmax(225px,1fr)] gap-2 min-h-0">
-              <section className="min-w-0 rounded-xl border border-blue-100 bg-[#f8fbff] px-2.5 py-2 shadow-sm overflow-hidden">
-                {seccion('Actividad comercial')}
-                <div className="mt-1 grid grid-cols-3 xl:grid-cols-5 gap-1">
-                  {estadoSF?.permitido&&estadoSF?.disponible&&mini('Prospectos Salesforce',info('sf_prospectos'))}
-                  {mini('Citas concertadas',info('citas'))}
-                  {mini('Citas asistidas',info('citas_asistidas'))}
-                  {mini('Pruebas',info('pruebas'))}
-                  {mini('Pruebas realizadas',info('pruebas_realizadas'))}
-                  {mini('Entregas',info('entregas'))}
-                  {mini('Entregas registradas',info('entregas_programadas'))}
-                  {mini('Tráfico de piso',info('piso'))}
-                  {mini('Créditos',info('creditos'))}
-                  {mini('Avalúos',info('avaluos'))}
-                  {mini('Tomas cerradas',fuente?.indicadores_estado?.tomas?.disponible?info('tomas_cerradas'):'—')}
-                  {mini('Tomas vendidas',fuente?.indicadores_estado?.tomas?.disponible?info('tomas_vendidas'):'—')}
-                  {mini('Ventas digitales',valorMetrica(asesor,'facturadas_digitales',fuente?.ventas_estado)==null?'—':info('facturadas_digitales'))}
-                </div>
-              </section>
-              <section className="min-w-0 rounded-xl border border-amber-100 bg-[#fffaf0] px-2.5 py-2 shadow-sm overflow-hidden">
-                {seccion('Encuestas JD Power')}
-                <div className="mt-1 grid grid-cols-2 gap-1">
-                  {mini('Encuestas',estadoJD?.disponible?info('jd_encuestas'):'—')}
-                  {mini('Completadas',estadoJD?.disponible?info('jd_completadas'):'—')}
-                  {mini('Satisfacción / 5',estadoJD?.disponible?jdDecimal(asesor.jd_satisfaccion):'—')}
-                  {mini('NPS',estadoJD?.disponible&&asesor.jd_nps!=null?`${jdDecimal(asesor.jd_nps)}%`:'—')}
-                  {mini('Tasa de respuesta',estadoJD?.disponible&&porcentajeJD(asesor)!=null?`${jdDecimal(porcentajeJD(asesor))}%`:'—')}
-                  {mini('Asistencia a citas',Number(asesor.citas)>0?`${jdDecimal(pct(asesor.citas_asistidas,asesor.citas))}%`:'—')}
-                </div>
-              </section>
+          <div className="v376-paneles">
+            <div className="v376-superior">
+              <section className="v376-seccion"><h3>Actividad comercial</h3><div className="v376-grid-actividad">
+                {estadoSF?.permitido&&estadoSF?.disponible&&mini('Prospectos Salesforce',info('sf_prospectos'),{clave:'sf_prospectos',color:'#1677ff'})}
+                {mini('Citas concertadas',info('citas'),{clave:'citas',color:'#1677ff'})}
+                {mini('Citas asistidas',info('citas_asistidas'),{clave:'citas_asistidas',color:'#1677ff'})}
+                {mini('Pruebas',info('pruebas'),{clave:'pruebas',color:'#1677ff'})}
+                {mini('Créditos',info('creditos'),{clave:'creditos',color:'#1677ff'})}
+                {mini('Avalúos',info('avaluos'),{clave:'avaluos',color:'#1677ff'})}
+                {mini('Tomas cerradas',fuente?.indicadores_estado?.tomas?.disponible?info('tomas_cerradas'):'—',{clave:'tomas_cerradas',color:'#1677ff'})}
+                {mini('Tomas vendidas',fuente?.indicadores_estado?.tomas?.disponible?info('tomas_vendidas'):'—',{clave:'tomas_vendidas',color:'#1677ff'})}
+                {mini('Ventas digitales',valorMetrica(asesor,'facturadas_digitales',fuente?.ventas_estado)==null?'—':info('facturadas_digitales'),{clave:'facturadas_digitales',color:'#1677ff'})}
+              </div></section>
+              <section className="v376-seccion" style={{background:'#fffbf2',borderColor:'#fde7bf'}}><h3>Encuestas JD Power</h3><div className="v376-grid-jd">
+                {mini('Encuestas',estadoJD?.disponible?info('jd_encuestas'):'—',{clave:'jd_encuestas',color:'#e08b25'})}
+                {mini('Completadas',estadoJD?.disponible?info('jd_completadas'):'—',{clave:'jd_completadas',color:'#e08b25'})}
+                {mini('Satisfacción / 5',estadoJD?.disponible?jdDecimal(asesor.jd_satisfaccion):'—',{clave:'jd_satisfaccion',color:'#e08b25'})}
+                {mini('NPS',estadoJD?.disponible&&asesor.jd_nps!=null?`${jdDecimal(asesor.jd_nps)}%`:'—',{clave:'jd_nps',color:'#e08b25'})}
+                {mini('Tasa de respuesta',estadoJD?.disponible&&porcentajeJD(asesor)!=null?`${jdDecimal(porcentajeJD(asesor))}%`:'—',{clave:'jd_respuesta',color:'#e08b25'})}
+                {mini('Asistencia a citas',Number(asesor.citas)>0?`${jdDecimal(pct(asesor.citas_asistidas,asesor.citas))}%`:'—',{clave:'asistencia',color:'#e08b25'})}
+              </div></section>
             </div>
-            <section className="min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 py-2 shadow-sm overflow-hidden">
-              {seccion('Ventas nuevas y usadas · Resultado financiero')}
-              <div className="mt-1 grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-5 gap-1">
-                {mini('Nuevos',formatoVN(valorVN(asesor,'vn_unidades',estadoVN),'n'))}
-                {mini('Usados',formatoVN(valorVN(asesor,'vu_unidades',estadoVN),'n'))}
-                {mini('VWFS',formatoVN(valorVN(asesor,'vn_vwfs',estadoVN),'n'))}
-                {mini('Penetración VWFS',formatoVN(valorVN(asesor,'vn_penetracion',estadoVN),'p'))}
-                {estadoVN?.finanzas_permitidas&&<>
-                  {mini('Ingresos nuevos',dinero(valorVN(asesor,'vn_ingresos',estadoVN)))}
-                  {mini('Costo nuevos',dinero(valorVN(asesor,'vn_costo',estadoVN)))}
-                  {mini('Utilidad nuevos',dinero(valorVN(asesor,'vn_utilidad',estadoVN)),{acento:true})}
-                  {mini('Ingresos usados',dinero(valorVN(asesor,'vu_ingresos',estadoVN)))}
-                  {mini('Costo usados',dinero(valorVN(asesor,'vu_costo',estadoVN)))}
-                  {mini('Utilidad usados',dinero(valorVN(asesor,'vu_utilidad',estadoVN)),{acento:true})}
-                  {mini('Utilidad bruta estimada',dinero(utilidadBrutaAsesor(asesor,estadoVN)),{acento:true})}
-                  <div className="min-w-0"><TomasDetalleDesplegable asesor={asesor} parametros={parametros} habilitado={Boolean(fuente?.indicadores_estado?.tomas?.disponible)} admin={admin} valor={fuente?.indicadores_estado?.tomas?.disponible&&asesor.tomas_utilidad_bruta!=null?dinero(Number(asesor.tomas_utilidad_bruta)):'—'}/></div>
-                </>}
+            <section className="v376-seccion" style={{background:'#fff',borderColor:'#dbe4ef'}}><h3>Ventas nuevas y usadas · Resultado financiero</h3><div className="v376-grid-fin">
+              {mini('Nuevos',formatoVN(valorVN(asesor,'vn_unidades',estadoVN),'n'),{clave:'vn_unidades',color:'#0c8f80'})}
+              {mini('Usados',formatoVN(valorVN(asesor,'vu_unidades',estadoVN),'n'),{clave:'vu_unidades',color:'#0c8f80'})}
+              {mini('VWFS',formatoVN(valorVN(asesor,'vn_vwfs',estadoVN),'n'),{clave:'vn_vwfs',color:'#0c8f80'})}
+              {mini('Penetración VWFS',formatoVN(valorVN(asesor,'vn_penetracion',estadoVN),'p'),{clave:'vn_penetracion',color:'#0c8f80'})}
+              {estadoVN?.finanzas_permitidas&&<>
+                {mini('Ingresos nuevos',dinero(valorVN(asesor,'vn_ingresos',estadoVN)),{clave:'vn_ingresos',color:'#2776db'})}
+                {mini('Costo nuevos',dinero(valorVN(asesor,'vn_costo',estadoVN)),{clave:'vn_costo',color:'#64748b'})}
+                {mini('Utilidad nuevos',dinero(valorVN(asesor,'vn_utilidad',estadoVN)),{clave:'vn_utilidad',color:'#10a683',acento:true})}
+                {mini('Ingresos usados',dinero(valorVN(asesor,'vu_ingresos',estadoVN)),{clave:'vu_ingresos',color:'#2776db'})}
+                {mini('Costo usados',dinero(valorVN(asesor,'vu_costo',estadoVN)),{clave:'vu_costo',color:'#64748b'})}
+                {mini('Utilidad usados',dinero(valorVN(asesor,'vu_utilidad',estadoVN)),{clave:'vu_utilidad',color:'#10a683',acento:true})}
+                {mini('Utilidad bruta estimada',dinero(utilidadBrutaAsesor(asesor,estadoVN)),{clave:'utilidad_bruta',color:'#10a683',acento:true})}
+                {mini('Utilidad de tomas',fuente?.indicadores_estado?.tomas?.disponible&&asesor.tomas_utilidad_bruta!=null?dinero(Number(asesor.tomas_utilidad_bruta)):'—',{clave:'tomas_utilidad_bruta',color:'#10a683',acento:true})}
+              </>}
+            </div></section>
+            <div className="v376-abajo">
+              <div className="v376-subpanel"><h4>Modelos vendidos</h4><div className="v376-chips">{resumenLista(asesor.vn_modelos).slice(0,12).map(([k,v])=><span key={k} className="v376-chip" title={`${k}: ${v}`}>{k}: <b>{formato(v)}</b></span>)}{!resumenLista(asesor.vn_modelos).length&&<span className="text-[10px] text-slate-500">Sin registros</span>}{resumenLista(asesor.vn_modelos).length>12&&<span className="v376-chip">+{resumenLista(asesor.vn_modelos).length-12} modelos</span>}</div></div>
+              <div className="v376-subpanel"><h4>Formas de pago</h4><div className="v376-chips">{resumenLista(asesor.vn_formas_pago).slice(0,12).map(([k,v])=><span key={k} className="v376-chip" title={`${k}: ${v}`}>{k}: <b>{formato(v)}</b></span>)}{!resumenLista(asesor.vn_formas_pago).length&&<span className="text-[10px] text-slate-500">Sin registros</span>}</div></div>
+              <div className="v376-subpanel"><h4>Desglose comercial</h4><div className="v376-creditos">
+                {mini('Créditos ingresados',asesor.creditos==null?'—':formato(asesor.creditos),{clave:'creditos',color:'#2563eb'})}
+                {mini('Autorizados',autorizadasCredito(asesor.estados_credito),{color:'#2563eb'})}
+                {mini('Ejercidos',ejercidasCredito(asesor.estados_credito),{color:'#2563eb'})}
+              </div><div className="truncate text-[9px] text-slate-600" title={resumenLista(asesor.estados_prospectos).map(([k,v])=>`${k}: ${v}`).join(' · ')}><b>Estados:</b> {resumenLista(asesor.estados_prospectos).slice(0,3).map(([k,v])=>`${k} (${v})`).join(' · ')||'Sin registros'}</div><div className="truncate text-[9px] text-slate-600" title={resumenLista(asesor.tipos_actividad).map(([k,v])=>`${k}: ${v}`).join(' · ')}><b>Actividad:</b> {resumenLista(asesor.tipos_actividad).slice(0,3).map(([k,v])=>`${k} (${v})`).join(' · ')||'Sin registros'}</div></div>
+              <div className="v376-detalles">
+                <div className="v376-subpanel"><h4>VIN y facturas · Nuevos / Usados</h4><div className="v376-vin"><VinAsesorCompacto asesor={asesor} estadoVN={estadoVN} parametros={parametros}/></div></div>
+                <div className="v376-subpanel v376-tomas"><h4>Tomas y utilidad</h4>{admin?<TomasDetalleDesplegable asesor={asesor} parametros={parametros} habilitado={Boolean(fuente?.indicadores_estado?.tomas?.disponible)} admin={admin} valor={fuente?.indicadores_estado?.tomas?.disponible&&asesor.tomas_utilidad_bruta!=null?dinero(Number(asesor.tomas_utilidad_bruta)):'—'}/>:<span className="text-[10px] text-slate-500">Desglose financiero reservado a administradores</span>}</div>
               </div>
-              <div className="mt-1 grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                <div className="rounded-md bg-slate-50 px-2 py-1"><span className="text-[11px] font-bold">Modelos vendidos: </span>{chips(asesor.vn_modelos,99)}</div>
-                <div className="rounded-md bg-slate-50 px-2 py-1"><span className="text-[11px] font-bold">Formas de pago: </span>{chips(asesor.vn_formas_pago,99)}</div>
-              </div>
-            </section>
-            <section className="min-w-0 rounded-xl border border-slate-200 bg-[#f9fbfe] px-2.5 py-2 shadow-sm overflow-hidden">
-              {seccion('Desglose comercial y vehículos facturados')}
-              <div className="mt-1 grid grid-cols-1 xl:grid-cols-2 gap-2 min-h-0">
-                <div className="space-y-1 min-w-0">
-                  {/* Solicitudes registradas se obtienen del indicador 'creditos'.
-                      Autorizadas solo se cuentan si el backend aporta un estado explícito
-                      autorizado/aprobado. No se consideran las ventas ni las cotizaciones. */}
-                  <div className="rounded-md border border-blue-100 bg-blue-50/60 px-2 py-1">
-                    <p className="text-[11px] font-bold text-[#001E50] mb-1">Solicitudes de crédito</p>
-                    <div className="grid grid-cols-3 gap-1">
-                      {mini('Ingresadas',asesor.creditos==null?'—':formato(asesor.creditos))}
-                      {mini('Autorizadas',autorizadasCredito(asesor.estados_credito))}
-                      {mini('Ejercidas',ejercidasCredito(asesor.estados_credito))}
-                    </div>
-                    <p className="text-[10px] leading-tight text-slate-500 mt-1">Autorizadas y ejercidas según los estados registrados; “—” si no hay desglose.</p>
-                  </div>
-                  {[["Estados de prospectos",asesor.estados_prospectos],["Tipos de actividad",asesor.tipos_actividad]].map(([titulo,datos])=><div key={titulo} className="flex items-start gap-2 rounded-md border border-slate-100 bg-white px-2 py-1"><span className="text-[11px] font-semibold text-slate-600 w-28 shrink-0">{titulo}</span><div className="flex-1 min-w-0">{chips(datos,99)}</div></div>)}
-                </div>
-                <div className="min-w-0 rounded-md border border-blue-100 bg-white px-2 py-1">
-                  <div className="text-[11px] font-bold text-[#001E50] mb-1">VIN y facturas · Nuevos / Usados</div>
-                  <VinAsesorCompacto asesor={asesor} estadoVN={estadoVN} parametros={parametros}/>
-                </div>
-              </div>
-            </section>
+            </div>
           </div>
         </div>
       </>}
-      {loading&&<p role="status" className="rounded-lg bg-blue-50 p-2 text-xs">Actualizando datos…</p>}
+      {loading&&!asesor&&<p role="status" className="rounded-lg bg-blue-50 p-2 text-xs">Actualizando datos…</p>}
       {errorFotos&&admin&&<p role="alert" className="text-xs text-amber-700">{errorFotos}</p>}
       {error&&<p role="alert" className="text-xs text-red-700">{error}</p>}
     </div>
@@ -1118,7 +1161,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
 function TomasDetalleDesplegable({asesor,parametros,habilitado,admin,valor}) {
   const [abierto,setAbierto]=useState(false);
   const tieneTomas=Number(asesor?.tomas_cerradas||0)>0;
-  return <div className="rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 min-w-0">
+  return <div className="rounded-xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white px-3.5 py-3 min-w-0 min-h-[88px] shadow-[0_3px_12px_rgba(15,23,42,0.045)]">
     <button type="button" onClick={()=>setAbierto(true)} disabled={!habilitado||!tieneTomas}
       aria-haspopup="dialog" aria-label={`Ver detalle de utilidad de tomas: ${valor}`}
       className="w-full text-left disabled:cursor-default group">
@@ -1126,7 +1169,7 @@ function TomasDetalleDesplegable({asesor,parametros,habilitado,admin,valor}) {
         Utilidad de tomas
         {habilitado&&tieneTomas&&<ChevronRight size={13} className="text-blue-700 group-hover:translate-x-0.5 transition-transform"/>}
       </span>
-      <strong className="block text-[15px] leading-[19px] text-[#001E50] tabular-nums">{valor}</strong>
+      <strong className="mt-2 block text-[18px] xl:text-[20px] leading-tight font-extrabold text-[#001E50] tabular-nums">{valor}</strong>
       {habilitado&&tieneTomas&&<span className="block mt-0.5 text-[10px] text-blue-700 font-semibold group-hover:underline">Ver VIN de {formato(asesor.tomas_cerradas)} {Number(asesor.tomas_cerradas)===1?'toma cerrada':'tomas cerradas'}</span>}
     </button>
     {abierto&&<TomasDetalleModal asesor={asesor} parametros={parametros} admin={admin} valor={valor} cerrar={()=>setAbierto(false)}/>}
@@ -1436,7 +1479,7 @@ function GraficosProductividad({filas,data,estadoVN,estadoSF,anio,mes,prospectos
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
       <div className="flex flex-col gap-4 min-w-0">
       <section className="rounded-xl border border-slate-200 p-4 space-y-3 min-w-0"><h4 className="font-bold">Distribución por agencia</h4><DonaInteractiva datos={resumenAgencias} seleccionado={agenciaActiva} onSelect={escogerAgencia} etiqueta="Total general"/>
-        <div className="rounded-lg border-t border-slate-200 pt-3"><div className="grid grid-cols-3 gap-2">{[['Asesores visibles',unificarAsesoresVisuales(filtradasAgencia).length],['Asesores digitales',unificarAsesoresVisuales(filtradasAgencia).filter(f=>f.es_digital).length],['Agencias con actividad',resumenAgencias.filter(a=>a.valor>0).length]].map(([titulo,num])=><div key={titulo} className="rounded-lg bg-slate-50 border p-2"><div className="text-[11px] text-slate-500">{titulo}</div><strong className="text-lg">{formato(num)}</strong></div>)}</div></div>
+        <div className="rounded-lg border-t border-slate-200 pt-3"><div className="grid grid-cols-1 sm:grid-cols-3 gap-3">{[['Asesores visibles',unificarAsesoresVisuales(filtradasAgencia).length],['Asesores digitales',unificarAsesoresVisuales(filtradasAgencia).filter(f=>f.es_digital).length],['Agencias con actividad',resumenAgencias.filter(a=>a.valor>0).length]].map(([titulo,num])=><div key={titulo} className="rounded-lg bg-slate-50 border p-2"><div className="text-[11px] text-slate-500">{titulo}</div><strong className="text-lg">{formato(num)}</strong></div>)}</div></div>
       </section>
       <section className="rounded-xl border border-slate-200 p-4 space-y-3 min-w-0"><h4 className="font-bold">Estados de prospectos digitales</h4><DonaInteractiva datos={estados} total={totEstados} seleccionado={estadoElegido} onSelect={id=>setEstadoElegido(v=>v===id?'':id)} etiqueta="Estados"/>{estadoElegido&&<p className="rounded-lg bg-blue-50 p-2 text-sm"><strong>{estadoElegido}</strong>: {formato(estados.find(x=>x.id===estadoElegido)?.valor||0)} registros ({totEstados?(100*(estados.find(x=>x.id===estadoElegido)?.valor||0)/totEstados).toFixed(1):0}%).</p>}</section>
       </div>
