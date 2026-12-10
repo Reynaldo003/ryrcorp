@@ -124,7 +124,7 @@ export default function ReporteAsesores() {
 function ReporteContenido() {
   const hoy = new Date();
   const [anio,setAnio] = useState(hoy.getFullYear());
-  const [mes,setMes] = useState(hoy.getMonth()+1);
+  const [mes,setMes] = useState(12);
   const [agencia,setAgencia] = useState('');
   const [buscar,setBuscar] = useState('');
   const [tipo,setTipo] = useState('');
@@ -139,12 +139,38 @@ function ReporteContenido() {
   const [anterior,setAnterior] = useState(null);
   const [compararIgual,setCompararIgual] = useState(true);
   const [data,setData] = useState(null);
+  const [periodoCargado,setPeriodoCargado] = useState(null);
   // Snapshot por periodo para mantener seleccionables todas las agencias aun con filtros activos.
   const [datosGlobalesEjecutivos,setDatosGlobalesEjecutivos] = useState(null);
   const [ultimoDatoEjecutivo,setUltimoDatoEjecutivo] = useState(null);
   const [agenciasPermitidas,setAgenciasPermitidas] = useState([]);
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState('');
+  // V37.1: caché privada en memoria de esta sesión de usuario y solicitudes compartidas.
+  // Evita repetir el mismo cálculo cuando una precarga sigue en curso.
+  const consultasRef = useRef(new Map());
+  const precargasRef = useRef(new Set());
+  const consultarCompartido = (params, refresco) => {
+    const key = `${refresco}|${JSON.stringify(params)}`;
+    const ahora = Date.now();
+    const guardado = consultasRef.current.get(key);
+    if (guardado?.resultado && guardado.expira > ahora) return Promise.resolve(guardado.resultado);
+    if (guardado?.promesa) return guardado.promesa;
+    const ttl = Number(params.anio) === new Date().getFullYear() ? 60000 : 600000;
+    const promesa = apiReporteAsesores.list(params).then(resultado => {
+      consultasRef.current.set(key, { resultado, expira: Date.now() + ttl });
+      return resultado;
+    }).catch(error => {
+      consultasRef.current.delete(key);
+      throw error;
+    });
+    consultasRef.current.set(key, { promesa });
+    return promesa;
+  };
+  const consultarEnCache = (params, refresco) => {
+    const dato = consultasRef.current.get(`${refresco}|${JSON.stringify(params)}`);
+    return dato?.resultado && dato.expira > Date.now() ? dato.resultado : null;
+  };
   const tablaScroll = useRef(null);
   const barraScroll = useRef(null);
   useEffect(() => {
@@ -168,22 +194,83 @@ function ReporteContenido() {
   }, [vistaProductividad]);
 
   const parametros = useMemo(()=>parametrosPeriodo(anio,mes,agencia,compararIgual),[anio,mes,agencia,compararIgual,recarga]);
+  const clavePeticion = JSON.stringify(parametros.paramsAct) + `|${recarga}`;
   useEffect(() => {
     let activo = true;
-    setLoading(true); setError(''); setData(null); setExpandido(''); setDetalleVenta(null);
-    apiReporteAsesores.list(parametros.paramsAct).then(res => { if(activo) { setData(res); setUltimoDatoEjecutivo({clave:`${anio}|${mes}|${compararIgual}|${recarga}`,data:res}); if(!parametros.paramsAct.agencia) setDatosGlobalesEjecutivos({clave:`${anio}|${mes}|${compararIgual}|${recarga}`,data:res}); setAgenciasPermitidas(Array.isArray(res?.agencias_permitidas) ? res.agencias_permitidas : []); } })
-      .catch(err => { if(activo) setError(err?.message || 'No se pudo consultar el reporte'); })
-      .finally(() => { if(activo) setLoading(false); });
+    setLoading(true); setError(''); setPeriodoCargado(null); setExpandido(''); setDetalleVenta(null);
+    const paramsAct = parametros.paramsAct;
+    const paramsRapida = {...paramsAct, vista:'rapida'};
+    const aplicar = (res, completo) => {
+      if (!activo) return;
+      setData(res);
+      const claveEjecutiva = `${anio}|${mes}|${compararIgual}|${recarga}`;
+      setUltimoDatoEjecutivo({clave: claveEjecutiva, data:res});
+      if(!paramsAct.agencia) setDatosGlobalesEjecutivos({clave:claveEjecutiva,data:res});
+      setAgenciasPermitidas(Array.isArray(res?.agencias_permitidas) ? res.agencias_permitidas : []);
+      if (completo) { setPeriodoCargado(clavePeticion); setLoading(false); }
+    };
+
+    // Al abrir diciembre, arrancar automáticamente la vista rápida anual.
+    // La versión anual completa se inicia cuando diciembre ya terminó,
+    // evitando dos cálculos pesados simultáneos (en particular tomas cerradas).
+    let precargaAnual = null;
+    const iniciarPrecargaAnual = () => {
+      if (mes !== 12) return;
+      const anual = parametrosPeriodo(anio, 0, agencia, compararIgual).paramsAct;
+      const llave = `${recarga}|${JSON.stringify(anual)}`;
+      if (precargasRef.current.has(llave)) return;
+      precargasRef.current.add(llave);
+      precargaAnual = anual;
+      consultarCompartido({...anual, vista:'rapida'}, recarga).catch(() => {});
+    };
+
+    (async () => {
+      const completoEnCache = consultarEnCache(paramsAct, recarga);
+      if (completoEnCache) {
+        aplicar(completoEnCache, true);
+        iniciarPrecargaAnual();
+        if (precargaAnual) consultarCompartido(precargaAnual, recarga).catch(() => {});
+        return;
+      }
+      const rapidoEnCache = consultarEnCache(paramsRapida, recarga);
+      if (rapidoEnCache) aplicar(rapidoEnCache, false);
+      else {
+        try {
+          const previo = await consultarCompartido(paramsRapida, recarga);
+          aplicar(previo, false);
+        } catch (_) { /* El reporte completo sigue disponible. */ }
+      }
+      // No esperamos una interacción con «Todo el año» para preparar sus datos.
+      iniciarPrecargaAnual();
+      try {
+        const completo = await consultarCompartido(paramsAct, recarga);
+        aplicar(completo, true);
+      } catch (err) {
+        if (activo) { setError(err?.message || 'No se pudo completar el reporte'); setLoading(false); }
+      } finally {
+        // Al acabar diciembre, la consulta anual completa queda precargándose.
+        // Si el usuario ya la solicitó, se reutiliza la petición en curso.
+        if (precargaAnual) consultarCompartido(precargaAnual, recarga).catch(() => {});
+      }
+    })();
     return () => { activo = false; };
   },[parametros]);
 
   useEffect(() => {
-    let activo = true; setAnterior(null); setEstadoComparativo('cargando');
-    const {paramsPrev} = parametros;
-    apiReporteAsesores.list(paramsPrev)
-      .then(p=>{if(activo){setAnterior(p);setEstadoComparativo('listo');}}).catch(()=>{if(activo)setEstadoComparativo('error');});
+    // V36: iniciar el comparativo únicamente al terminar el reporte principal;
+    // evita competir con la consulta pesada anual por recursos del servidor.
+    if (periodoCargado !== clavePeticion) {
+      setAnterior(null);
+      setEstadoComparativo('cargando');
+      return;
+    }
+    let activo = true;
+    setAnterior(null); setEstadoComparativo('cargando');
+    consultarCompartido(parametros.paramsPrev, recarga)
+      .then(p=>{if(activo){setAnterior(p);setEstadoComparativo('listo');}})
+      .catch(()=>{if(activo)setEstadoComparativo('error');});
     return ()=>{activo=false;};
-  },[parametros]);
+  },[parametros,periodoCargado,clavePeticion]);
 
   const estadoVN = useMemo(()=>({...data?.ventas_vn_estado,usadosDisponible:data?.ventas_vu_estado?.disponible}),[data]);
   const camposVN = useMemo(()=>CAMPOS_VN.filter(([k])=>!CAMPOS_FINANZAS.has(k)||estadoVN?.finanzas_permitidas),[estadoVN]);
@@ -290,6 +377,7 @@ function ReporteContenido() {
         </div>
       </div>
     </section>
+    {loading && data && <div role="status" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-sm font-semibold text-blue-900">{data?.vista_preliminar ? 'Vista rápida: ventas y actividad disponibles. Calculando tomas, JD Power, Salesforce y utilidad final…' : 'Actualizando reporte… Los datos visibles corresponden a la consulta anterior hasta que termine la nueva.'}</div>}
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 text-red-700 p-4 text-base">{error}</div>}
     </>}
     {/* Ficha exclusiva: oculta filtros y resumen global cuando se abre un asesor. */}
@@ -705,6 +793,8 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   const [asesorId,setAsesorId]=useState('');
   const [orden,setOrden]=useState('ventas');
   const [segmentoAsesores,setSegmentoAsesores]=useState('piso');
+  const [cantidadTarjetas,setCantidadTarjetas]=useState(20);
+  const centinelaTarjetas=useRef(null);
   const [fotosDirectorio,setFotosDirectorio]=useState({});
   const [errorFotos,setErrorFotos]=useState('');
   const [subiendo,setSubiendo]=useState(false);
@@ -774,6 +864,18 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   const rankingTotal=[...asesoresGlobales].sort(ordenar);
   const clasificacion=new Map(rankingTotal.map((f,i)=>[String(f.id),i+1]));
   const tarjetas=[...visibles].sort(ordenar);
+  const listaTarjetas=tarjetas.slice(0,cantidadTarjetas);
+  useEffect(()=>{setCantidadTarjetas(20);},[fuente,agencia,buscarExterno,tipoExterno,businessExterno,segmentoAsesores,ordenActivo]);
+  useEffect(()=>{
+    if(asesorId || cantidadTarjetas>=tarjetas.length) return;
+    const elemento=centinelaTarjetas.current;
+    if(!elemento || typeof IntersectionObserver==='undefined') return;
+    const observador=new IntersectionObserver(entradas=>{
+      if(entradas.some(entrada=>entrada.isIntersecting)) setCantidadTarjetas(v=>Math.min(v+20,tarjetas.length));
+    },{rootMargin:'350px'});
+    observador.observe(elemento);
+    return ()=>observador.disconnect();
+  },[asesorId,cantidadTarjetas,tarjetas.length]);
   const asesor=asesoresGlobales.find(f=>String(f.id)===asesorId)||null;
   const estadoSF=fuente?.salesforce_estado;
   const estadoJD=fuente?.indicadores_estado?.jdpower;
@@ -881,8 +983,8 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
           </div>
           <select aria-label="Ordenar asesores" value={ordenActivo} onChange={e=>setOrden(e.target.value)} className={`${CLASE_INPUT} text-sm`}><option value="ventas">Más ventas</option>{permisoUtilidadVentas&&<option value="utilidad_bruta">Utilidad bruta</option>}{permisoUtilidadTomas&&<option value="utilidad_tomas">Utilidad de tomas</option>}<option value="entregas">Más entregas</option><option value="citas">Más citas asistidas</option><option value="prospectos">Más prospectos</option></select>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-          {tarjetas.map(f=>{
+        <div className="grid gap-3" style={{gridTemplateColumns:"repeat(auto-fit, minmax(min(100%, 290px), 1fr))"}}>
+          {listaTarjetas.map(f=>{
             const puesto=clasificacion.get(String(f.id));
             const nuevo=valorVN(f,'vn_unidades',estadoVN),usado=valorVN(f,'vu_unidades',estadoVN);
             return <button key={f.id} type="button" onClick={()=>alAbrirAsesor(f.id)} className="group relative flex items-center gap-1.5 min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 text-left shadow-[0_6px_20px_rgba(15,23,42,0.07)] hover:border-blue-300 hover:shadow-[0_9px_25px_rgba(37,99,235,0.13)] transition-all focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-600">
@@ -901,6 +1003,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
             </button>;
           })}
         </div>
+        {tarjetas.length>cantidadTarjetas&&<div ref={centinelaTarjetas} className="flex flex-wrap items-center justify-center gap-3 py-4 text-xs text-slate-600" role="status"><span>Mostrando {listaTarjetas.length} de {tarjetas.length} asesores</span><button type="button" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 font-semibold text-blue-800" onClick={()=>setCantidadTarjetas(v=>Math.min(v+20,tarjetas.length))}>Mostrar 20 más</button></div>}
         {!tarjetas.length&&<p className="p-10 text-center text-sm text-slate-500">No se encontraron asesores con los filtros actuales.</p>}
       </>:<>
         {/* Ficha tipo Pokédex: retrato grande a la izquierda y todas las métricas visibles a la derecha. */}
