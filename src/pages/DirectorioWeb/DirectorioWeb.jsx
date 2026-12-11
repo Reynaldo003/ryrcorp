@@ -1,11 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
-    Building2, Check, CheckCircle2, Copy, Edit3, ExternalLink, Globe2,
-    Grid2X2, Link2, List, MonitorUp, Plus, Search, Trash2, X, Loader2,
+    Building2, Check, CheckCircle2, Copy, ExternalLink, Globe2,
+    Grid2X2, List, MonitorUp, Search, Loader2,
 } from "lucide-react";
 import vwDark from "../../assets/vw_dark.png";
-
-const STORAGE_KEY = "ryr_directorio_web";
 
 const SITIOS_INICIALES = [
     { id: 1, nombre: "graficos-entrega-pzr", url: "https://graficos-entrega-pzr.vercel.app", agencia: "PZR", categoria: "Entregas", descripcion: "Dashboard de gráficas de entrega", plataforma: "Vercel", activo: true },
@@ -41,17 +39,6 @@ const SITIOS_INICIALES = [
     { id: 32, nombre: "reporte-control-calidad", url: "https://reporte-control-calidad.vercel.app", agencia: "General", categoria: "Calidad", descripcion: "Reporte y control general de calidad", plataforma: "Vercel", activo: true },
 ];
 
-const FORM_VACIO = {
-    id: null,
-    nombre: "",
-    url: "",
-    agencia: "General",
-    categoria: "",
-    descripcion: "",
-    plataforma: "Vercel",
-    activo: true,
-};
-
 function normalizarUrl(url) {
     const value = String(url || "").trim();
     if (!value) return "";
@@ -61,19 +48,6 @@ function normalizarUrl(url) {
 function obtenerDominio(url) {
     try { return new URL(normalizarUrl(url)).hostname; }
     catch { return url; }
-}
-
-function obtenerFavicon(url) {
-    try { return `${new URL(normalizarUrl(url)).origin}/favicon.ico`; }
-    catch { return ""; }
-}
-
-function detectarPlataforma(url) {
-    const host = obtenerDominio(url).toLowerCase();
-    if (host.includes("vercel.app")) return "Vercel";
-    if (host.includes("netlify.app")) return "Netlify";
-    if (host.includes("github.io")) return "GitHub Pages";
-    return "Externo";
 }
 
 function Badge({ children, variant = "default" }) {
@@ -108,26 +82,7 @@ function StatCard({ icon: Icon, label, value, description }) {
     );
 }
 
-function LogoSitio({ sitio }) {
-    const [error, setError] = useState(false);
-
-    return (
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[#E4E7F0] bg-[#F7F8FC]">
-            {!error && obtenerFavicon(sitio.url) ? (
-                <img
-                    src={obtenerFavicon(sitio.url)}
-                    alt=""
-                    className="h-7 w-7 object-contain"
-                    onError={() => setError(true)}
-                />
-            ) : (
-                <Globe2 className="h-5 w-5 text-[#131E5C]" />
-            )}
-        </div>
-    );
-}
-
-function SitioPreviewCard({ sitio, onEditar, onEliminar, onCopiar }) {
+function SitioPreviewCard({ sitio, onCopiar }) {
     const [cargando, setCargando] = useState(true);
 
     return (
@@ -242,198 +197,18 @@ function SitioPreviewCard({ sitio, onEditar, onEliminar, onCopiar }) {
                     <Copy className="h-3.5 w-3.5" />
                     Copiar URL
                 </button>
-
-                <div className="flex gap-1">
-                    <button
-                        onClick={() => onEditar(sitio)}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[#8891AD] hover:bg-white hover:text-[#131E5C]"
-                    >
-                        <Edit3 className="h-3.5 w-3.5" />
-                    </button>
-
-                    <button
-                        onClick={() => onEliminar(sitio)}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg text-[#8891AD] hover:bg-red-50 hover:text-red-600"
-                    >
-                        <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                </div>
             </div>
         </article>
     );
 }
-function ModalSitio({ open, form, setForm, onClose, onGuardar }) {
-    if (!open) return null;
-
-    const inputCls =
-        "w-full rounded-xl border border-[#E4E7F0] bg-white px-3.5 py-2.5 text-sm text-[#1A1F3C] outline-none transition placeholder:text-[#C8CEDF] focus:border-[#131E5C]/30 focus:ring-2 focus:ring-[#131E5C]/10";
-
-    return (
-        <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4">
-            <div className="absolute inset-0 bg-black/40 backdrop-blur-[2px]" onClick={onClose} />
-
-            <div className="relative w-full max-w-2xl overflow-hidden rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl">
-                <div className="flex items-center justify-between border-b border-[#E4E7F0] px-6 py-5">
-                    <div>
-                        <h2 className="font-black text-[#1A1F3C]">
-                            {form.id ? "Editar aplicación" : "Agregar aplicación"}
-                        </h2>
-                        <p className="mt-0.5 text-xs text-[#8891AD]">
-                            Registra la URL para mostrarla en el directorio.
-                        </p>
-                    </div>
-
-                    <button
-                        onClick={onClose}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#E4E7F0] text-[#8891AD] hover:bg-[#F7F8FC]"
-                    >
-                        <X className="h-4 w-4" />
-                    </button>
-                </div>
-
-                <div className="grid gap-4 p-6 md:grid-cols-2">
-                    <div>
-                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-[#8891AD]">
-                            Nombre
-                        </label>
-                        <input
-                            value={form.nombre}
-                            onChange={(e) => setForm((p) => ({ ...p, nombre: e.target.value }))}
-                            className={inputCls}
-                            placeholder="graficos-entrega-cba"
-                        />
-                    </div>
-
-                    <div>
-                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-[#8891AD]">
-                            Agencia
-                        </label>
-                        <select
-                            value={form.agencia}
-                            onChange={(e) => setForm((p) => ({ ...p, agencia: e.target.value }))}
-                            className={inputCls}
-                        >
-                            <option>General</option>
-                            <option>CBA</option>
-                            <option>OBA</option>
-                            <option>TXP</option>
-                            <option>PZR</option>
-                            <option>TXT</option>
-                        </select>
-                    </div>
-
-                    <div className="md:col-span-2">
-                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-[#8891AD]">
-                            URL
-                        </label>
-                        <input
-                            value={form.url}
-                            onChange={(e) => {
-                                const url = e.target.value;
-                                setForm((p) => ({ ...p, url, plataforma: detectarPlataforma(url) }));
-                            }}
-                            className={inputCls}
-                            placeholder="https://mi-proyecto.vercel.app"
-                        />
-                    </div>
-
-                    <div>
-                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-[#8891AD]">
-                            Categoría
-                        </label>
-                        <input
-                            value={form.categoria}
-                            onChange={(e) => setForm((p) => ({ ...p, categoria: e.target.value }))}
-                            className={inputCls}
-                            placeholder="Entregas, Encuestas, Citas..."
-                        />
-                    </div>
-
-                    <div>
-                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-[#8891AD]">
-                            Plataforma
-                        </label>
-                        <select
-                            value={form.plataforma}
-                            onChange={(e) => setForm((p) => ({ ...p, plataforma: e.target.value }))}
-                            className={inputCls}
-                        >
-                            <option>Vercel</option>
-                            <option>Netlify</option>
-                            <option>GitHub Pages</option>
-                            <option>Externo</option>
-                        </select>
-                    </div>
-
-                    <div className="md:col-span-2">
-                        <label className="mb-1.5 block text-[10px] font-bold uppercase tracking-widest text-[#8891AD]">
-                            Descripción
-                        </label>
-                        <textarea
-                            rows={3}
-                            value={form.descripcion}
-                            onChange={(e) => setForm((p) => ({ ...p, descripcion: e.target.value }))}
-                            className={`${inputCls} resize-none`}
-                            placeholder="Describe brevemente para qué sirve este sitio."
-                        />
-                    </div>
-
-                    <label className="flex cursor-pointer items-center gap-3 md:col-span-2">
-                        <input
-                            type="checkbox"
-                            checked={form.activo}
-                            onChange={(e) => setForm((p) => ({ ...p, activo: e.target.checked }))}
-                            className="h-4 w-4 accent-[#131E5C]"
-                        />
-                        <div>
-                            <p className="text-sm font-bold text-[#1A1F3C]">Aplicación activa</p>
-                            <p className="text-xs text-[#8891AD]">Indica que la URL debe mostrarse como disponible.</p>
-                        </div>
-                    </label>
-                </div>
-
-                <div className="flex justify-end gap-2 border-t border-[#E4E7F0] bg-[#F7F8FC] px-6 py-4">
-                    <button
-                        onClick={onClose}
-                        className="rounded-xl border border-[#E4E7F0] bg-white px-4 py-2.5 text-sm font-bold text-[#515778]"
-                    >
-                        Cancelar
-                    </button>
-
-                    <button
-                        onClick={onGuardar}
-                        className="inline-flex items-center gap-2 rounded-xl bg-[#131E5C] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#0a1340]"
-                    >
-                        <Check className="h-4 w-4" />
-                        {form.id ? "Guardar cambios" : "Agregar sitio"}
-                    </button>
-                </div>
-            </div>
-        </div>
-    );
-}
-
 export default function DirectorioWeb() {
-    const [sitios, setSitios] = useState(() => {
-        try {
-            const guardados = localStorage.getItem(STORAGE_KEY);
-            return guardados ? JSON.parse(guardados) : SITIOS_INICIALES;
-        } catch {
-            return SITIOS_INICIALES;
-        }
-    });
+    const sitios = SITIOS_INICIALES;
 
     const [busqueda, setBusqueda] = useState("");
     const [agencia, setAgencia] = useState("Todas");
     const [plataforma, setPlataforma] = useState("Todas");
     const [vista, setVista] = useState("grid");
-    const [modal, setModal] = useState(false);
-    const [form, setForm] = useState(FORM_VACIO);
     const [copiado, setCopiado] = useState("");
-
-    useEffect(() => {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(sitios));
-    }, [sitios]);
 
     const agencias = useMemo(
         () => ["Todas", ...new Set(sitios.map((s) => s.agencia).filter(Boolean))],
@@ -465,50 +240,6 @@ export default function DirectorioWeb() {
     const totalVercel = sitios.filter((s) => s.plataforma === "Vercel").length;
     const totalActivos = sitios.filter((s) => s.activo).length;
     const totalAgencias = new Set(sitios.map((s) => s.agencia).filter((a) => a !== "General")).size;
-
-    function abrirNuevo() {
-        setForm(FORM_VACIO);
-        setModal(true);
-    }
-
-    function editar(sitio) {
-        setForm({ ...sitio });
-        setModal(true);
-    }
-
-    function guardar() {
-        const nombre = form.nombre.trim();
-        const url = normalizarUrl(form.url);
-
-        if (!nombre || !url) return alert("Nombre y URL son obligatorios.");
-
-        try {
-            new URL(url);
-        } catch {
-            return alert("La URL ingresada no es válida.");
-        }
-
-        const item = {
-            ...form,
-            nombre,
-            url,
-            plataforma: form.plataforma || detectarPlataforma(url),
-        };
-
-        setSitios((prev) =>
-            item.id
-                ? prev.map((s) => (s.id === item.id ? item : s))
-                : [{ ...item, id: Date.now() }, ...prev]
-        );
-
-        setModal(false);
-        setForm(FORM_VACIO);
-    }
-
-    function eliminar(sitio) {
-        if (!confirm(`¿Eliminar "${sitio.nombre}" del directorio?`)) return;
-        setSitios((prev) => prev.filter((s) => s.id !== sitio.id));
-    }
 
     async function copiar(url) {
         try {
@@ -618,8 +349,6 @@ export default function DirectorioWeb() {
                             <SitioPreviewCard
                                 key={sitio.id}
                                 sitio={sitio}
-                                onEditar={editar}
-                                onEliminar={eliminar}
                                 onCopiar={copiar}
                             />
                         ))}
@@ -628,7 +357,7 @@ export default function DirectorioWeb() {
                     <div className="mt-4 rounded-2xl border border-dashed border-[#C8CEDF] bg-white py-20 text-center">
                         <Globe2 className="mx-auto h-8 w-8 text-[#C8CEDF]" />
                         <p className="mt-3 text-sm font-bold text-[#1A1F3C]">No encontramos aplicaciones</p>
-                        <p className="mt-1 text-xs text-[#8891AD]">Modifica los filtros o agrega una nueva URL.</p>
+                        <p className="mt-1 text-xs text-[#8891AD]">Modifica los filtros de búsqueda.</p>
                     </div>
                 )}
             </main>
@@ -639,14 +368,6 @@ export default function DirectorioWeb() {
                     URL copiada
                 </div>
             )}
-
-            <ModalSitio
-                open={modal}
-                form={form}
-                setForm={setForm}
-                onClose={() => setModal(false)}
-                onGuardar={guardar}
-            />
         </div>
     );
 }

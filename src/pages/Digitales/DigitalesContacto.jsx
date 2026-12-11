@@ -5862,11 +5862,13 @@ export default function DigitalesContacto() {
                     setRecontactoPropuesta(null);
                     setRecontactoMeta(null);
                 } else {
-                    setRecontactoPropuesta({ resumen:s.resumen, tema:s.tema, objetivo:s.objetivo, mensajes_analizados:"—" });
+                    setRecontactoPropuesta({ resumen: s.resumen, tema: s.tema, objetivo: s.objetivo, mensajes_analizados: "—" });
                     setRecontactoMensajeEditado(s.mensaje || "");
                     setRecontactoPlantillaEditada(s.plantilla || "");
-                    setRecontactoMeta({ name:s.name, status:s.meta_estado || s.status, estado:s.estado,
-                        id:s.meta_id, error:s.error, wa_message_id:s.wa_message_id });
+                    setRecontactoMeta({
+                        name: s.name, status: s.meta_estado || s.status, estado: s.estado,
+                        id: s.meta_id, error: s.error, wa_message_id: s.wa_message_id
+                    });
                 }
             }
         } catch (error) {
@@ -5876,40 +5878,40 @@ export default function DigitalesContacto() {
 
     async function enviarRecontactoAMeta() {
         if (!recontactoPropuesta || !numeroAsesorActivo || recontactoMetaCargando || recontactoMeta) return;
-        const texto=String(recontactoPlantillaEditada || "").trim();
-        if (!texto.includes("{{1}}") || !texto.includes("{{2}}") || texto.length>1024) {
-            setRecontactoError("La plantilla debe incluir {{1}} y {{2}}, con máximo 1024 caracteres.");return;
+        const texto = String(recontactoPlantillaEditada || "").trim();
+        if (!texto.includes("{{1}}") || !texto.includes("{{2}}") || texto.length > 1024) {
+            setRecontactoError("La plantilla debe incluir {{1}} y {{2}}, con máximo 1024 caracteres."); return;
         }
         setRecontactoConfirmacionMeta(false);
         setRecontactoError("");
         setRecontactoMetaCargando(true);
         try {
-            const response=await api.post("/digitales/contacto/recontacto-ia/solicitud/",{
-                telefono:activeTel,numero_asesor:numeroAsesorActivo,plantilla:texto,
-                objetivo:recontactoObjetivo,tema:recontactoPropuesta.tema,
-                resumen:recontactoPropuesta.resumen,mensaje:recontactoMensajeEditado,
-                autoenvio_solicitado:true,
+            const response = await api.post("/digitales/contacto/recontacto-ia/solicitud/", {
+                telefono: activeTel, numero_asesor: numeroAsesorActivo, plantilla: texto,
+                objetivo: recontactoObjetivo, tema: recontactoPropuesta.tema,
+                resumen: recontactoPropuesta.resumen, mensaje: recontactoMensajeEditado,
+                autoenvio_solicitado: true,
             });
-            const data=response?.data?.ok!==undefined?response.data:response;
+            const data = response?.data?.ok !== undefined ? response.data : response;
             if (!data?.ok) throw new Error(data?.error || "No se pudo registrar en Meta.");
-            const s=data.solicitud;
-            setRecontactoMeta({name:s.name,status:s.status,estado:s.estado,id:s.meta_id,error:s.error,wa_message_id:s.wa_message_id});
+            const s = data.solicitud;
+            setRecontactoMeta({ name: s.name, status: s.status, estado: s.estado, id: s.meta_id, error: s.error, wa_message_id: s.wa_message_id });
         } catch (error) {
             setRecontactoError(error?.response?.data?.error || error?.message || "Error registrando plantilla.");
-        } finally {setRecontactoMetaCargando(false);}
+        } finally { setRecontactoMetaCargando(false); }
     }
 
     async function consultarEstadoRecontacto() {
         if (!activeTel || recontactoMetaCargando) return;
-        setRecontactoMetaCargando(true);setRecontactoError("");
+        setRecontactoMetaCargando(true); setRecontactoError("");
         try {
-            const response=await api.get(`/digitales/contacto/recontacto-ia/solicitud/?telefono=${encodeURIComponent(activeTel)}&numero_asesor=${encodeURIComponent(numeroAsesorActivo)}`);
-            const data=response?.data?.ok!==undefined?response.data:response;
+            const response = await api.get(`/digitales/contacto/recontacto-ia/solicitud/?telefono=${encodeURIComponent(activeTel)}&numero_asesor=${encodeURIComponent(numeroAsesorActivo)}`);
+            const data = response?.data?.ok !== undefined ? response.data : response;
             if (!data?.ok || !data.solicitud) throw new Error("Seguimiento no disponible.");
-            const s=data.solicitud;
-            setRecontactoMeta({name:s.name,status:s.meta_estado || s.status,estado:s.estado,id:s.meta_id,error:s.error,wa_message_id:s.wa_message_id});
-        } catch(error){setRecontactoError(error?.response?.data?.error || error?.message || "No se pudo consultar.");}
-        finally{setRecontactoMetaCargando(false);}
+            const s = data.solicitud;
+            setRecontactoMeta({ name: s.name, status: s.meta_estado || s.status, estado: s.estado, id: s.meta_id, error: s.error, wa_message_id: s.wa_message_id });
+        } catch (error) { setRecontactoError(error?.response?.data?.error || error?.message || "No se pudo consultar."); }
+        finally { setRecontactoMetaCargando(false); }
     }
 
     const llamarProspecto = () => {

@@ -1,8 +1,6 @@
 // src/config/lineasWhatsApp.js
-import {
-  NOMBRES_ASESORES_DIGITALES,
-  ASESORES_TUXTEPEC,
-} from "./asesoresGestionComercial";
+import { NOMBRES_ASESORES_DIGITALES } from "./asesoresGestionComercial";
+
 export const NUMERO_WHATSAPP_TUXTEPEC = "522871232641";
 
 export const LINEAS_WHATSAPP = {
@@ -35,12 +33,11 @@ export const LINEAS_WHATSAPP = {
 
   522871232641: {
     key: "tuxtepec",
-    asesor_digital: NOMBRES_ASESORES_DIGITALES.EQUIPO_DIGITAL_TUXTEPEC,
-
+    asesor_digital: NOMBRES_ASESORES_DIGITALES.ERENDIRA_SANTOS_COYOTZI,
     agencia: "VW Tuxtepec",
     etiqueta: "VW Tuxtepec",
-    compartida: true,
-    asesores: ASESORES_TUXTEPEC,
+    compartida: false,
+    asesores: [],
   },
 
   527831263814: {
@@ -54,7 +51,7 @@ export const LINEAS_WHATSAPP = {
 
   527821820706: {
     key: "poza-rica",
-    asesor_digital: NOMBRES_ASESORES_DIGITALES.LIZ_CANO_CLARA_POZA,
+    asesor_digital: NOMBRES_ASESORES_DIGITALES.LIZBETH_CANO_CLARA,
     agencia: "VW Poza Rica",
     etiqueta: "VW Poza Rica",
     compartida: false,
@@ -158,6 +155,7 @@ export function obtenerAsesorLineaParaUsuario(numero, user) {
   if (!contexto) {
     return null;
   }
+
   if (!contexto.compartida) {
     return {
       usuario: obtenerUsuarioCrm(user),

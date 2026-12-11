@@ -11,36 +11,36 @@ export const NOMBRES_ASESORES_DIGITALES = Object.freeze({
   MARELLY_TENORIO_SALINAS: "Marelly Tenorio Salinas",
   JULIO_RAMIREZ_LOPEZ: "Julio Ramirez Lopez",
   EDGAR_OMAR_NOGUERA_SOLIS: "Edgar Omar Noguera Solis",
-  LIZ_CANO_CLARA_POZA: "Liz Cano Clara Poza",
   LUIS_ANGEL_BONILLA_QUEZADA: "Luis Angel Bonilla Quezada",
   CANDY_DENISSE_MARQUEZ: "Candy Denisse Marquez",
   EQUIPO_DIGITAL_TUXTEPEC: "Equipo Digital Tuxtepec",
 });
 
-export const ASESORES_DIGITALES = [
+// Asesores activos para nuevas asignaciones.
+export const ASESORES_DIGITALES_ACTIVOS = [
   NOMBRES_ASESORES_DIGITALES.LIZBETH_CANO_CLARA,
   NOMBRES_ASESORES_DIGITALES.ERENDIRA_SANTOS_COYOTZI,
-  NOMBRES_ASESORES_DIGITALES.MARELLY_TENORIO_SALINAS,
   NOMBRES_ASESORES_DIGITALES.IA_VAGEN,
   NOMBRES_ASESORES_DIGITALES.EDGAR_OMAR_NOGUERA_SOLIS,
-  NOMBRES_ASESORES_DIGITALES.LIZ_CANO_CLARA_POZA,
   NOMBRES_ASESORES_DIGITALES.LUIS_ANGEL_BONILLA_QUEZADA,
   NOMBRES_ASESORES_DIGITALES.CANDY_DENISSE_MARQUEZ,
-  NOMBRES_ASESORES_DIGITALES.JULIO_RAMIREZ_LOPEZ,
 ];
 
-export const ASESORES_TUXTEPEC = [
-  {
-    usuario: "ADTuxte",
-    nombre: NOMBRES_ASESORES_DIGITALES.MARELLY_TENORIO_SALINAS,
-    activo: true,
-  },
-  {
-    usuario: "julioRL",
-    nombre: NOMBRES_ASESORES_DIGITALES.JULIO_RAMIREZ_LOPEZ,
-    activo: true,
-  },
+// Asesores anteriores, conservados para consultas históricas.
+export const ASESORES_DIGITALES_HISTORICOS = [
+  NOMBRES_ASESORES_DIGITALES.MARELLY_TENORIO_SALINAS,
+  NOMBRES_ASESORES_DIGITALES.JULIO_RAMIREZ_LOPEZ,
+  NOMBRES_ASESORES_DIGITALES.EQUIPO_DIGITAL_TUXTEPEC,
 ];
+
+// Mantener compatibilidad con los módulos existentes.
+export const ASESORES_DIGITALES = [
+  ...ASESORES_DIGITALES_ACTIVOS,
+  ...ASESORES_DIGITALES_HISTORICOS,
+];
+
+// Tuxtepec ya no utiliza reparto compartido.
+export const ASESORES_TUXTEPEC = [];
 
 // ---------------------------------------------------------
 // Asesores de piso
