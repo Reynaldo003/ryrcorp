@@ -1098,7 +1098,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
           <div className="v376-paneles">
             <div className="v376-superior">
               <section className="v376-seccion"><h3>Actividad comercial</h3><div className="v376-grid-actividad">
-                {estadoSF?.permitido&&estadoSF?.disponible&&mini('Prospectos Salesforce',info('sf_prospectos'),{clave:'sf_prospectos',color:'#1677ff'})}
+                {/* V37.9: oculto visualmente por solicitud comercial. Se conserva sf_prospectos en datos, cálculo y otros reportes para reactivarlo cuando se autorice. */}
                 {mini('Citas concertadas',info('citas'),{clave:'citas',color:'#1677ff'})}
                 {mini('Citas asistidas',info('citas_asistidas'),{clave:'citas_asistidas',color:'#1677ff'})}
                 {mini('Pruebas',info('pruebas'),{clave:'pruebas',color:'#1677ff'})}
