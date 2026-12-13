@@ -786,13 +786,102 @@ function concentrarFilasAsesor(filas, ventasDeFila) {
   });
 }
 
+// V38: tablero gerencial construido con las mismas filas autorizadas del directorio.
+// No genera consultas nuevas, no altera agregados, ni incluye prospectos Salesforce ocultos.
+function PanoramaEjecutivoV38({filas, estadoVN, ventasDisponibles, permisoUtilidadVentas, permisoUtilidadTomas, onAbrirAsesor, anio, mes, preliminar}) {
+  const numero=v=>Number(v)||0;
+  const ventasFila=f=>(estadoVN?.disponible?numero(valorVN(f,'vn_unidades',estadoVN)):0)+(estadoVN?.usadosDisponible?numero(valorVN(f,'vu_unidades',estadoVN)):0);
+  const sum=k=>filas.reduce((a,f)=>a+numero(f[k]),0);
+  const nuevos=estadoVN?.disponible?filas.reduce((a,f)=>a+numero(valorVN(f,'vn_unidades',estadoVN)),0):null;
+  const usados=estadoVN?.usadosDisponible?filas.reduce((a,f)=>a+numero(valorVN(f,'vu_unidades',estadoVN)),0):null;
+  const ventasTotal=nuevos!=null&&usados!=null?nuevos+usados:null;
+  const ingresos=permisoUtilidadVentas?filas.reduce((a,f)=>a+numero(f.vn_ingresos)+numero(f.vu_ingresos),0):null;
+  const costos=permisoUtilidadVentas?filas.reduce((a,f)=>a+numero(f.vn_costo)+numero(f.vu_costo),0):null;
+  const utilidad=ingresos!=null&&costos!=null?ingresos-costos:null;
+  const utilidadTomas=permisoUtilidadTomas?filas.reduce((a,f)=>a+numero(f.tomas_utilidad_bruta),0):null;
+  const citas=sum('citas'), asistidas=sum('citas_asistidas');
+  const tasaCitas=citas>0?100*asistidas/citas:null;
+  const principales=ventasDisponibles?[...filas].sort((a,b)=>ventasFila(b)-ventasFila(a)).slice(0,6):[];
+  const maxVentas=Math.max(1,...principales.map(ventasFila));
+  const vendedoresUtilidad=permisoUtilidadVentas?[...filas].map(f=>({f,valor:utilidadBrutaAsesor(f,estadoVN)})).filter(x=>x.valor!=null).sort((a,b)=>b.valor-a.valor).slice(0,5):[];
+  const maxUtilidad=Math.max(1,...vendedoresUtilidad.map(x=>Math.max(0,x.valor)));
+  const participacion=ventasTotal>0?100*nuevos/ventasTotal:null;
+  const tarjetas=[
+    ['Ventas totales',ventasTotal==null?'—':formato(ventasTotal),'#2563eb'],
+    ['Asesores',formato(filas.length),'#0f766e'],
+    ['Citas asistidas',formato(asistidas),'#7c3aed'],
+    ['Asistencia a citas',tasaCitas==null?'—':`${tasaCitas.toFixed(1)}%`,'#d97706'],
+    ['Ingresos de ventas',ingresos==null?'—':dinero(ingresos),'#2563eb'],
+    ['Utilidad bruta estimada',utilidad==null?'—':dinero(utilidad),'#059669'],
+  ];
+  const seccion='rounded-xl border border-slate-200 bg-white p-3 min-w-0 shadow-sm';
+  return <div className="space-y-3" aria-label="Panorama ejecutivo del periodo">
+    {preliminar&&<div role="status" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-800">Vista preliminar: los indicadores de calidad, tomas y finanzas pueden seguir actualizándose.</div>}
+    <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-2">
+      {tarjetas.map(([titulo,valor,color])=><div key={titulo} className={`${seccion} border-t-[3px]`} style={{borderTopColor:color}}>
+        <p className="text-xs text-slate-500 min-h-[2em]">{titulo}</p><strong className="block text-base xl:text-lg font-extrabold text-[#001E50] tabular-nums break-words">{valor}</strong>
+      </div>)}
+    </div>
+    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] gap-3">
+      <section className={seccion}>
+        <div className="flex items-center justify-between gap-2 mb-3"><h3 className="font-extrabold text-sm">Top asesores · Ventas totales</h3><span className="text-xs text-slate-500">Nuevos + usados</span></div>
+        {principales.length? <div className="space-y-2">{principales.map((f,i)=>{
+          const v=ventasFila(f);
+          return <button key={String(f.id)} type="button" onClick={()=>onAbrirAsesor(f.id)} title={`Abrir ficha de ${f.nombre}`} className="w-full text-left rounded-md hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-500 p-0.5">
+            <div className="flex justify-between gap-3 text-xs mb-1"><span className="truncate"><b className="text-blue-700 mr-1">#{i+1}</b>{f.nombre}</span><b className="tabular-nums">{formato(v)}</b></div>
+            <div className="h-2 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full bg-[#1677ff]" style={{width:`${Math.max(0,100*v/maxVentas)}%`}}/></div>
+          </button>;
+        })}</div>:<p className="text-sm text-slate-500 py-8 text-center">Las ventas todavía no están disponibles.</p>}
+      </section>
+      <section className={seccion}>
+        <h3 className="font-extrabold text-sm mb-3">Distribución de ventas</h3>
+        {participacion!=null?<div className="flex flex-wrap items-center justify-center gap-5 py-3">
+          <div className="relative w-32 h-32 rounded-full shrink-0" role="img" aria-label={`Nuevos ${participacion.toFixed(1)}%, usados ${(100-participacion).toFixed(1)}%`} style={{background:`conic-gradient(#0d9488 0 ${participacion}%,#f59e0b ${participacion}% 100%)`}}><div className="absolute inset-[20px] bg-white rounded-full flex items-center justify-center font-bold text-sm">{formato(ventasTotal)}<span className="ml-1 text-[10px] font-normal">ventas</span></div></div>
+          <div className="min-w-[140px] space-y-3 text-sm"><div><span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#0d9488] mr-2"/>Nuevos <b>{formato(nuevos)}</b><p className="text-xs text-slate-500 pl-5">{participacion.toFixed(1)}% del total</p></div><div><span className="inline-block w-2.5 h-2.5 rounded-sm bg-[#f59e0b] mr-2"/>Usados <b>{formato(usados)}</b><p className="text-xs text-slate-500 pl-5">{(100-participacion).toFixed(1)}% del total</p></div></div>
+        </div>:<p className="text-sm text-slate-500 text-center py-8">Sin ventas disponibles para calcular porcentajes.</p>}
+      </section>
+    </div>
+    <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.75fr)] gap-3">
+      <section className={seccion}>
+        <h3 className="font-extrabold text-sm mb-2">Resultado financiero · Comparativo de utilidades</h3>
+        {permisoUtilidadVentas&&ingresos>0&&<div className="grid grid-cols-3 gap-2 mb-3 border-b border-slate-100 pb-2">
+          {[['Ingresos',ingresos,'#2563eb'],['Costos',costos,'#64748b'],['Utilidad',utilidad,'#059669']].map(([etiqueta,valor,color])=>
+          <div key={etiqueta} className="min-w-0" title={`${etiqueta}: ${dinero(valor)}; ${(100*valor/ingresos).toFixed(1)}% de los ingresos`}>
+            <p className="text-[11px] text-slate-500">{etiqueta}</p><strong className="block truncate text-xs">{dinero(valor)}</strong>
+            <div className="h-2 bg-slate-100 rounded-full overflow-hidden mt-1"><div className="h-full rounded-full" style={{background:color,width:`${Math.max(0,Math.min(100,100*valor/ingresos))}%`}}/></div>
+            <p className="text-[10px] text-slate-500">{(100*valor/ingresos).toFixed(1)}% de ingresos</p>
+          </div>)}</div>}
+        {!permisoUtilidadVentas?<p className="text-sm text-slate-500 py-6">Información financiera disponible únicamente para usuarios autorizados y con fuentes completas.</p>:vendedoresUtilidad.length?<div className="space-y-2">{vendedoresUtilidad.map(({f,valor})=><div key={String(f.id)}>
+          <div className="flex justify-between gap-2 text-xs mb-1"><span className="truncate">{f.nombre}</span><b className="tabular-nums">{dinero(valor)}</b></div>
+          <div className="h-2.5 rounded-full bg-slate-100 overflow-hidden"><div className="h-full rounded-full" style={{background:valor<0?'#ef4444':'#059669',width:`${Math.max(0,Math.min(100,100*valor/maxUtilidad))}%`}}/></div>
+        </div>)}</div>:<p className="text-sm text-slate-500 py-6">No hay utilidades disponibles.</p>}
+        <p className="text-[11px] text-slate-500 mt-2">Las barras se comparan contra la mayor utilidad positiva del periodo. Una utilidad negativa no se representa como avance.</p>
+      </section>
+      <section className={seccion}>
+        <h3 className="font-extrabold text-sm mb-3">Resumen para dirección</h3>
+        <dl className="space-y-2 text-sm">
+          <div className="flex justify-between gap-3 border-b pb-2"><dt>Ventas nuevas / usadas</dt><dd className="font-bold">{nuevos==null?'—':formato(nuevos)} / {usados==null?'—':formato(usados)}</dd></div>
+          <div className="flex justify-between gap-3 border-b pb-2"><dt>Citas concertadas</dt><dd className="font-bold">{formato(citas)}</dd></div>
+          <div className="flex justify-between gap-3 border-b pb-2"><dt>Créditos ingresados</dt><dd className="font-bold">{formato(sum('creditos'))}</dd></div>
+          <div className="flex justify-between gap-3 border-b pb-2"><dt>Avalúos registrados</dt><dd className="font-bold">{formato(sum('avaluos'))}</dd></div>
+          {permisoUtilidadTomas&&<div className="flex justify-between gap-3"><dt>Utilidad estimada de tomas</dt><dd className="font-bold">{dinero(utilidadTomas)}</dd></div>}
+        </dl>
+        <p className="mt-3 text-[11px] text-slate-500">{MESES[mes]} {anio} · Solo asesores incluidos en los filtros actuales. Citas y otras métricas atribuidas pueden contabilizarse por asesor.</p>
+      </section>
+    </div>
+  </div>;
+}
+
 function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,mes,loading,error,estadoVN,parametros,abrirVentas,onFichaChange,buscarExterno,setBuscarExterno,tipoExterno,setTipoExterno,businessExterno,setBusinessExterno}) {
   const {user,token}=useAuth();
   const admin=String(user?.rol||user?.nombre_rol||'').toLowerCase().trim()==='administrador';
-  const [vista,setVista]=useState('comercial');
+  const [vista,setVista]=useState('ejecutivo');
   const [asesorId,setAsesorId]=useState('');
   const [orden,setOrden]=useState('ventas');
   const [segmentoAsesores,setSegmentoAsesores]=useState('piso');
+  const [vistaFicha,setVistaFicha]=useState('graficas');
+  const [detalleEjecutivo,setDetalleEjecutivo]=useState(null);
+  const [metricaGrafica,setMetricaGrafica]=useState('');
   const [cantidadTarjetas,setCantidadTarjetas]=useState(20);
   const centinelaTarjetas=useRef(null);
   const [fotosDirectorio,setFotosDirectorio]=useState({});
@@ -928,8 +1017,8 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   const [desglose,setDesglose]=useState(null);
   const [detallesKpiAbiertos,setDetallesKpiAbiertos]=useState(false);
   const info=k=>formato(asesor?.[k]);
-  const alAbrirAsesor=id=>{setDetallesKpiAbiertos(false);setAsesorId(String(id));onFichaChange?.(true);window.scrollTo?.({top:0,behavior:'instant'});};
-  const regreso=()=>{setDetallesKpiAbiertos(false);setAsesorId('');setDesglose(null);onFichaChange?.(false);window.scrollTo?.({top:0,behavior:'instant'});};
+  const alAbrirAsesor=id=>{setVistaFicha('graficas');setDetalleEjecutivo(null);setMetricaGrafica('');setDetallesKpiAbiertos(false);setAsesorId(String(id));onFichaChange?.(true);window.scrollTo?.({top:0,behavior:'instant'});};
+  const regreso=()=>{setDetalleEjecutivo(null);setMetricaGrafica('');setVistaFicha('graficas');setDetallesKpiAbiertos(false);setAsesorId('');setDesglose(null);onFichaChange?.(false);window.scrollTo?.({top:0,behavior:'instant'});};
   const reiniciar=()=>{setAsesorId('');setDesglose(null);setOrden('ventas');setSegmentoAsesores('piso');setAgencia('');setBuscarExterno?.('');setTipoExterno?.('');setBusinessExterno?.('');onFichaChange?.(false);};
   // V37.5: referencia estable por métrica entre TODOS los asesores Volkswagen del periodo.
   // No se calcula a partir de los primeros 20 visibles ni se reinicia al cambiar filtro.
@@ -965,6 +1054,68 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
     </>;
     return onClick?<button type="button" onClick={onClick} className={`v375-kpi v375-kpi-click ${acento?'v375-kpi-acento':''}`} style={{'--kpi-color':color}}>{contenido}</button>:<div className={`v375-kpi ${acento?'v375-kpi-acento':''}`} style={{'--kpi-color':color}}>{contenido}</div>;
   };
+  // V38.1: presentación por asesor; todos los datos provienen del reporte autorizado.
+  // Las barras de conteo se comparan con el máximo del mismo indicador y periodo.
+  const barraIndividual=(titulo,clave,color='#2563eb')=>{
+    const actual=asesor?valorComparacion(asesor,clave):null;
+    const maximo=maximoKpi(clave);
+    const valido=actual!=null && Number.isFinite(Number(actual));
+    const ancho=valido&&maximo>0?Math.max(0,Math.min(100,Number(actual)/maximo*100)):0;
+    return <div className="v381-barra" key={clave} title={valido&&maximo>0?`${ancho.toFixed(1)}% del asesor con mayor ${titulo.toLowerCase()} en el periodo`:titulo}>
+      <div className="v381-barra-info"><span>{titulo}</span><strong>{valido?formato(actual):'—'}</strong></div>
+      <div className="v381-track"><span style={{width:`${ancho}%`,background:color}}/></div>
+    </div>;
+  };
+  const barraFinanciera=(titulo,valor,referencia,color)=>{
+    const valido=valor!=null && Number.isFinite(Number(valor));
+    const ancho=valido && referencia>0?Math.max(0,Math.min(100,Number(valor)/referencia*100)):0;
+    return <div className="v381-barra" key={titulo}>
+      <div className="v381-barra-info"><span>{titulo}</span><strong>{valido?dinero(valor):'—'}</strong></div>
+      <div className="v381-track"><span style={{width:`${ancho}%`,background:color}}/></div>
+    </div>;
+  };
+  const finanzasIndividuales=()=>{
+    if(!asesor || !permisoUtilidadVentas)return null;
+    const ingresosN=valorVN(asesor,'vn_ingresos',estadoVN);
+    const costosN=valorVN(asesor,'vn_costo',estadoVN);
+    const ingresosU=valorVN(asesor,'vu_ingresos',estadoVN);
+    const costosU=valorVN(asesor,'vu_costo',estadoVN);
+    if([ingresosN,costosN,ingresosU,costosU].some(v=>v==null))return null;
+    const ingresos=Number(ingresosN)+Number(ingresosU);
+    const costos=Number(costosN)+Number(costosU);
+    const utilidad=utilidadBrutaAsesor(asesor,estadoVN);
+    return {ingresos,costos,utilidad, margen:ingresos>0 && utilidad!=null?100*utilidad/ingresos:null};
+  };
+  // V38.2: dashboard compacto; sin nuevas consultas ni modificación de cifras.
+  const numPanel=(v,formatoValor='n')=>v==null||!Number.isFinite(Number(v))?'—':formatoValor==='m'?dinero(Number(v)):formatoValor==='p'?`${jdDecimal(Number(v))}%`:formato(Number(v));
+  const kpiPortada=(label,valor,tono='azul',sub='')=><div className={`v382-portada v382-${tono}`} key={label} title={sub||label}>
+    <span>{label}</span><strong>{valor}</strong>{sub&&<small>{sub}</small>}
+  </div>;
+  const barraMini=(titulo,valor,base,color='#2563eb',tipo='n')=>{
+    const v=valor==null||!Number.isFinite(Number(valor))?null:Number(valor);
+    const max=base==null||!Number.isFinite(Number(base))?0:Number(base);
+    const ancho=v!=null&&max>0?Math.max(0,Math.min(100,100*v/max)):0;
+    return <div className="v382-mbar" key={titulo} title={max>0?`${ancho.toFixed(1)}% de la referencia`:titulo}>
+      <div className="v382-mbar-header"><span>{titulo}</span><strong>{numPanel(v,tipo)}</strong></div>
+      <div className="v382-mbar-track"><span style={{width:`${ancho}%`,background:color}}/></div>
+    </div>;
+  };
+  const barraRanking=(label,clave,color)=>barraMini(label,valorComparacion(asesor,clave),maximoKpi(clave),color);
+  // V38.5: pulsar una visualización abre un desglose existente, no otro reporte.
+  const abrirGrafica=(tipo,metrica='')=>{setMetricaGrafica(metrica);setDetalleEjecutivo(tipo);};
+  const filaGrafica=(nombre,valor,maximo,color,tipo,metrica)=>{
+    const valido=valor!=null&&Number.isFinite(Number(valor));
+    const porcentaje=valido&&maximo>0?Math.max(0,Math.min(100,100*Number(valor)/Number(maximo))):0;
+    return <button type="button" className="v385-bar-item" key={nombre} onClick={()=>abrirGrafica(tipo,metrica||nombre)} aria-label={`Explorar ${nombre}: ${valido?formato(valor):'sin datos'}`}>
+      <div className="v385-bar-top"><span>{nombre}</span><strong>{valido?formato(valor):'—'}</strong><ChevronRight size={13}/></div>
+      <div className="v385-bar-track"><span style={{width:`${porcentaje}%`,background:color}}/></div>
+    </button>;
+  };
+  const datosFin=finanzasIndividuales();
+  const pctSeg=(a,b)=>Number(b)>0?Math.max(0,Math.min(100,Number(a||0)/Number(b)*100)):0;
+  const nuevoAsesor=valorVN(asesor,'vn_unidades',estadoVN);
+  const usadoAsesor=valorVN(asesor,'vu_unidades',estadoVN);
+  const totalMezcla=nuevoAsesor!=null&&usadoAsesor!=null?Number(nuevoAsesor)+Number(usadoAsesor):null;
   const seccion=(nombre,subtitulo)=> <div className="flex items-center justify-between gap-2 border-b border-slate-200/70 pb-2"><div><h3 className="font-vw-head font-extrabold text-[16px] md:text-[18px]">{nombre}</h3>{subtitulo&&<p className="text-[11px] text-slate-500">{subtitulo}</p>}</div></div>;
   const ejercidasCredito=estados=>{
     if(!estados||typeof estados!=='object'||Array.isArray(estados))return '—';
@@ -1002,6 +1153,14 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
           <button type="button" onClick={reiniciar} className="inline-flex gap-2 items-center rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold shadow-sm hover:bg-blue-50"><RefreshCw size={15}/> Restablecer</button>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2">
+          <div role="group" aria-label="Vista del reporte" className="inline-flex gap-1 rounded-xl border border-blue-200 bg-blue-50 p-1">
+            <button type="button" onClick={()=>setVista('ejecutivo')} aria-pressed={vista==='ejecutivo'} className={`rounded-lg px-4 py-2 text-xs font-bold ${vista==='ejecutivo'?'bg-[#001E50] text-white':'text-[#001E50] hover:bg-white'}`}>Panorama ejecutivo</button>
+            <button type="button" onClick={()=>setVista('comercial')} aria-pressed={vista==='comercial'} className={`rounded-lg px-4 py-2 text-xs font-bold ${vista==='comercial'?'bg-[#001E50] text-white':'text-[#001E50] hover:bg-white'}`}>Directorio de asesores</button>
+          </div>
+        </div>
+        {vista==='ejecutivo'&&<PanoramaEjecutivoV38 filas={visibles} estadoVN={estadoVN} ventasDisponibles={ventasDisponibles} permisoUtilidadVentas={permisoUtilidadVentas} permisoUtilidadTomas={permisoUtilidadTomas} onAbrirAsesor={alAbrirAsesor} anio={anio} mes={mes} preliminar={Boolean(fuente?.vista_preliminar)} />}
+        {vista==='comercial'&&<>
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div role="group" aria-label="Mostrar asesores" className="inline-flex flex-wrap gap-1 rounded-xl border border-slate-200 bg-slate-100 p-1">
             {[['piso','Asesores de piso'],['digital','Asesores digitales'],['todos','Todos los asesores']].map(([valor,etiqueta])=><button key={valor} type="button" aria-pressed={segmentoAsesores===valor} onClick={()=>{setSegmentoAsesores(valor);setAsesorId('');}} className={`rounded-lg px-3 py-2 text-xs sm:text-sm font-bold transition ${segmentoAsesores===valor?'bg-[#001E50] text-white shadow-sm':'bg-transparent text-[#001E50] hover:bg-white'}`}>{etiqueta}</button>)}
           </div>
@@ -1036,6 +1195,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
         </div>
         {tarjetas.length>cantidadTarjetas&&<div ref={centinelaTarjetas} className="flex flex-wrap items-center justify-center gap-3 py-4 text-xs text-slate-600" role="status"><span>Mostrando {listaTarjetas.length} de {tarjetas.length} asesores</span><button type="button" className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 font-semibold text-blue-800" onClick={()=>setCantidadTarjetas(v=>Math.min(v+20,tarjetas.length))}>Mostrar 20 más</button></div>}
         {!tarjetas.length&&<p className="p-10 text-center text-sm text-slate-500">No se encontraron asesores con los filtros actuales.</p>}
+        </>}
       </>:<>
         {/* V37.8: tipografia KPI y chips mas visible sin aumentar la altura de la ficha. */}
         <style>{`
@@ -1077,6 +1237,222 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
           @media(max-height:800px){.v376-ficha{height:calc(100dvh - 200px)}.v376-paneles{gap:5px}.v376-seccion{padding:5px;gap:3px}.v376-abajo{gap:4px}.v376-subpanel{padding:4px 5px}.v375-kpi{padding:3px 5px}.v375-kpi-track{height:3px}.v376-perfil{padding:5px}.v376-foto{min-height:0}}
           @media(max-width:1400px){.v376-ficha{grid-template-columns:minmax(180px,26%) minmax(0,1fr)}.v376-superior{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}.v376-grid-actividad{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}.v376-grid-fin{grid-template-columns:repeat(4,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}}
           @media(max-width:980px){.v376-ficha{grid-template-columns:minmax(140px,23%) minmax(0,1fr);gap:5px}.v376-paneles,.v376-superior{gap:4px}.v376-superior{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}.v376-grid-actividad{gap:3px}.v376-grid-jd,.v376-grid-fin{gap:3px}.v376-grid-jd{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(3,minmax(0,1fr))}.v376-seccion h3{font-size:12px}.v375-kpi-label{font-size:11px}}
+
+
+          /* V38.2: dashboard ejecutivo: vista completa en un viewport en escritorio. */
+          .v382-derecha{min-width:0;min-height:0;display:grid;grid-template-rows:34px minmax(0,1fr);gap:6px}
+          .v382-cabecera{display:flex;align-items:center;justify-content:space-between;gap:9px;min-width:0;padding:2px 7px;border-radius:9px;background:#f1f6fd;border:1px solid #dbe7f7}
+          .v382-cabecera strong{font-size:12px;color:#001e50;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v382-cabecera small{font-size:10px;color:#64748b;white-space:nowrap}
+          .v382-tabs{display:flex;gap:3px;background:#e4ecf8;border-radius:8px;padding:3px;flex-shrink:0}
+          .v382-tabs button{border:0;background:transparent;color:#334155;border-radius:6px;padding:3px 12px;font-size:11px;font-weight:800;white-space:nowrap}
+          .v382-tabs button[aria-pressed="true"]{background:#001e50;color:#fff;box-shadow:0 1px 4px #001e5033}
+          .v382-tablero{height:100%;min-height:0;min-width:0;display:grid;grid-template-rows:minmax(0,.6fr) minmax(0,2.5fr) minmax(0,1.9fr) minmax(0,1.05fr);gap:6px}
+          .v382-resumenes{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;min-height:0}
+          .v382-portada{border:1px solid #dbe5ef;border-top:3px solid #2563eb;background:#fff;border-radius:9px;padding:5px 9px;display:flex;flex-direction:column;justify-content:center;min-width:0;gap:2px;overflow:hidden}
+          .v382-portada span{font-size:clamp(10px,.7vw,12px);font-weight:650;color:#607087;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v382-portada strong{font-size:clamp(16px,1.15vw,23px);color:#001e50;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1.15;font-variant-numeric:tabular-nums}
+          .v382-portada small{font-size:9px;color:#64748b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v382-verde{border-top-color:#0d9488}.v382-ambar{border-top-color:#f59e0b}.v382-violeta{border-top-color:#8b5cf6}
+          .v382-primera,.v382-segunda{min-height:0;display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.1fr);gap:6px}
+          .v382-segunda{grid-template-columns:minmax(0,1.1fr) minmax(0,.95fr)}
+          .v382-panel{min-width:0;min-height:0;border:1px solid #dce6f2;background:#fff;border-radius:10px;padding:7px 10px;display:flex;flex-direction:column;overflow:hidden;gap:5px}
+          .v382-panel h3{font-size:clamp(11px,.82vw,15px);font-weight:800;color:#001e50;line-height:1.18;flex-shrink:0}
+          .v382-panel .v382-muted{font-size:9px;color:#64748b}
+          .v382-sales{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(95px,.75fr);gap:9px;min-height:0;flex:1}
+          .v382-donut-area{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;min-width:0}
+          .v382-donut{width:min(100%,104px);aspect-ratio:1;border-radius:50%;display:grid;place-items:center;flex-shrink:0}
+          .v382-donut-mid{background:#fff;border-radius:50%;height:70%;width:70%;display:flex;align-items:center;justify-content:center;flex-direction:column;color:#001e50;box-shadow:0 0 0 2px #ffffff}
+          .v382-donut-mid strong{font-size:19px;line-height:1}.v382-donut-mid small{font-size:9px;color:#64748b}
+          .v382-key{font-size:10px;color:#475569;white-space:nowrap}
+          .v382-mbars{display:flex;flex-direction:column;justify-content:space-around;gap:4px;min-height:0;flex:1}
+          .v382-mbar{display:flex;flex-direction:column;gap:3px;min-width:0}
+          .v382-mbar-header{display:flex;align-items:baseline;justify-content:space-between;gap:5px;font-size:clamp(10px,.69vw,12px);color:#52647b;min-width:0}
+          .v382-mbar-header span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+          .v382-mbar-header strong{font-size:clamp(11px,.77vw,13px);white-space:nowrap;color:#001e50;font-variant-numeric:tabular-nums}
+          .v382-mbar-track{height:5px;background:#e8eef6;border-radius:50px;overflow:hidden;flex-shrink:0}
+          .v382-mbar-track>span{display:block;height:100%;border-radius:50px}
+          .v382-fin{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 11px;min-height:0;flex:1}
+          .v382-calidad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:1;min-height:0}
+          .v382-stat{display:flex;flex-direction:column;justify-content:center;gap:3px;align-items:flex-start;padding:5px 7px;border:1px solid #dbeafe;background:#f5f8fd;border-radius:7px;min-width:0}
+          .v382-stat span{font-size:10px;color:#576b82;line-height:1.1}
+          .v382-stat strong{font-size:clamp(13px,.99vw,18px);color:#001e50;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+          .v382-stat .v382-mbar-track{width:100%}
+          .v382-final{min-height:0;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.8fr) minmax(0,.95fr);gap:6px}
+          .v382-linea{font-size:clamp(10px,.74vw,12px);color:#44546b;line-height:1.35;min-width:0}
+          .v382-linea b{color:#001e50}
+          .v382-tags{font-size:10px;line-height:1.4;color:#334155;overflow:hidden}
+          .v382-tags strong{color:#001e50}
+          .v382-detalles{display:flex;gap:5px;min-height:0;align-items:stretch}
+          .v382-detalles>*{flex:1;min-width:0}
+          .v382-compact-vin{font-size:10px;min-height:0;overflow:hidden;max-height:40%} .v382-final .v382-panel .rounded-xl{min-height:0!important;padding:3px 6px!important;border-radius:7px!important} .v382-final .v382-panel .rounded-xl strong{font-size:13px!important;margin-top:0!important} .v382-final .v382-panel .rounded-xl button{padding:0!important}
+          .v382-lista{margin-top:4px;display:flex;flex-wrap:wrap;gap:3px;overflow:hidden;align-content:flex-start}
+          .v382-chip{font-size:9px;line-height:1.3;border:1px solid #e2e8f0;border-radius:4px;background:#f8fafc;padding:2px 4px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+          /* V38.3: lectura ejecutiva, sin saturación ni detalle cortado */
+          .v383-final{grid-template-columns:minmax(0,1.14fr) minmax(0,1fr)}
+          .v383-section-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0}
+          .v383-section-heading span{color:#64748b;font-size:10px;white-space:nowrap}
+          .v383-summary-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;flex:1;min-height:0}
+          .v383-summary-stats>div{border:1px solid #e2e8f0;background:#f8fafc;border-radius:7px;padding:5px 6px;display:flex;flex-direction:column;justify-content:space-around;min-width:0}
+          .v383-summary-stats span{color:#64748b;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v383-summary-stats strong{color:#001e50;font-size:clamp(14px,.95vw,19px);font-weight:850;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v383-summary-stats small{color:#64748b;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v383-summary-foot{font-size:10px;color:#475569;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;flex-shrink:0}
+          .v383-access-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:5px;flex:1;min-height:0}
+          .v383-access-grid button,.v383-access-disabled{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 5px;border:1px solid #dce6f3;background:#f7faff;border-radius:7px;padding:4px 7px;min-width:0;text-align:left;color:#001e50}
+          .v383-access-grid button:hover{border-color:#78aefa;background:#eff6ff}
+          .v383-access-grid button span,.v383-access-disabled span{font-size:10px;color:#536985;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;grid-column:1}
+          .v383-access-grid button strong,.v383-access-disabled small{font-size:clamp(11px,.75vw,14px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;grid-column:1;grid-row:2}
+          .v383-access-grid button svg{grid-column:2;grid-row:1/3}
+          .v383-backdrop{position:fixed;inset:0;z-index:2000;background:rgba(4,19,46,.65);display:flex;align-items:center;justify-content:center;padding:20px}
+          .v383-modal{background:#fff;color:#001e50;border-radius:16px;width:min(940px,96vw);max-height:min(83dvh,790px);display:flex;flex-direction:column;overflow:hidden;box-shadow:0 28px 80px #07182b50}
+          .v383-modal-head{padding:18px 22px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;gap:14px}
+          .v383-modal-head h2{font-size:19px;font-weight:800}.v383-modal-head p{font-size:12px;color:#64748b}
+          .v383-modal-head button{padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:12px;font-weight:700;white-space:nowrap}
+          .v383-modal-body{padding:18px 22px;overflow:auto;min-height:0;font-size:13px}
+          .v383-modal-body h3{font-size:14px;font-weight:800;margin-bottom:12px;margin-top:10px}
+          .v383-detail-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+          .v383-detail-columns section{border:1px solid #e2e8f0;border-radius:10px;padding:12px;background:#f8fafc}
+          .v383-chips{display:flex;flex-wrap:wrap;gap:6px;color:#475569}
+          .v383-chips span{padding:5px 7px;border-radius:6px;background:#fff;border:1px solid #dbe4ed;font-size:11px}
+          .v383-modal-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+          .v383-modal-kpis>div{display:flex;flex-direction:column;border:1px solid #dbeafe;border-radius:8px;padding:9px;background:white}
+          .v383-modal-kpis span{font-size:11px;color:#64748b}.v383-modal-kpis b{font-size:18px}
+          .v383-modal-note{font-size:12px;color:#64748b;margin-top:12px}
+          .v383-modal-body .space-y-1{font-size:13px}
+          @media(max-width:1100px){.v383-summary-stats{gap:3px}.v383-summary-stats>div{padding:3px}.v383-summary-stats small{font-size:8px}.v383-final{grid-template-columns:minmax(0,1fr) minmax(0,.95fr)}}
+          @media(max-height:750px){.v383-summary-stats>div{padding:2px 4px}.v383-section-heading span,.v383-summary-foot{font-size:9px}.v383-access-grid button{padding:2px 5px}}
+          @media(max-width:650px){.v383-detail-columns{grid-template-columns:1fr}.v383-modal{max-height:88dvh}}
+          @media(max-height:850px){.v382-tablero{grid-template-rows:minmax(0,.6fr) minmax(0,2.45fr) minmax(0,1.9fr) minmax(0,1.1fr);gap:4px}.v382-panel{padding:4px 7px;gap:3px}.v382-donut{width:min(100%,78px)}.v382-fin{gap:2px 7px}.v382-mbar-track{height:4px}.v382-portada{padding:3px 7px}.v382-lista{margin-top:2px}.v382-chip{padding:1px 3px}}
+          @media(max-width:1250px){.v382-sales{grid-template-columns:minmax(0,1fr) minmax(75px,.7fr);gap:5px}.v382-donut{width:min(100%,75px)}.v382-panel{padding:5px 6px}.v382-final{grid-template-columns:1.1fr .9fr 1fr}.v382-portada strong{font-size:15px}}
+          @media(max-width:980px){.v382-cabecera small{display:none}.v382-tabs button{padding:3px 6px}.v382-primera,.v382-segunda{gap:4px}.v382-fin{grid-template-columns:1fr 1fr}.v382-resumenes{gap:3px}.v382-portada{padding:2px 4px}}
+
+
+          /* V38.5 - infografía interactiva: menos cifras en portada, clic para ver desglose. */
+          .v385-tablero{display:grid!important;grid-template-rows:minmax(0,.56fr) minmax(0,2.75fr) minmax(0,2.35fr) minmax(0,.75fr)!important;gap:6px;height:100%;min-height:0}
+          .v385-top{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;min-height:0}
+          .v385-tile{border:1px solid #dce6f2;border-top:3px solid #2563eb;background:white;border-radius:9px;padding:5px 9px;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:3px;text-align:left;min-width:0;overflow:hidden}
+          .v385-tile:nth-child(3){border-top-color:#0d9488}.v385-tile:nth-child(4){border-top-color:#f59e0b}
+          .v385-tile:hover,.v385-chart-button:hover,.v385-bar-item:hover,.v385-mini-btn:hover{outline:2px solid #93c5fd;outline-offset:-2px;background:#f5f9ff}
+          .v385-tile span{font-size:clamp(10px,.8vw,13px);color:#64748b;white-space:nowrap}.v385-tile strong{font-size:clamp(16px,1.27vw,23px);font-weight:850;color:#001e50;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+          .v385-chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;min-height:0}
+          .v385-graphic{border:1px solid #dce6f2;background:#fff;border-radius:10px;padding:9px 12px;min-height:0;min-width:0;display:flex;flex-direction:column;gap:7px;overflow:hidden}
+          .v385-graphic>header{display:flex;justify-content:space-between;align-items:center;gap:6px}.v385-graphic h3{font-size:clamp(12px,.9vw,16px);font-weight:800;color:#001e50;line-height:1.15}.v385-graphic header small{color:#64748b;font-size:10px;white-space:nowrap}
+          .v385-sales-visual{display:grid;grid-template-columns:minmax(105px,40%) minmax(0,1fr);gap:10px;align-items:center;flex:1;min-height:0}
+          .v385-chart-button{border:0;background:transparent;cursor:pointer;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0;padding:3px;border-radius:9px}
+          .v385-ring{width:min(100%,154px,18vh);aspect-ratio:1;display:grid;place-items:center;border-radius:50%;margin:auto}
+          .v385-ring-center{width:69%;height:69%;background:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;box-shadow:0 0 0 2px white}.v385-ring-center b{font-size:clamp(17px,1.25vw,25px);color:#001e50}.v385-ring-center span{font-size:10px;color:#64748b}
+          .v385-ring-legend{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;font-size:11px;color:#52647b}
+          .v385-ring-legend i{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:4px}
+          .v385-bars{display:flex;flex-direction:column;justify-content:space-evenly;min-height:0;flex:1;gap:5px}
+          .v385-bar-item{display:block;width:100%;border:0;border-radius:7px;text-align:left;background:transparent;padding:4px 6px;cursor:pointer;min-width:0}
+          .v385-bar-top{display:flex;gap:6px;align-items:center;color:#52647b;font-size:clamp(11px,.78vw,14px);margin-bottom:5px}.v385-bar-top span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.v385-bar-top strong{color:#001e50;font-size:clamp(12px,.86vw,15px)}
+          .v385-bar-track{width:100%;height:9px;background:#e8eef6;border-radius:99px;overflow:hidden}.v385-bar-track>span{height:100%;display:block;border-radius:99px}
+          .v385-fin-visual{display:flex;flex-direction:column;justify-content:space-evenly;flex:1;min-height:0;gap:7px}
+          .v385-money-label{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:#52647b}.v385-money-label strong{font-size:clamp(13px,.98vw,16px);color:#001e50}
+          .v385-money-track{height:18px;background:#e8eef6;border-radius:6px;overflow:hidden;display:flex}.v385-money-track span{display:block;height:100%}
+          .v385-fin-caption{color:#64748b;font-size:10px}
+          .v385-gauges{display:grid;grid-template-columns:1fr 1fr;gap:9px;flex:1;min-height:0}
+          .v385-gauge{border:1px solid #e1e9f5;background:#f8fbff;border-radius:10px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:6px;cursor:pointer}
+          .v385-gauge:hover{border-color:#60a5fa;background:#eff6ff}
+          .v385-gauge-circle{width:min(100%,95px,13vh);aspect-ratio:1;border-radius:50%;display:grid;place-items:center}
+          .v385-gauge-inner{height:74%;width:74%;background:#f8fbff;border-radius:50%;display:flex;flex-direction:column;justify-content:center;align-items:center}.v385-gauge-inner b{font-size:clamp(14px,1.05vw,20px);color:#001e50}.v385-gauge-inner small{font-size:9px;color:#64748b}
+          .v385-gauge-label{font-size:11px;color:#52647b;font-weight:700;text-align:center}
+          .v385-bottom{min-height:0;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:6px}
+          .v385-summary{border:1px solid #dce6f2;border-radius:9px;padding:6px 10px;min-width:0;overflow:hidden;display:flex;flex-direction:column;justify-content:center;gap:3px;background:#f7faff}
+          .v385-summary strong{color:#001e50;font-size:12px}.v385-summary p{color:#475569;font-size:clamp(10px,.72vw,13px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v385-actions{display:grid;grid-template-columns:1fr 1fr;gap:5px;min-height:0}.v385-mini-btn{background:#fff;border:1px solid #dce6f2;border-radius:8px;padding:5px 8px;font-size:11px;font-weight:750;color:#001e50;display:flex;justify-content:space-between;align-items:center;gap:4px;min-width:0}
+          .v385-mini-btn>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+          .v385-modal-values{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.v385-modal-values>div{border:1px solid #dae6f5;border-radius:9px;padding:10px;background:#f8fbff;display:flex;flex-direction:column;gap:6px}.v385-modal-values span{font-size:12px;color:#64748b}.v385-modal-values strong{font-size:20px;color:#001e50}
+          .v385-modal-hint{margin:12px 0;color:#64748b;font-size:12px}
+          @media(max-height:780px){.v385-graphic{padding:5px 8px;gap:3px}.v385-ring{width:min(100%,95px,14vh)}.v385-gauge-circle{width:min(100%,65px,10vh)}.v385-tile{padding:3px 6px}.v385-bar-track{height:6px}.v385-money-track{height:13px}.v385-bar-item{padding:2px 4px}.v385-gauge{padding:2px}}
+          @media(max-width:1150px){.v385-sales-visual{grid-template-columns:minmax(75px,34%) minmax(0,1fr)}.v385-ring{width:min(100%,95px)}.v385-graphic{padding:5px 7px}.v385-gauges{gap:3px}.v385-top{gap:3px}}
+
+          /* V38.4 - Presentación ejecutiva compacta. No toca datos ni permisos. */
+          .v376-ficha:has(.v382-tablero){grid-template-columns:minmax(190px,24%) minmax(0,1fr);gap:7px}
+          .v376-ficha:has(.v382-tablero) .v376-perfil{padding:6px;gap:4px}
+          .v382-derecha:has(.v382-tablero){grid-template-rows:28px minmax(0,1fr);gap:4px}
+          .v382-cabecera{padding:1px 8px;border-radius:7px}
+          .v382-cabecera strong{font-size:11px}
+          .v382-tabs{padding:2px;gap:2px}
+          .v382-tabs button{font-size:11px;padding:3px 10px}
+          .v382-tablero{grid-template-rows:minmax(0,.47fr) minmax(0,2.35fr) minmax(0,2.05fr) minmax(0,.98fr);gap:5px}
+          .v382-resumenes{gap:5px}
+          .v382-portada{padding:4px 9px;gap:1px;border-radius:7px;border-top-width:2px}
+          .v382-portada span{font-size:clamp(10px,.72vw,12px)}
+          .v382-portada strong{font-size:clamp(16px,1.14vw,21px)}
+          .v382-portada small{display:none}
+          .v382-primera,.v382-segunda{gap:5px}
+          .v382-panel{padding:6px 9px;gap:3px;border-radius:8px}
+          .v382-panel h3{font-size:clamp(11px,.81vw,14px);line-height:1.1}
+          .v382-panel .v382-muted{font-size:9px;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v382-sales{grid-template-columns:minmax(0,1.45fr) minmax(65px,.55fr);gap:5px}
+          .v382-donut{width:min(100%,78px)}
+          .v382-donut-area{gap:2px}
+          .v382-donut-mid strong{font-size:16px}
+          .v382-key{font-size:9px}
+          .v382-mbars{gap:2px}
+          .v382-mbar{gap:2px}
+          .v382-mbar-header{font-size:clamp(10px,.68vw,12px)}
+          .v382-mbar-header strong{font-size:clamp(11px,.76vw,13px)}
+          .v382-mbar-track{height:4px}
+          .v382-fin{gap:2px 10px}
+          .v382-calidad{gap:3px}
+          .v382-stat{padding:4px 6px;gap:2px;border-radius:6px}
+          .v382-stat span{font-size:clamp(9px,.64vw,11px)}
+          .v382-stat strong{font-size:clamp(12px,.89vw,16px)}
+          .v383-final{grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:5px}
+          .v383-section-heading span{font-size:9px}
+          .v383-summary-stats{gap:3px}
+          .v383-summary-stats>div{padding:3px 5px;border-radius:6px}
+          .v383-summary-stats span{font-size:9px}
+          .v383-summary-stats strong{font-size:clamp(12px,.9vw,17px)}
+          .v383-summary-stats small{font-size:9px}
+          .v383-summary-foot{font-size:9px}
+          .v383-access-grid{gap:4px}
+          .v383-access-grid button,.v383-access-disabled{padding:2px 6px;border-radius:6px}
+          .v383-access-grid button span,.v383-access-disabled span{font-size:10px}
+          .v383-access-grid button strong,.v383-access-disabled small{font-size:clamp(10px,.7vw,13px)}
+          /* Mantener datos accesibles en ventanas, sin forzar scroll en la ficha. */
+          @media (max-height:820px){
+            .v382-tablero{grid-template-rows:minmax(0,.45fr) minmax(0,2.3fr) minmax(0,2fr) minmax(0,1.02fr);gap:3px}
+            .v382-derecha:has(.v382-tablero){grid-template-rows:26px minmax(0,1fr);gap:3px}
+            .v382-panel{padding:3px 6px;gap:2px}
+            .v382-donut{width:min(100%,62px)}
+            .v382-portada{padding:2px 6px}
+            .v383-summary-stats small{font-size:8px}
+            .v382-key{font-size:8px}
+          }
+          @media (max-width:1050px){
+            .v376-ficha:has(.v382-tablero){grid-template-columns:minmax(155px,22%) minmax(0,1fr)}
+            .v382-donut{width:min(100%,58px)}
+            .v383-final{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+          }
+
+          /* V38.1 - El dashboard de cada asesor comparte el mismo alto de la ficha KPI. */
+          .v381-controls{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
+          .v381-controls button{font-size:11px;font-weight:750;border:1px solid #bfdbfe;border-radius:6px;padding:3px 7px;color:#001e50;background:white}
+          .v381-controls button[aria-pressed="true"]{background:#001e50;color:#fff;border-color:#001e50}
+          .v381-tablero{height:100%;min-height:0;min-width:0;display:grid;grid-template-rows:minmax(0,1fr) minmax(0,1fr) minmax(0,.65fr);gap:6px}
+          .v381-grid{min-height:0;min-width:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+          .v381-panel{min-width:0;min-height:0;border:1px solid #dbe4f0;border-radius:10px;padding:8px 10px;background:#fff;display:flex;flex-direction:column;gap:5px;overflow:hidden}
+          .v381-panel h3{font-size:clamp(12px,.95vw,16px);font-weight:800;color:#001e50;line-height:1.14;flex-shrink:0}
+          .v381-bars{display:flex;flex-direction:column;justify-content:space-evenly;gap:5px;min-height:0;flex:1}
+          .v381-barra{display:grid;gap:3px;min-width:0}
+          .v381-barra-info{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:clamp(11px,.75vw,13px);color:#475569;min-width:0}
+          .v381-barra-info span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+          .v381-barra-info strong{font-size:clamp(12px,.88vw,15px);color:#001e50;white-space:nowrap;font-variant-numeric:tabular-nums}
+          .v381-track{height:7px;border-radius:99px;overflow:hidden;background:#e2e8f0;flex-shrink:0}
+          .v381-track span{display:block;height:100%;border-radius:99px}
+          .v381-figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;flex:1;min-height:0}
+          .v381-figure{display:flex;flex-direction:column;justify-content:center;gap:3px;background:#f5f8ff;border:1px solid #dbeafe;border-radius:8px;padding:5px 7px;min-width:0}
+          .v381-figure span{font-size:clamp(10px,.75vw,12px);color:#52637a}
+          .v381-figure strong{font-size:clamp(15px,1.25vw,21px);line-height:1.15;color:#001e50;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+          .v381-bottom{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,.9fr) minmax(0,.9fr);gap:6px;min-height:0}
+          .v381-summary{font-size:clamp(11px,.8vw,13px);color:#334155;line-height:1.38;overflow:hidden}
+          .v381-summary b{color:#001e50}
+          @media(max-height:780px){.v381-panel{padding:5px 7px;gap:3px}.v381-barra-info{font-size:11px}.v381-track{height:5px}.v381-tablero{gap:4px}.v381-grid,.v381-bottom{gap:4px}}
+          @media(max-width:1100px){.v381-figure strong{font-size:13px}.v381-bottom{grid-template-columns:1.3fr 1fr 1fr}.v381-panel{padding:5px}}
         `}</style>
         <div className="v376-ficha">
           <aside className="v376-perfil">
@@ -1095,7 +1471,110 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
               {admin&&<div><input ref={inputFoto} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e=>{const archivo=e.target.files?.[0];e.target.value='';if(archivo)cambiarFoto(archivo);}}/><button disabled={subiendo} type="button" onClick={()=>inputFoto.current?.click()} className="w-full rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-[12px] font-bold">{subiendo?'Guardando…':'Cambiar fotografía'}</button></div>}
             </div>
           </aside>
-          <div className="v376-paneles">
+          <div className="v382-derecha">
+            <div className="v382-cabecera">
+              <div className="min-w-0 flex items-center gap-2"><strong>Panel de desempeño individual</strong><small>{MESES[mes]} {anio}</small></div>
+              <div className="v382-tabs" role="group" aria-label="Vista individual del asesor">
+                <button type="button" aria-pressed={vistaFicha==='graficas'} onClick={()=>setVistaFicha('graficas')}>Gráficas</button>
+                <button type="button" aria-pressed={vistaFicha==='kpis'} onClick={()=>setVistaFicha('kpis')}>KPI completos</button>
+              </div>
+            </div>
+          {vistaFicha==='graficas'?<div className="v385-tablero" aria-label="Vista ejecutiva interactiva del asesor">
+            <div className="v385-top">
+              <button type="button" className="v385-tile" onClick={()=>abrirGrafica('operaciones','Ventas totales')}><span>Ventas totales</span><strong>{ventasDisponibles?numPanel(ventas(asesor)):'—'}</strong></button>
+              <button type="button" className="v385-tile" onClick={()=>abrirGrafica('finanzas','Ingresos totales')}><span>Ingresos totales</span><strong>{permisoUtilidadVentas&&datosFin?dinero(datosFin.ingresos):'—'}</strong></button>
+              <button type="button" className="v385-tile" onClick={()=>abrirGrafica('finanzas','Utilidad bruta')}><span>Utilidad bruta estimada</span><strong>{permisoUtilidadVentas&&datosFin?dinero(datosFin.utilidad):'—'}</strong></button>
+              <button type="button" className="v385-tile" onClick={()=>abrirGrafica('calidad','Asistencia y NPS')}><span>Asistencia a citas</span><strong>{Number(asesor.citas)>0?numPanel(pct(asesor.citas_asistidas,asesor.citas),'p'):'—'}</strong></button>
+            </div>
+            <div className="v385-chart-grid">
+              <section className="v385-graphic">
+                <header><h3>Mezcla de ventas</h3><small>Selecciona una categoría</small></header>
+                <div className="v385-sales-visual">
+                  <button type="button" className="v385-chart-button" onClick={()=>abrirGrafica('operaciones','Nuevos y usados')} title="Abrir VIN y facturas de nuevos y usados">
+                    <div className="v385-ring" style={{background:totalMezcla>0?`conic-gradient(#0d9488 0 ${pctSeg(nuevoAsesor,totalMezcla)}%,#f59e0b ${pctSeg(nuevoAsesor,totalMezcla)}% 100%)`:'#e2e8f0'}}><div className="v385-ring-center"><b>{numPanel(totalMezcla)}</b><span>ventas</span></div></div>
+                  </button>
+                  <div className="v385-bars">
+                    {filaGrafica('Nuevos',nuevoAsesor,maximoKpi('vn_unidades'),'#0d9488','operaciones','Nuevos')}
+                    {filaGrafica('Usados',usadoAsesor,maximoKpi('vu_unidades'),'#f59e0b','operaciones','Usados')}
+                    {filaGrafica('VWFS',valorVN(asesor,'vn_vwfs',estadoVN),maximoKpi('vn_vwfs'),'#2563eb','modelos','Financiamiento VWFS')}
+                  </div>
+                </div>
+                <div className="v385-ring-legend"><span><i style={{background:'#0d9488'}}/>Nuevos {totalMezcla>0?jdDecimal(pctSeg(nuevoAsesor,totalMezcla)):'—'}%</span><span><i style={{background:'#f59e0b'}}/>Usados {totalMezcla>0?jdDecimal(pctSeg(usadoAsesor,totalMezcla)):'—'}%</span></div>
+              </section>
+              <section className="v385-graphic">
+                <header><h3>Embudo de actividad comercial</h3><small>Pulsa cada barra</small></header>
+                <div className="v385-bars">
+                  {filaGrafica('Citas concertadas',asesor.citas,maximoKpi('citas'),'#2563eb','actividad','Citas concertadas')}
+                  {filaGrafica('Citas asistidas',asesor.citas_asistidas,maximoKpi('citas_asistidas'),'#8b5cf6','actividad','Citas asistidas')}
+                  {filaGrafica('Créditos',asesor.creditos,maximoKpi('creditos'),'#0d9488','creditos','Créditos ingresados')}
+                  {filaGrafica('Avalúos',asesor.avaluos,maximoKpi('avaluos'),'#f59e0b','actividad','Avalúos')}
+                </div>
+                <p className="v385-fin-caption">Comparación por indicador con el líder del periodo; no implica conversión secuencial.</p>
+              </section>
+            </div>
+            <div className="v385-chart-grid">
+              <section className="v385-graphic">
+                <header><h3>Composición financiera</h3><small>Selecciona para ver importes</small></header>
+                {permisoUtilidadVentas&&datosFin?<button type="button" className="v385-chart-button" style={{flexDirection:'column',alignItems:'stretch',flex:1,gap:10}} onClick={()=>abrirGrafica('finanzas','Composición financiera')}>
+                  <div className="v385-fin-visual">
+                    <div className="v385-money-label"><span>Ingresos</span><strong>{dinero(datosFin.ingresos)}</strong></div>
+                    <div className="v385-money-track"><span style={{width:'100%',background:'#2563eb'}}/></div>
+                    <div className="v385-money-label"><span>Distribución de ingresos: costos / utilidad</span><strong>{datosFin.margen!=null?numPanel(datosFin.margen,'p'):'—'} margen</strong></div>
+                    <div className="v385-money-track">
+                      <span style={{width:`${pctSeg(Math.max(0,datosFin.costos),datosFin.ingresos)}%`,background:'#64748b'}}/>
+                      <span style={{width:`${pctSeg(Math.max(0,datosFin.utilidad||0),datosFin.ingresos)}%`,background:'#0d9488'}}/>
+                    </div>
+                    <div className="v385-money-label"><span>Utilidad estimada</span><strong>{datosFin.utilidad==null?'—':dinero(datosFin.utilidad)}</strong></div>
+                  </div>
+                </button>:<p className="text-xs text-slate-500">Información financiera no disponible.</p>}
+                <p className="v385-fin-caption">Escala propia de ingresos; las pérdidas conservan su signo en el desglose.</p>
+              </section>
+              <section className="v385-graphic">
+                <header><h3>Calidad y conversión</h3><small>Pulsa el indicador</small></header>
+                <div className="v385-gauges">
+                  <button type="button" className="v385-gauge" onClick={()=>abrirGrafica('calidad','Asistencia a citas')}>
+                    <div className="v385-gauge-circle" style={{background:`conic-gradient(#f59e0b 0 ${Number(asesor.citas)>0?pctSeg(asesor.citas_asistidas,asesor.citas):0}%,#e2e8f0 0 100%)`}}><div className="v385-gauge-inner"><b>{Number(asesor.citas)>0?numPanel(pct(asesor.citas_asistidas,asesor.citas),'p'):'—'}</b><small>citas</small></div></div>
+                    <span className="v385-gauge-label">Asistencia</span>
+                  </button>
+                  <button type="button" className="v385-gauge" onClick={()=>abrirGrafica('calidad','JD Power')}>
+                    <div className="v385-gauge-circle" style={{background:`conic-gradient(#0d9488 0 ${estadoJD?.disponible?pctSeg(asesor.jd_satisfaccion,5):0}%,#e2e8f0 0 100%)`}}><div className="v385-gauge-inner"><b>{estadoJD?.disponible?numPanel(asesor.jd_satisfaccion):'—'}</b><small>sobre 5</small></div></div>
+                    <span className="v385-gauge-label">Satisfacción JD Power</span>
+                  </button>
+                </div>
+                <p className="v385-fin-caption">NPS: {estadoJD?.disponible?numPanel(asesor.jd_nps):'—'} (índice de −100 a 100, no porcentaje).</p>
+              </section>
+            </div>
+            <div className="v385-bottom">
+              <section className="v385-summary"><strong>Resumen para dirección</strong><p>{numPanel(totalMezcla)} ventas · {numPanel(asesor.citas_asistidas)} de {numPanel(asesor.citas)} citas asistidas · {numPanel(asesor.creditos)} créditos · {numPanel(asesor.avaluos)} avalúos</p><p>{datosFin?.margen!=null?`Margen bruto estimado: ${numPanel(datosFin.margen,'p')}`:'Margen no disponible'} · {fuente?.indicadores_estado?.tomas?.disponible?`${numPanel(asesor.tomas_vendidas)} tomas vendidas`:'Tomas sin confirmar'}</p></section>
+              <section className="v385-actions" aria-label="Ver información detallada">
+                <button type="button" className="v385-mini-btn" onClick={()=>abrirGrafica('modelos','Modelos y pagos')}><span>Modelos y pagos</span><ChevronRight size={14}/></button>
+                <button type="button" className="v385-mini-btn" onClick={()=>abrirGrafica('creditos','Créditos y actividad')}><span>Créditos y actividad</span><ChevronRight size={14}/></button>
+                <button type="button" className="v385-mini-btn" onClick={()=>abrirGrafica('operaciones','VIN y facturas')}><span>VIN y facturas</span><ChevronRight size={14}/></button>
+                {admin&&<button type="button" className="v385-mini-btn" onClick={()=>abrirGrafica('tomas','Tomas y utilidad')}><span>Tomas y utilidad</span><ChevronRight size={14}/></button>}
+              </section>
+            </div>
+            {detalleEjecutivo&&createPortal(<div className="v383-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setDetalleEjecutivo(null);}}>
+              <section role="dialog" aria-modal="true" aria-label="Detalle del desempeño comercial" className="v383-modal">
+                <div className="v383-modal-head"><div><h2>{({modelos:'Modelos vendidos y formas de pago',creditos:'Créditos y actividad comercial',actividad:'Actividad comercial detallada',finanzas:'Composición financiera',calidad:'Calidad, conversión y encuestas',operaciones:'VIN y facturas',tomas:'Tomas cerradas y utilidad'})[detalleEjecutivo]}</h2><p>{asesor.nombre} · {MESES[mes]} {anio}{metricaGrafica?` · ${metricaGrafica}`:''}</p></div><button type="button" onClick={()=>setDetalleEjecutivo(null)}>Cerrar ×</button></div>
+                <div className="v383-modal-body">
+                  {detalleEjecutivo==='actividad'&&<div><h3>Actividad comercial y atención</h3><div className="v385-modal-values">
+                    {[['Citas concertadas',asesor.citas],['Citas asistidas',asesor.citas_asistidas],['Pruebas',asesor.pruebas],['Pruebas realizadas',asesor.pruebas_realizadas],['Avalúos',asesor.avaluos],['Ventas digitales',asesor.facturadas_digitales],['Tomas cerradas',fuente?.indicadores_estado?.tomas?.disponible?asesor.tomas_cerradas:null],['Tomas vendidas',fuente?.indicadores_estado?.tomas?.disponible?asesor.tomas_vendidas:null]].map(([k,v])=><div key={k}><span>{k}</span><strong>{numPanel(v)}</strong></div>)}
+                  </div><p className="v385-modal-hint">Las cifras representan actividad atribuida a este asesor; los indicadores no necesariamente corresponden al mismo embudo de clientes.</p><h3>Tipos de actividad</h3><div className="v383-chips">{resumenLista(asesor.tipos_actividad).map(([k,v])=><span key={k}>{k}: {formato(v)}</span>)}{!resumenLista(asesor.tipos_actividad).length&&'Sin registros'}</div></div>}
+                  {detalleEjecutivo==='calidad'&&<div><h3>Calidad de atención y satisfacción</h3><div className="v385-modal-values">
+                    {[['Citas concertadas',numPanel(asesor.citas)],['Citas asistidas',numPanel(asesor.citas_asistidas)],['Asistencia',Number(asesor.citas)>0?numPanel(pct(asesor.citas_asistidas,asesor.citas),'p'):'—'],['Encuestas JD Power',estadoJD?.disponible?numPanel(asesor.jd_encuestas):'—'],['Completadas',estadoJD?.disponible?numPanel(asesor.jd_completadas):'—'],['Satisfacción / 5',estadoJD?.disponible?numPanel(asesor.jd_satisfaccion):'—'],['NPS (índice)',estadoJD?.disponible?numPanel(asesor.jd_nps):'—'],['Tasa de respuesta',estadoJD?.disponible?numPanel(porcentajeJD(asesor),'p'):'—']].map(([k,v])=><div key={k}><span>{k}</span><strong>{v}</strong></div>)}
+                  </div><p className="v385-modal-hint">NPS es un índice entre −100 y 100 y no debe interpretarse como porcentaje. La satisfacción se muestra sobre 5.</p></div>}
+                  {detalleEjecutivo==='finanzas'&&permisoUtilidadVentas&&datosFin&&<div><h3>Desglose financiero · MXN</h3><div className="v385-modal-values">
+                    {[['Ingresos nuevos',valorVN(asesor,'vn_ingresos',estadoVN)],['Costos nuevos',valorVN(asesor,'vn_costo',estadoVN)],['Utilidad nuevos',valorVN(asesor,'vn_utilidad',estadoVN)],['Ingresos usados',valorVN(asesor,'vu_ingresos',estadoVN)],['Costos usados',valorVN(asesor,'vu_costo',estadoVN)],['Utilidad usados',valorVN(asesor,'vu_utilidad',estadoVN)],['Ingresos totales',datosFin.ingresos],['Costos totales',datosFin.costos],['Utilidad bruta estimada',datosFin.utilidad],['Utilidad de tomas',fuente?.indicadores_estado?.tomas?.disponible?asesor.tomas_utilidad_bruta:null]].map(([k,v])=><div key={k}><span>{k}</span><strong>{numPanel(v,'m')}</strong></div>)}
+                  </div><p className="v385-modal-hint">Margen bruto estimado: {datosFin.margen!=null?numPanel(datosFin.margen,'p'):'—'}. La utilidad de tomas se presenta como indicador independiente y no se suma nuevamente a la utilidad de ventas.</p></div>}
+                  {detalleEjecutivo==='finanzas'&&(!permisoUtilidadVentas||!datosFin)&&<p>Los importes no están disponibles para este usuario o periodo.</p>}
+                  {detalleEjecutivo==='modelos'&&<div className="v383-detail-columns"><section><h3>Modelos vendidos</h3><div className="v383-chips">{resumenLista(asesor.vn_modelos).map(([k,v])=><span key={k}>{k}: <b>{formato(v)}</b></span>)}{!resumenLista(asesor.vn_modelos).length&&'Sin registros'}</div></section><section><h3>Formas de pago</h3><div className="v383-chips">{resumenLista(asesor.vn_formas_pago).map(([k,v])=><span key={k}>{k}: <b>{formato(v)}</b></span>)}{!resumenLista(asesor.vn_formas_pago).length&&'Sin registros'}</div></section></div>}
+                  {detalleEjecutivo==='creditos'&&<div className="v383-detail-columns"><section><h3>Solicitudes de crédito</h3><div className="v383-modal-kpis"><div><span>Ingresadas</span><b>{numPanel(asesor.creditos)}</b></div><div><span>Autorizadas</span><b>{autorizadasCredito(asesor.estados_credito)}</b></div><div><span>Ejercidas</span><b>{ejercidasCredito(asesor.estados_credito)}</b></div></div><h3>Estados de crédito</h3><div className="v383-chips">{resumenLista(asesor.estados_credito).map(([k,v])=><span key={k}>{k}: <b>{formato(v)}</b></span>)}</div></section><section><h3>Estados de prospectos</h3><div className="v383-chips">{resumenLista(asesor.estados_prospectos).map(([k,v])=><span key={k}>{k}: <b>{formato(v)}</b></span>)}{!resumenLista(asesor.estados_prospectos).length&&'Sin registros'}</div><h3>Tipos de actividad</h3><div className="v383-chips">{resumenLista(asesor.tipos_actividad).map(([k,v])=><span key={k}>{k}: <b>{formato(v)}</b></span>)}{!resumenLista(asesor.tipos_actividad).length&&'Sin registros'}</div></section></div>}
+                  {detalleEjecutivo==='operaciones'&&<div><h3>Operaciones de nuevos y usados</h3><VinAsesorCompacto asesor={asesor} estadoVN={estadoVN} parametros={parametros}/></div>}
+                  {detalleEjecutivo==='tomas'&&admin&&<div><h3>Detalle de tomas y ventas vinculadas</h3><TomasDetalleDesplegable asesor={asesor} parametros={parametros} habilitado={Boolean(fuente?.indicadores_estado?.tomas?.disponible)} admin={admin} valor={fuente?.indicadores_estado?.tomas?.disponible&&asesor.tomas_utilidad_bruta!=null?dinero(Number(asesor.tomas_utilidad_bruta)):'—'}/><p className="v383-modal-note">Selecciona la tarjeta para consultar los VIN individuales y sus facturas sin modificar el reporte.</p></div>}
+                </div>
+              </section>
+            </div>,document.body)}
+          </div>:<div className="v376-paneles">
             <div className="v376-superior">
               <section className="v376-seccion"><h3>Actividad comercial</h3><div className="v376-grid-actividad">
                 {/* V37.9: oculto visualmente por solicitud comercial. Se conserva sf_prospectos en datos, cálculo y otros reportes para reactivarlo cuando se autorice. */}
@@ -1146,6 +1625,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
                 <div className="v376-subpanel v376-tomas"><h4>Tomas y utilidad</h4>{admin?<TomasDetalleDesplegable asesor={asesor} parametros={parametros} habilitado={Boolean(fuente?.indicadores_estado?.tomas?.disponible)} admin={admin} valor={fuente?.indicadores_estado?.tomas?.disponible&&asesor.tomas_utilidad_bruta!=null?dinero(Number(asesor.tomas_utilidad_bruta)):'—'}/>:<span className="text-[10px] text-slate-500">Desglose financiero reservado a administradores</span>}</div>
               </div>
             </div>
+          </div>}
           </div>
         </div>
       </>}
