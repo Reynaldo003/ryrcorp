@@ -428,6 +428,9 @@ function normalizarResumenChat(chat, numeroLinea) {
         numero_asesor: normalizaTelefonoMx(chat?.numero_asesor || chat?.numero_destino || chat?.phone_number || numeroLinea),
         telefono, nombre: chat?.nombre || "Prospecto", agencia: chat?.agencia || "", linea: chat?.linea || "", estado: chat?.estado || "",
         asesor_digital: chat?.asesor_digital || "", usuario_crm_asignado: chat?.usuario_crm_asignado || "", ia_estado: chat?.ia_estado || null,
+        requiere_asesor: Boolean(chat?.requiere_asesor),
+        motivo_requiere_asesor: chat?.motivo_requiere_asesor || "",
+        prioridad_chat: Number(chat?.prioridad_chat || 0),
         ia_pausada: Boolean(chat?.ia_pausada), ia_bloqueos: Array.isArray(chat?.ia_bloqueos) ? chat.ia_bloqueos : [], unread: Number(chat?.unread || 0),
         last: { text: chat?.last_text || "", time: chat?.last_time || "", timestamp: chat?.last_message_at || "" },
         whatsapp_bloqueado: Boolean(chat?.whatsapp_bloqueado), whatsapp_bloqueado_motivo: chat?.whatsapp_bloqueado_motivo || "",
@@ -2855,9 +2858,14 @@ export default function DigitalesContacto() {
             return true;
         })
             .sort((a, b) => {
-                const ta = new Date(a.last?.timestamp || 0).getTime();
-                const tb = new Date(b.last?.timestamp || 0).getTime();
-                return tb - ta;
+                // Respeta primero la prioridad del backend: cita <= 5 días, requiere asesor, normal.
+                const prioridadA = Number(a.prioridad_chat || 0);
+                const prioridadB = Number(b.prioridad_chat || 0);
+                if (prioridadA !== prioridadB) return prioridadB - prioridadA;
+                const ta = new Date(a.last?.timestamp || 0).getTime() || 0;
+                const tb = new Date(b.last?.timestamp || 0).getTime() || 0;
+                if (ta !== tb) return tb - ta;
+                return Number(b.id || 0) - Number(a.id || 0);
             });
     }, [
         chats,
@@ -6205,6 +6213,15 @@ export default function DigitalesContacto() {
                                                                         title={(chat.ia_bloqueos || chat.ia_estado?.bloqueos || []).map(labelBloqueoIa).join(" · ")}>
                                                                         <Zap className="h-2.5 w-2.5" />
                                                                         {chat.ia_estado?.puede_responder ? "IA lista" : "IA bloqueada"}
+                                                                    </span>
+                                                                ) : null}
+                                                                {chat.requiere_asesor ? (
+                                                                    <span
+                                                                        className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-[10px] font-extrabold text-orange-800"
+                                                                        title={chat.motivo_requiere_asesor || "Atención humana requerida"}
+                                                                    >
+                                                                        <UserRound className="h-2.5 w-2.5" />
+                                                                        Requiere asesor
                                                                     </span>
                                                                 ) : null}
                                                                 {chat.ia_estado?.cita?.estado === "agendada" ? (
