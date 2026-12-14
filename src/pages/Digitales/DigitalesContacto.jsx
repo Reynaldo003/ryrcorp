@@ -179,6 +179,8 @@ const PAUTAS_ORIGEN = [
 const CHAT_FILTERS = [
     { key: "todos", label: "Todos" },
     { key: "no_leidos", label: "No leídos" },
+    { key: "requiere_asesor", label: "Requiere asesor" },
+    { key: "citas_programadas", label: "Citas programadas" },
     { key: "pendiente_cotizacion", label: "Pend. cotización", estados: ["pendiente de cotización", "pendiente de cotizacion", "pendiente cotización", "pendiente cotizacion"] },
     { key: "seguimiento", label: "Seguimiento", estados: ["seguimiento"] },
     { key: "calificado", label: "Calificado", estados: ["calificado"] },
@@ -429,6 +431,7 @@ function normalizarResumenChat(chat, numeroLinea) {
         telefono, nombre: chat?.nombre || "Prospecto", agencia: chat?.agencia || "", linea: chat?.linea || "", estado: chat?.estado || "",
         asesor_digital: chat?.asesor_digital || "", usuario_crm_asignado: chat?.usuario_crm_asignado || "", ia_estado: chat?.ia_estado || null,
         requiere_asesor: Boolean(chat?.requiere_asesor),
+        cita_programada: Boolean(chat?.cita_programada),
         motivo_requiere_asesor: chat?.motivo_requiere_asesor || "",
         prioridad_chat: Number(chat?.prioridad_chat || 0),
         ia_pausada: Boolean(chat?.ia_pausada), ia_bloqueos: Array.isArray(chat?.ia_bloqueos) ? chat.ia_bloqueos : [], unread: Number(chat?.unread || 0),
@@ -2673,6 +2676,7 @@ export default function DigitalesContacto() {
     const chatListScrollRef = useRef(null);
     const loadingMoreChatsRef = useRef(false);
     const qRef = useRef("");
+    const chatFilterRef = useRef(chatFilter);
     const chatsRef = useRef([]);
     const prospectoRef = useRef(null);
 
@@ -2686,12 +2690,13 @@ export default function DigitalesContacto() {
         scope: "recientes",
         before: "",
         before_id: "",
-        before_prioridad: "",
         hasMore: true,
     });
     const [filterCounts, setFilterCounts] = useState({
         todos: 0,
         no_leidos: 0,
+        requiere_asesor: null,
+        citas_programadas: null,
         pendiente_cotizacion: 0,
         seguimiento: 0,
         calificado: 0,
@@ -2804,6 +2809,14 @@ export default function DigitalesContacto() {
                 }
             }
 
+            if (chatFilter === "requiere_asesor" && !chat.requiere_asesor) {
+                return false;
+            }
+
+            if (chatFilter === "citas_programadas" && !chat.cita_programada) {
+                return false;
+            }
+
             if (chatFilter?.startsWith("estado:")) {
                 const estadoKey = chatFilter.slice("estado:".length);
                 const estadoKeyActual = resolverEstado(chat.estado).key;
@@ -2858,19 +2871,16 @@ export default function DigitalesContacto() {
             return true;
         })
             .sort((a, b) => {
-                // Respeta primero la prioridad del backend: cita <= 5 días, requiere asesor, normal.
-                const prioridadA = Number(a.prioridad_chat || 0);
-                const prioridadB = Number(b.prioridad_chat || 0);
-                if (prioridadA !== prioridadB) return prioridadB - prioridadA;
-                const ta = new Date(a.last?.timestamp || 0).getTime() || 0;
-                const tb = new Date(b.last?.timestamp || 0).getTime() || 0;
+                const ta = Date.parse(a.last?.timestamp || a.manual_created_at || "") || 0;
+                const tb = Date.parse(b.last?.timestamp || b.manual_created_at || "") || 0;
                 if (ta !== tb) return tb - ta;
-                return Number(b.id || 0) - Number(a.id || 0);
+                return String(b.id ?? "").localeCompare(String(a.id ?? ""), "es", { numeric: true });
             });
     }, [
         chats,
         chatFilter,
         q,
+        activeTel,
     ]);
 
     const composerHint = useMemo(() => {
@@ -2923,7 +2933,6 @@ export default function DigitalesContacto() {
             scope: "recientes",
             before: "",
             before_id: "",
-            before_prioridad: "",
             hasMore: true,
         };
         setProspecto(null);
@@ -3009,6 +3018,7 @@ export default function DigitalesContacto() {
         if (!numeroLinea) return [];
 
         const busqueda = String(query || "").trim();
+        const filtro = chatFilterRef.current;
         const actual = chatsPaginationRef.current;
         if (!reset && !actual.hasMore) return [];
 
@@ -3017,7 +3027,6 @@ export default function DigitalesContacto() {
             : (actual.scope || (busqueda ? "busqueda" : "recientes"));
         const before = reset ? "" : (actual.before || "");
         const beforeId = reset ? "" : (actual.before_id || "");
-        const beforePrioridad = reset ? "" : (actual.before_prioridad || "");
         const requestId = chatsRequestRef.current + 1;
         chatsRequestRef.current = requestId;
 
@@ -3030,18 +3039,20 @@ export default function DigitalesContacto() {
             scope,
             before,
             before_id: beforeId,
-            before_prioridad: beforePrioridad,
-            solo_no_leidos: chatFilter === "no_leidos" ? 1 : 0,
-            filtro_chat: chatFilter,
+            solo_no_leidos: filtro === "no_leidos" ? 1 : 0,
+            filtro_chat: filtro,
             incluir_conteos: 0,
         });
 
-        // ACTUALIZACIÓN DE CONTEOS REALES:
+        if (
+            requestId !== chatsRequestRef.current ||
+            numeroAsesorActivoRef.current !== numeroLinea ||
+            chatFilterRef.current !== filtro
+        ) return [];
+
         if (response?.conteos) {
             setFilterCounts(response.conteos);
         }
-
-        if (requestId !== chatsRequestRef.current || numeroAsesorActivoRef.current !== numeroLinea) return [];
         const items = Array.isArray(response?.results) ? response.results : Array.isArray(response) ? response : [];
         const normalizados = items.map((chat) => normalizarResumenChat(chat, numeroLinea)).filter((chat) => Boolean(chat.telefono));
 
@@ -3070,7 +3081,6 @@ export default function DigitalesContacto() {
             scope: siguienteScope || scope,
             before: paginacion.before || "",
             before_id: paginacion.before_id || "",
-            before_prioridad: paginacion.before_prioridad || "",
             hasMore: tieneMas,
         };
         setChatsHasMore(tieneMas);
@@ -3092,6 +3102,8 @@ export default function DigitalesContacto() {
 
         if (!numeroLinea || silentChatsRefreshRef.current) return [];
 
+        const filtro = chatFilterRef.current;
+        const requestId = chatsRequestRef.current;
         silentChatsRefreshRef.current = true;
 
         try {
@@ -3116,9 +3128,8 @@ export default function DigitalesContacto() {
                 params.set("q", busqueda);
             }
 
-            if (chatFilter && chatFilter !== "todos") {
-                params.set("filtro_chat", chatFilter);
-            }
+            params.set("filtro_chat", filtro);
+            params.set("solo_no_leidos", filtro === "no_leidos" ? "1" : "0");
 
             const usuarioCrm = String(
                 user?.usuario ||
@@ -3136,20 +3147,18 @@ export default function DigitalesContacto() {
                 `/digitales/chats/?${params.toString()}`
             );
 
-            // ACTUALIZACIÓN DE CONTEOS REALES EN BACKGROUND:
-            if (response?.conteos) {
-                setFilterCounts(response.conteos);
-            }
-
-            /*
-             * Si mientras cargábamos cambió la línea
-             * o la búsqueda, descartamos esta respuesta.
-             */
+            // Descartar respuestas de una línea, búsqueda o filtro anterior.
             if (
                 numeroAsesorActivoRef.current !== numeroLinea ||
-                String(qRef.current || "").trim() !== busqueda
+                String(qRef.current || "").trim() !== busqueda ||
+                chatFilterRef.current !== filtro ||
+                chatsRequestRef.current !== requestId
             ) {
                 return [];
+            }
+
+            if (response?.conteos) {
+                setFilterCounts(response.conteos);
             }
 
             const items = Array.isArray(response?.results)
@@ -5442,6 +5451,7 @@ export default function DigitalesContacto() {
     }, [chatMenu]);
 
     useEffect(() => { qRef.current = q; }, [q]);
+    useEffect(() => { chatFilterRef.current = chatFilter; }, [chatFilter]);
     useEffect(() => {
         let cancelado = false;
         let timer = null;
@@ -6087,8 +6097,9 @@ export default function DigitalesContacto() {
                                     <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5 scrollbar-hide" style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}>
                                         {CHAT_FILTERS.map((f) => {
                                             const activo = chatFilter === f.key;
-                                            const count = filterCounts[f.key] ?? 0;
+                                            const count = filterCounts[f.key] ?? null;
                                             const esNoLeidos = f.key === "no_leidos";
+                                            const esRequiereAsesor = f.key === "requiere_asesor";
 
                                             return (
                                                 <button
@@ -6110,10 +6121,12 @@ export default function DigitalesContacto() {
                                                                 ? "bg-white/20 text-white"
                                                                 : esNoLeidos && count > 0
                                                                     ? "bg-[#1746D1] text-white shadow-sm"
-                                                                    : "bg-slate-100 text-[#131E5C] group-hover:bg-[#1746D1]/10 group-hover:text-[#1746D1]"
+                                                                    : esRequiereAsesor && count > 0
+                                                                        ? "bg-orange-100 text-orange-800"
+                                                                        : "bg-slate-100 text-[#131E5C] group-hover:bg-[#1746D1]/10 group-hover:text-[#1746D1]"
                                                         )}
                                                     >
-                                                        {count}
+                                                        {count ?? "—"}
                                                     </span>
                                                 </button>
                                             );
@@ -6224,10 +6237,10 @@ export default function DigitalesContacto() {
                                                                         Requiere asesor
                                                                     </span>
                                                                 ) : null}
-                                                                {chat.ia_estado?.cita?.estado === "agendada" ? (
+                                                                {chat.cita_programada || chat.ia_estado?.cita?.estado === "agendada" ? (
                                                                     <span
                                                                         className="inline-flex items-center justify-center text-[#1746D1]"
-                                                                        title="Cita agendada por IA"
+                                                                        title={chat.cita_programada ? "Cita programada vigente" : "Cita agendada por IA"}
                                                                     >
                                                                         <CalendarClock className="h-3.5 w-3.5" />
                                                                     </span>

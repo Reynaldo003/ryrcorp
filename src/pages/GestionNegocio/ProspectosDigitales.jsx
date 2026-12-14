@@ -2,15 +2,15 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   CalendarDays, Car, CheckCircle2, FileText, Target,
-  Users, ChevronDown, Plus, Check, CalendarCheck, ArrowDown,
-  Loader2, XCircle, User, Phone, FileCheck, Calendar, Share2,
+  Users, ChevronDown, Plus, Check, ArrowDown,
+  Loader2, User, Phone, FileCheck, Calendar, Share2,
   Tag, CreditCard, KeyRound, Building2, ShieldCheck, Clock,
-  BadgeCheck, PackageCheck, AlertCircle, UserCheck, Globe,
-  MessageSquare, Shield, Mail, MessageCircle, Trophy,
-  FacebookIcon, Database
+  BadgeCheck, PackageCheck, Globe,
+  MessageSquare, Mail, Trophy,
+  FacebookIcon, Database, BarChart3, X
 } from "lucide-react";
 import {
-  Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis
+  Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis
 } from "recharts";
 import {
   getCitasStats, getCotizacionesStats, getPautasOrigen
@@ -30,14 +30,15 @@ const BUSINESS = ["Todos", "Nuevos", "Usados", "Comerciales"];
 const IMAGEN_HERO = "https://images.unsplash.com/photo-1603584173870-7f23fdae1b7a?auto=format&fit=crop&w=800&q=80";
 const FALLBACK_IMAGE = "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80";
 
-const TOOLTIP_STYLE = {
-  borderRadius: 10,
-  border: "1px solid #E2E8F0",
-  boxShadow: "0 4px 6px -1px rgb(0 0 0 / 0.1)",
-  fontSize: 12,
-  fontFamily: "inherit",
-  fontWeight: "bold",
-  color: "#001E50"
+const IMAGENES_KPI_CARDS = {
+  // Asesora atendiendo cliente en piso junto al vehículo (Citas Showroom)
+  citas: "https://uploads.vw-mms.de/system/production/images/vwn/030/067/images/832ee4f1f3c6371c3037f90fb05d8bba9c5c3364/DB2019AL01920_web_1600.jpg?1649155325",
+  // Ejecutiva revisando expediente y tablet con cliente en agencia (Solicitudes de Crédito)
+  credito: "https://assets.volkswagen.com/is/image/volkswagenag/diseno-new-brand-design-vw?Zm10PXBuZy1hbHBoYSZ3aWQ9ODAwJmJmYz1vZmYmMGFmYw==",
+  // Asesor mostrando cotización en tablet junto al auto en showroom (Cotizaciones)
+  cotizaciones: "https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=900&q=80",
+  // Entrega de llaves y auto nuevo en concesionario (Facturados & Entregas)
+  facturados: "https://assets.volkswagen.com/is/image/volkswagenag/VW_NGW6_Showroom_Related_MY27Golf-R_Golf-GTI?Zm10PXBuZy1hbHBoYSZ3aWQ9ODAwJmJmYz1vZmYmMGFmYw=="
 };
 
 const VACIO = {
@@ -82,12 +83,13 @@ function moneda(value) {
     CANALES DE CONTACTO
 ============================================================ */
 const CANALES_CONTACTO_CONFIG = {
-  whatsapp: { etiqueta: "WhatsApp", color: "#08cc50", icono: MessageSquare},
+  whatsapp: { etiqueta: "WhatsApp", color: "#08cc50", icono: MessageSquare },
   facebook: { etiqueta: "Facebook", color: "#1877F2", icono: FacebookIcon },
   llamada: { etiqueta: "Llamada", color: "#F97316", icono: Phone },
   correo: { etiqueta: "Correo electrónico", color: "#8B5CF6", icono: Mail },
-  vw: { etiqueta: "VW Consesionario", color: "#001E50", icono: Building2 },
+  vw: { etiqueta: "VW Concesionario", color: "#001E50", icono: Building2 },
   base_datos: { etiqueta: "Base de Datos", color: "#0891B2", icono: Database },
+  redes: { etiqueta: "Otras Redes", color: "#EC4899", icono: Share2 },
   sin_clasificar: { etiqueta: "Sin clasificar", color: "#94A3B8", icono: Globe }
 };
 
@@ -130,7 +132,7 @@ function etiquetaCanalContacto(clave, valorOriginal) {
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
-function construirCanalesContacto(prospectos = [], respaldo = []) {
+function construirCanalesContacto(prospectos = [], respaldo = [], usarRespaldo = true) {
   const mapa = new Map();
   let conCanal = 0;
 
@@ -157,11 +159,7 @@ function construirCanalesContacto(prospectos = [], respaldo = []) {
     mapa.get(clave).total += 1;
   });
 
-  /*
-   * Si la cohorte no trae el canal registrado, usamos
-   * la agregación que ya calcula el backend.
-   */
-  if (conCanal === 0 && Array.isArray(respaldo) && respaldo.length) {
+  if (usarRespaldo && conCanal === 0 && Array.isArray(respaldo) && respaldo.length) {
     mapa.clear();
 
     respaldo.forEach((canal) => {
@@ -199,7 +197,6 @@ function construirCanalesContacto(prospectos = [], respaldo = []) {
     };
   });
 }
-
 
 function normalizaTelefonoMx(tel) {
   const digits = String(tel || "").replace(/\D/g, "");
@@ -258,20 +255,15 @@ function getNumerosUsuarioSesion(user) {
 
   for (const fuente of fuentes) {
     const numeros = extraerNumerosWhatsApp(fuente);
-
-    if (numeros.length) {
-      return numeros;
-    }
+    if (numeros.length) return numeros;
   }
 
   for (const key of ["auth", "crm.user", "user"]) {
     try {
       const raw = localStorage.getItem(key);
-
       if (!raw) continue;
 
       const parsed = JSON.parse(raw);
-
       const userGuardado =
         parsed?.user && typeof parsed.user === "object"
           ? parsed.user
@@ -287,9 +279,7 @@ function getNumerosUsuarioSesion(user) {
         ""
       );
 
-      if (numeros.length) {
-        return numeros;
-      }
+      if (numeros.length) return numeros;
     } catch {
       // Continúa con la siguiente fuente.
     }
@@ -332,16 +322,10 @@ async function listarProspectosDashboard(params = {}) {
     });
 
     const items = extractArray(respuesta);
-
     registros.push(...items);
 
-    if (Array.isArray(respuesta)) {
-      break;
-    }
-
-    if (!respuesta?.next) {
-      break;
-    }
+    if (Array.isArray(respuesta)) break;
+    if (!respuesta?.next) break;
 
     page += 1;
   }
@@ -364,7 +348,6 @@ function combinarListaMetricas(listas = []) {
       "";
 
     const key = normalizaTexto(nombre);
-
     if (!key) return;
 
     if (!mapa.has(key)) {
@@ -376,12 +359,9 @@ function combinarListaMetricas(listas = []) {
     const combinado = { ...actual };
 
     Object.entries(item).forEach(([campo, valor]) => {
-      if (campo === "nombre" || campo === "name") {
-        return;
-      }
+      if (campo === "nombre" || campo === "name") return;
 
       const numeroValor = Number(valor);
-
       const esMetricaAcumulable =
         valor !== "" &&
         valor !== null &&
@@ -392,8 +372,7 @@ function combinarListaMetricas(listas = []) {
         !campo.toLowerCase().includes("tasa");
 
       if (esMetricaAcumulable) {
-        combinado[campo] =
-          Number(combinado[campo] || 0) + numeroValor;
+        combinado[campo] = Number(combinado[campo] || 0) + numeroValor;
       }
     });
 
@@ -428,27 +407,18 @@ function combinarObjetosNumericos(objetos = []) {
 
 function combinarNegocioStats(respuestas = []) {
   const validas = respuestas.filter(Boolean);
-
-  if (!validas.length) {
-    return null;
-  }
+  if (!validas.length) return null;
 
   const resultado = {
     ...validas[0],
     embudo: combinarListaMetricas(
-      validas.map((item) =>
-        Array.isArray(item?.embudo) ? item.embudo : []
-      )
+      validas.map((item) => Array.isArray(item?.embudo) ? item.embudo : [])
     ),
     canales: combinarListaMetricas(
-      validas.map((item) =>
-        Array.isArray(item?.canales) ? item.canales : []
-      )
+      validas.map((item) => Array.isArray(item?.canales) ? item.canales : [])
     ),
     asesores: combinarListaMetricas(
-      validas.map((item) =>
-        Array.isArray(item?.asesores) ? item.asesores : []
-      )
+      validas.map((item) => Array.isArray(item?.asesores) ? item.asesores : [])
     ),
     actividad_periodo: combinarObjetosNumericos(
       validas.map((item) => item?.actividad_periodo || {})
@@ -460,20 +430,12 @@ function combinarNegocioStats(respuestas = []) {
   resultado.embudo = (resultado.embudo || []).map(
     (etapa, index, lista) => {
       const total = numero(etapa.total);
-      const anterior = index > 0
-        ? numero(lista[index - 1]?.total)
-        : total;
+      const anterior = index > 0 ? numero(lista[index - 1]?.total) : total;
 
       return {
         ...etapa,
-        conversion_origen:
-          totalOrigen > 0
-            ? (total / totalOrigen) * 100
-            : 0,
-        conversion_anterior:
-          anterior > 0
-            ? (total / anterior) * 100
-            : 0
+        conversion_origen: totalOrigen > 0 ? (total / totalOrigen) * 100 : 0,
+        conversion_anterior: anterior > 0 ? (total / anterior) * 100 : 0
       };
     }
   );
@@ -483,32 +445,25 @@ function combinarNegocioStats(respuestas = []) {
 
 function combinarPautasStats(respuestas = []) {
   return combinarListaMetricas(
-    respuestas.map((item) =>
-      Array.isArray(item?.pautas) ? item.pautas : []
-    )
+    respuestas.map((item) => Array.isArray(item?.pautas) ? item.pautas : [])
   );
 }
 
 function combinarCitasStats(respuestas = []) {
   const citasConcertadas = respuestas.reduce(
-    (total, item) =>
-      total + numero(item?.citas_concertadas),
+    (total, item) => total + numero(item?.citas_concertadas),
     0
   );
 
   const citasEfectivas = respuestas.reduce(
-    (total, item) =>
-      total + numero(item?.citas_efectivas),
+    (total, item) => total + numero(item?.citas_efectivas),
     0
   );
 
   return {
     citas_concertadas: citasConcertadas,
     citas_efectivas: citasEfectivas,
-    tasa_asistencia:
-      citasConcertadas > 0
-        ? (citasEfectivas / citasConcertadas) * 100
-        : 0
+    tasa_asistencia: citasConcertadas > 0 ? (citasEfectivas / citasConcertadas) * 100 : 0
   };
 }
 
@@ -607,6 +562,20 @@ function getFechaCreacion(p) {
   }
 }
 
+function getDiaCreacion(p) {
+  if (!p) return null;
+  const raw = p.creado ?? p.cliente?.creado ?? p.fecha_registro ?? p.created_at;
+  if (!raw) return null;
+  try {
+    const str = String(raw).trim();
+    const d = new Date(str.includes("T") ? str : str.replace(" ", "T"));
+    if (isNaN(d.getTime())) return null;
+    return d.getDate();
+  } catch {
+    return null;
+  }
+}
+
 function getTipoCita(p) {
   if (!p) return "Sin Cita";
   if (p._citaMatch) {
@@ -623,6 +592,25 @@ function getTipoCita(p) {
   );
   if (fallback && fallback !== "null" && fallback !== "undefined") return String(fallback).trim();
   return "Presencial / Piso";
+}
+
+function getMontoCotizacion(p) {
+  if (!p) return 0;
+  const candidatos = [
+    p.monto_cotizacion,
+    p.total_cotizacion,
+    p.precio_cotizado,
+    p.precio_unidad,
+    p.valor_cotizacion,
+    p.monto_total,
+    p.cliente?.monto_cotizacion,
+    p.cliente?.precio_cotizado
+  ];
+  for (const val of candidatos) {
+    const num = Number(val);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  return 0;
 }
 
 /* ============================================================
@@ -746,646 +734,547 @@ function esFacturado(p) {
 }
 
 /* ============================================================
-    KPI CARD PRINCIPAL (NÚMERO EN IMAGEN + MINI-CARDS AZUL MARINO)
+    KPI CARDS ESTILO MODELO VW CON FOTOGRAFÍA DE AGENCIA Y DEGRADADO
 ============================================================ */
 function CardResumenPrincipal({
   totalProspectos = 0,
-  citasTotales = 0,
+  listCitas = [],
   citasEfectivasTotales = 0,
-  cotizacionesTotales = 0,
-  creditosTotales = 0,
+  listCotizaciones = [],
+  montoPromedioCotizacion = 0,
+  listCredito = [],
+  creditosActuados = 0,
   creditosAprobados = 0,
-  facturadosTotales = 0,
-  asesores = [],
+  listFacturados = [],
+  entregadosTotales = 0,
+  asesorSel = "TODOS",
   loading = false,
   objConcertadas = 40,
   objAsistidas = 30
 }) {
-  const pctConcertadas = Math.min(100, Math.round((citasTotales / (objConcertadas || 1)) * 100));
-  const pctAsistidas = Math.min(100, Math.round((citasEfectivasTotales / (objAsistidas || 1)) * 100));
+  const [cardAbierta, setCardAbierta] = useState(null);
+
+  const toggleCard = (id) => {
+    setCardAbierta((prev) => (prev === id ? null : id));
+  };
+
+  const citasTotales = listCitas.length;
+  const cotizacionesTotales = listCotizaciones.length;
+  const creditosTotales = listCredito.length;
+  const facturadosTotales = listFacturados.length;
 
   const tasaEfectivaCita = citasTotales > 0 ? ((citasEfectivasTotales / citasTotales) * 100).toFixed(1) : "0.0";
   const tasaCotizados = totalProspectos > 0 ? ((cotizacionesTotales / totalProspectos) * 100).toFixed(1) : "0.0";
+  const tasaActuadasCredito = creditosTotales > 0 ? ((creditosActuados / creditosTotales) * 100).toFixed(1) : "0.0";
+  const tasaAprobacionCredito = creditosTotales > 0 ? (creditosAprobados / creditosTotales) * 100 : 0;
   const tasaFacturado = totalProspectos > 0 ? ((facturadosTotales / totalProspectos) * 100).toFixed(1) : "0.0";
+  const tasaEntrega = facturadosTotales > 0 ? (entregadosTotales / facturadosTotales) * 100 : 0;
 
-  const asesoresValidos = useMemo(() => {
-    return (asesores || []).filter(a => {
-      if (!a || !a.nombre) return false;
-      const n = String(a.nombre).trim().toLowerCase();
-      return !n.includes("sin asesor") && !n.includes("sin_asesor") && n !== "null";
-    });
-  }, [asesores]);
-
-  const maxProspectosAd = useMemo(() => {
-    return Math.max(...asesoresValidos.map(a => numero(a.prospectos)), 1);
-  }, [asesoresValidos]);
-
-  const listDigitales = useMemo(() => asesoresValidos.slice(0, 4), [asesoresValidos]);
-  const listPiso = useMemo(() => asesoresValidos.slice(4, 8), [asesoresValidos]);
-
-  return (
-    <div className="w-full bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-md flex flex-col lg:flex-row">
-
-      {/* LADO IZQUIERDO: HERO BANNER CON IMAGEN Y NÚMERO TOTAL DENTRO */}
-      <div className="lg:w-1/3 xl:w-1/4 relative bg-[#001E50] p-5 flex flex-col justify-between shrink-0 overflow-hidden min-h-[260px] lg:min-h-[320px]">
-        <img
-          src={IMAGEN_HERO}
-          alt="VW Dashboard"
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-30 hover:scale-105 transition-transform duration-500"
-          onError={(e) => { e.target.onerror = null; e.target.src = FALLBACK_IMAGE; }}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#001E50] via-[#001E50]/80 to-[#001E50]/50 z-0" />
-
-        {/* Badges Objetivos Top */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-          <span className="bg-[#001E50]/90 backdrop-blur-md text-white/90 text-[10px] font-vw-head font-bold px-2.5 py-0.5 rounded-full border border-white/20">
-            Obj. Concertadas: {objConcertadas}
-          </span>
-          <span className="bg-[#1677FF]/80 backdrop-blur-md text-white/90 text-[10px] font-vw-head font-bold px-2.5 py-0.5 rounded-full border border-white/20">
-            Obj. Asistidas: {objAsistidas}
-          </span>
-        </div>
-
-        {/* NÚMERO TOTAL DE PROSPECTOS DENTRO DE LA IMAGEN EN LETRAS BLANCAS Y GRANDES */}
-        <div className="relative z-10 my-auto text-center py-2">
-          <div className="text-[10px] font-vw-head font-bold text-blue-200 uppercase tracking-widest mb-0.5">
-            TOTAL PROSPECTOS DIGITALES
-          </div>
-          <div className="text-6xl xl:text-7xl font-vw-head font-extrabold text-white leading-none tracking-tight drop-shadow-lg">
-            {loading ? "..." : entero(totalProspectos)}
-          </div>
-          <div className="text-[11px] font-vw-text text-slate-300 mt-1.5 font-medium">
-            Canales Digitales & Redes
-          </div>
-        </div>
-
-        {/* Footer Tag en Banner */}
-        <div className="relative z-10 flex items-center justify-between pt-2 border-t border-white/10">
-          <div className="inline-flex items-center gap-1.5 text-white/90 text-xs font-vw-head font-bold">
-            <Globe className="h-3.5 w-3.5 text-[#38BDF8]" />
-            <span>VW Showroom Digital</span>
-          </div>
-          <span className="text-[9px] font-vw-head font-bold uppercase text-[#38BDF8] bg-white/10 px-2 py-0.5 rounded-full border border-white/10">
-            En vivo
-          </span>
-        </div>
-      </div>
-
-      {/* LADO DERECHO: PANEL AZUL MARINO (#001E50) ELEGANTE Y COMPACTO */}
-      <div className="lg:w-2/3 xl:w-3/4 p-4 md:p-5 flex flex-col justify-between bg-white">
-
-        {/* MINI-CARDS DE CONVERSIÓN EN AZUL MARINO (#001E50) */}
-        <div className="grid grid-cols-3 gap-2.5 mb-3.5">
-          {/* Cotizados */}
-          <div className="bg-[#001E50] text-white rounded-xl p-2.5 border border-[#001E50]/20 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between text-[10px] font-vw-head font-bold uppercase text-slate-300">
-              <span className="flex items-center gap-1"><FileText className="h-3.5 w-3.5 text-[#38BDF8]" /> Cotizados</span>
-              <span className="text-[#38BDF8] text-[9px]">{tasaCotizados}%</span>
-            </div>
-            <div className="text-xl font-vw-head font-extrabold text-white mt-1 leading-none">
-              {loading ? "..." : entero(cotizacionesTotales)}
-            </div>
-          </div>
-
-          {/* Crédito */}
-          <div className="bg-[#001E50] text-white rounded-xl p-2.5 border border-[#001E50]/20 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between text-[10px] font-vw-head font-bold uppercase text-slate-300">
-              <span className="flex items-center gap-1"><CreditCard className="h-3.5 w-3.5 text-[#38BDF8]" /> Crédito</span>
-              <span className="text-[#38BDF8] text-[9px]">{creditosAprobados} Aprob</span>
-            </div>
-            <div className="text-xl font-vw-head font-extrabold text-white mt-1 leading-none">
-              {loading ? "..." : entero(creditosTotales)}
-            </div>
-          </div>
-
-          {/* Facturados */}
-          <div className="bg-[#001E50] text-white rounded-xl p-2.5 border border-[#001E50]/20 shadow-sm flex flex-col justify-between">
-            <div className="flex items-center justify-between text-[10px] font-vw-head font-bold uppercase text-slate-300">
-              <span className="flex items-center gap-1"><Car className="h-3.5 w-3.5 text-[#38BDF8]" /> Facturados</span>
-              <span className="text-[#38BDF8] text-[9px]">{tasaFacturado}% Cierre</span>
-            </div>
-            <div className="text-xl font-vw-head font-extrabold text-white mt-1 leading-none">
-              {loading ? "..." : entero(facturadosTotales)}
-            </div>
-          </div>
-        </div>
-
-        {/* BARRAS DE PROGRESO DE METAS (CONCERTADAS Y ASISTIDAS) */}
-        <div className="space-y-2 mb-3">
-          <div>
-            <div className="flex justify-between text-[11px] font-vw-head font-bold text-[#001E50] mb-0.5">
-              <span>Concertadas</span>
-              <span className="text-slate-400">
-                <strong className="text-[#001E50]">{entero(citasTotales)}</strong> / {objConcertadas} Obj
-              </span>
-            </div>
-            <div className="relative w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-[#1677FF] rounded-full transition-all duration-500"
-                style={{ width: `${pctConcertadas}%` }}
-              />
-              <div className="absolute top-0 bottom-0 w-0.5 bg-amber-500 right-[20%]" title="Objetivo" />
-            </div>
-          </div>
-
-          <div>
-            <div className="flex justify-between text-[11px] font-vw-head font-bold text-[#001E50] mb-0.5">
-              <span>Asistidas Efectivas</span>
-              <span className="text-slate-400">
-                <strong className="text-[#001E50]">{entero(citasEfectivasTotales)}</strong> / {objAsistidas} Obj
-              </span>
-            </div>
-            <div className="relative w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-[#001E50] rounded-full transition-all duration-500"
-                style={{ width: `${pctAsistidas}%` }}
-              />
-              <div className="absolute top-0 bottom-0 w-0.5 bg-amber-500 right-[30%]" title="Objetivo" />
-            </div>
-          </div>
-        </div>
-
-        {/* DESGLOSE ASESORES EN 2 COLUMNAS COMPACTAS */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2.5 border-t border-slate-100">
-          <div>
-            <div className="text-[10px] font-vw-head font-bold text-[#001E50] uppercase tracking-wider mb-1.5 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#001E50]"></span> ASESORES DIGITALES
-            </div>
-            <div className="space-y-2 max-h-32 overflow-y-auto scrollbar-thin pr-1">
-              {listDigitales.length === 0 ? (
-                <div className="text-[11px] text-slate-400 italic">Sin datos de asesores digitales</div>
-              ) : (
-                listDigitales.map((a, idx) => {
-                  const totalA = numero(a.prospectos);
-                  const cotiA = numero(a.cotizaciones);
-                  const pctA = totalA > 0 ? ((cotiA / totalA) * 100).toFixed(1) : "0.0";
-                  const widthBar = maxProspectosAd > 0 ? Math.min(100, Math.round((totalA / maxProspectosAd) * 100)) : 0;
-
-                  return (
-                    <div key={idx} className="space-y-0.5">
-                      <div className="flex justify-between text-[11px] font-vw-text">
-                        <span className="font-semibold text-slate-700 truncate max-w-[130px]">{a.nombre}</span>
-                        <span className="font-mono text-[10px] text-slate-500">
-                          <strong className="text-[#001E50]">{cotiA}/{totalA}</strong> ({pctA}%)
-                        </span>
-                      </div>
-                      <div className="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
-                        <div className="h-full bg-[#001E50] rounded-full" style={{ width: `${widthBar}%` }} />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-
-          <div>
-            <div className="text-[10px] font-vw-head font-bold text-[#001E50] uppercase tracking-wider mb-1.5 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#1677FF]"></span> ASESORES PISO (LEADS)
-            </div>
-            <div className="space-y-2 max-h-32 overflow-y-auto scrollbar-thin pr-1">
-              {listPiso.length === 0 ? (
-                <div className="text-[11px] text-slate-400 italic">Sin asignaciones a piso</div>
-              ) : (
-                listPiso.map((a, idx) => {
-                  const totalA = numero(a.prospectos);
-                  const factA = numero(a.facturados || a.cotizaciones);
-                  const pctA = totalA > 0 ? ((factA / totalA) * 100).toFixed(1) : "0.0";
-                  const widthBar = maxProspectosAd > 0 ? Math.min(100, Math.round((totalA / maxProspectosAd) * 100)) : 0;
-
-                  return (
-                    <div key={idx} className="space-y-0.5">
-                      <div className="flex justify-between text-[11px] font-vw-text">
-                        <span className="font-semibold text-slate-700 truncate max-w-[130px]">{a.nombre}</span>
-                        <span className="font-mono text-[10px] text-slate-500">
-                          <strong className="text-[#001E50]">{factA}/{totalA}</strong> ({pctA}%)
-                        </span>
-                      </div>
-                      <div className="w-full h-1 bg-slate-100 rounded-full overflow-hidden">
-                        <div className="h-full bg-[#1677FF] rounded-full" style={{ width: `${widthBar}%` }} />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* FOOTER BAR AZUL MARINO */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-2 pt-2.5 mt-2.5 border-t border-slate-100">
-          <div className="flex flex-wrap items-center gap-3 text-[11px] font-vw-head font-bold text-[#001E50]">
-            <div className="flex items-center gap-1">
-              <CheckCircle2 className="h-3.5 w-3.5 text-[#1677FF]" />
-              <span>Efectividad Citas: <strong className="text-[#1677FF]">{tasaEfectivaCita}%</strong></span>
-            </div>
-            <span className="text-slate-300 hidden sm:inline">•</span>
-            <div className="flex items-center gap-1 text-[#001E50]">
-              <Shield className="h-3.5 w-3.5 text-[#001E50]" />
-              <span>Tasa Cierre Global: <strong className="text-[#001E50]">{tasaFacturado}%</strong></span>
-            </div>
-          </div>
-
-          <span className="bg-[#001E50] text-white text-[10px] font-vw-head font-bold px-3 py-1 rounded-full shadow-sm">
-            Rendimiento Digital
-          </span>
-        </div>
-
-      </div>
-    </div>
-  );
-}
-
-/* ============================================================
-    PANELES ANCHOS DE FLUJO COMERCIAL (100% ANCHO)
-============================================================ */
-function PanelesFlujoComercial({ prospectosCohorte = [], loadingCohorte = false }) {
-  const [panelAbierto, setPanelAbierto] = useState(null);
-
-  const togglePanel = (id) => {
-    setPanelAbierto(prev => prev === id ? null : id);
-  };
-
-  const listCotizaciones = useMemo(() => prospectosCohorte.filter(tieneCotizacion), [prospectosCohorte]);
-  const listCitas = useMemo(() => prospectosCohorte.filter(tieneCita), [prospectosCohorte]);
-  const listCredito = useMemo(() => prospectosCohorte.filter(tieneSolicitudCredito), [prospectosCohorte]);
-  const listFacturados = useMemo(() => prospectosCohorte.filter(esFacturado), [prospectosCohorte]);
-
-  const cotizadosPct = prospectosCohorte.length ? (listCotizaciones.length / prospectosCohorte.length) * 100 : 0;
-
-  const citasEfectivasNum = useMemo(() => listCitas.filter(asistioCita).length, [listCitas]);
-  const tasaAsistencia = listCitas.length ? (citasEfectivasNum / listCitas.length) * 100 : 0;
-
-  const creditoAprobadoNum = useMemo(() => listCredito.filter(p => String(p.solicitud_credito_estado || p.estado_credito || "").toLowerCase().includes("aprob")).length, [listCredito]);
-  const tasaAprobacionCredito = listCredito.length ? (creditoAprobadoNum / listCredito.length) * 100 : 0;
-
-  const entregadosNum = useMemo(() => listFacturados.filter(p => p.entregado === true || p.estatus_entrega === "Entregado").length, [listFacturados]);
-  const tasaEntrega = listFacturados.length ? (entregadosNum / listFacturados.length) * 100 : 0;
-
-  const paneles = [
+  const cardsShowroomVW = [
     {
-      id: 'cotizaciones',
-      titulo: 'Cotizaciones Documentadas',
-      subtitulo: 'Generación de propuestas formales y planes de financiamiento',
-      icono: <FileText className="h-5 w-5" />,
-      colorBgIcon: 'bg-blue-50 text-[#1677FF] border border-blue-200',
-      badgeBgIcon: 'bg-blue-400/20 text-blue-300',
-      m1Val: entero(listCotizaciones.length),
-      m1Label: 'Cotizaciones',
-      m2Val: porcentaje(cotizadosPct),
-      m2Label: 'Tasa de Cotización',
-      data: listCotizaciones
-    },
-    {
-      id: 'citas',
-      titulo: 'Citas y Asistencia Showroom',
-      subtitulo: 'Citas agendadas, pruebas de manejo y asistencia efectiva',
-      icono: <CalendarDays className="h-5 w-5" />,
-      colorBgIcon: 'bg-emerald-50 text-emerald-600 border border-emerald-200',
-      badgeBgIcon: 'bg-emerald-400/20 text-emerald-300',
-      m1Val: entero(listCitas.length),
-      m1Label: 'Agendadas',
-      m2Val: `${entero(citasEfectivasNum)} (${porcentaje(tasaAsistencia)})`,
-      m2Label: 'Efectivas (Asistió)',
+      id: "citas",
+      imagen: IMAGENES_KPI_CARDS.citas,
+      badge: `Meta ${objConcertadas} / ${objAsistidas}`,
+      titulo: "Citas Showroom",
+      subtitulo: "Citas agendadas, pruebas de manejo y asistencia efectiva",
+      icono: CalendarDays,
+      heroLabel: "Porcentaje de asistencia",
+      heroValor: loading ? "..." : `${tasaEfectivaCita}%`,
+      footerMetrics: [
+        { label: "Generadas", valor: loading ? "..." : entero(citasTotales) },
+        { label: "Asistidas", valor: loading ? "..." : entero(citasEfectivasTotales) }
+      ],
       data: listCitas
     },
     {
-      id: 'credito',
-      titulo: 'Solicitudes de Crédito',
-      subtitulo: 'Estatus de expedientes financieros e integración con VWFS y Bancos',
-      icono: <CreditCard className="h-5 w-5" />,
-      colorBgIcon: 'bg-purple-50 text-purple-600 border border-purple-200',
-      badgeBgIcon: 'bg-purple-400/20 text-purple-300',
-      m1Val: entero(listCredito.length),
-      m1Label: 'Solicitudes',
-      m2Val: `${entero(creditoAprobadoNum)} (${porcentaje(tasaAprobacionCredito)})`,
-      m2Label: 'Aprobadas',
+      id: "credito",
+      imagen: IMAGENES_KPI_CARDS.credito,
+      badge: "VWFS & Bancos",
+      titulo: "Solicitudes de Crédito",
+      subtitulo: "Estatus de expedientes financieros e integración con VWFS y Bancos",
+      icono: CreditCard,
+      heroLabel: "Solicitudes ingresadas",
+      heroValor: loading ? "..." : entero(creditosTotales),
+      footerMetrics: [
+        { label: "Actuadas", valor: loading ? "..." : entero(creditosActuados) },
+        { label: "Aprobadas", valor: loading ? "..." : entero(creditosAprobados) },
+        { label: "Gestión", valor: `${tasaActuadasCredito}%` }
+      ],
       data: listCredito
     },
     {
-      id: 'facturados',
-      titulo: 'Facturados y Entregados',
-      subtitulo: 'Cierre de venta, asignación de VIN y entregas de unidades',
-      icono: <Car className="h-5 w-5" />,
-      colorBgIcon: 'bg-amber-50 text-amber-600 border border-amber-200',
-      badgeBgIcon: 'bg-amber-400/20 text-amber-300',
-      m1Val: entero(listFacturados.length),
-      m1Label: 'Facturados',
-      m2Val: `${entero(entregadosNum)} (${porcentaje(tasaEntrega)})`,
-      m2Label: 'Entregados',
+      id: "cotizaciones",
+      imagen: IMAGENES_KPI_CARDS.cotizaciones,
+      titulo: "Cotizaciones",
+      badge: `${tasaCotizados}% Conversión`,
+      subtitulo: "Generación de propuestas formales y planes de financiamiento",
+      icono: FileText,
+      heroLabel: "Cantidad generada",
+      heroValor: loading ? "..." : entero(cotizacionesTotales),
+      footerMetrics: [
+        {
+          label: "Monto promedio",
+          valor: loading ? "..." : (montoPromedioCotizacion > 0 ? moneda(montoPromedioCotizacion) : "N/D")
+        },
+        {
+          label: "Tasa lead",
+          valor: `${tasaCotizados}%`
+        }
+      ],
+      data: listCotizaciones
+    },
+    {
+      id: "facturados",
+      imagen: IMAGENES_KPI_CARDS.facturados,
+      badge: `${tasaFacturado}% Cierre`,
+      titulo: "Facturados & Entregas",
+      subtitulo: "Cierre de venta, asignación de VIN y entregas de unidades",
+      icono: Car,
+      heroLabel: "Unidades facturadas",
+      heroValor: loading ? "..." : entero(facturadosTotales),
+      footerMetrics: [
+        { label: "Entregadas", valor: loading ? "..." : entero(entregadosTotales) },
+        { label: "Cierre global", valor: `${tasaFacturado}%` }
+      ],
       data: listFacturados
     }
   ];
 
-  return (
-    <div className="w-full space-y-3">
-      {paneles.map(p => {
-        const isOpen = panelAbierto === p.id;
+  const cardActiva = useMemo(
+    () => cardsShowroomVW.find((c) => c.id === cardAbierta) || null,
+    [cardAbierta, listCitas, listCredito, listCotizaciones, listFacturados, loading]
+  );
 
-        return (
-          <div key={p.id} className="w-full bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden transition-all duration-200">
-            <div
-              onClick={() => togglePanel(p.id)}
-              className={`w-full p-4 cursor-pointer transition-all flex items-center justify-between select-none ${isOpen
-                ? 'bg-[#001E50] text-white'
-                : 'bg-white hover:bg-slate-50/80 text-[#1E293B]'
-                }`}
-            >
-              <div className="flex items-center gap-4 min-w-0">
-                <div className={`p-3 rounded-xl shrink-0 transition-colors ${isOpen ? p.badgeBgIcon : p.colorBgIcon}`}>
-                  {p.icono}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h3 className={`text-sm font-vw-head font-bold uppercase tracking-wide truncate ${isOpen ? 'text-white' : 'text-[#001E50]'}`}>
-                      {p.titulo}
-                    </h3>
-                    <span className={`text-[10px] font-vw-head font-bold px-2 py-0.5 rounded-full ${isOpen ? 'bg-white/10 text-white border border-white/20' : 'bg-slate-100 text-slate-600'
-                      }`}>
-                      {loadingCohorte ? '...' : p.data.length} registros
+  return (
+    <div className="w-full space-y-4">
+      <div className="w-full flex flex-col xl:flex-row gap-4 items-stretch">
+        {/* HERO BANNER IZQUIERDO: TOTAL PROSPECTOS DIGITALES */}
+        <div className="xl:w-1/4 relative bg-[#001E50] rounded-3xl p-5 flex flex-col justify-between shrink-0 overflow-hidden min-h-[290px] shadow-md border border-slate-200">
+          <img
+            src={IMAGEN_HERO}
+            alt="VW Dashboard"
+            className="absolute inset-0 w-full h-full object-cover object-center opacity-35 hover:scale-105 transition-transform duration-500"
+            onError={(e) => { e.target.onerror = null; e.target.src = FALLBACK_IMAGE; }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#001E50] via-[#001E50]/80 to-[#001E50]/45 z-0" />
+
+          {/* Badges Objetivos Top */}
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+            <span className="bg-[#001E50]/90 backdrop-blur-md text-blue-100 text-[10px] font-vw-head font-bold px-2.5 py-0.5 rounded-full border border-white/20">
+              Obj. Concertadas: {objConcertadas}
+            </span>
+            <span className="bg-[#0066CC]/85 backdrop-blur-md text-white text-[10px] font-vw-head font-bold px-2.5 py-0.5 rounded-full border border-white/25">
+              Obj. Asistidas: {objAsistidas}
+            </span>
+          </div>
+
+          {/* NÚMERO TOTAL DE PROSPECTOS */}
+          <div className="relative z-10 my-auto text-center py-2">
+            <div className="text-[10px] font-vw-head font-medium text-blue-200 uppercase tracking-widest mb-1">
+              {asesorSel === "TODOS" ? "Total Prospectos Digitales" : `Prospectos · ${asesorSel}`}
+            </div>
+            <div className="text-6xl font-vw-head font-extrabold text-white leading-none tracking-tight drop-shadow-lg tabular-nums">
+              {loading ? "..." : entero(totalProspectos)}
+            </div>
+            <div className="text-xs font-vw-text font-light text-blue-100/90 mt-1.5">
+              {asesorSel === "TODOS" ? "Canales Digitales & Redes" : "Atención Individual Filtrada"}
+            </div>
+          </div>
+
+          {/* Footer Tag en Banner */}
+          <div className="relative z-10 flex items-center justify-between pt-2.5 border-t border-white/15">
+            <div className="inline-flex items-center gap-1.5 text-white text-xs font-vw-head font-bold">
+              <Globe className="h-3.5 w-3.5 text-[#38BDF8]" />
+              <span>VW Showroom Digital</span>
+            </div>
+            <span className="text-[9px] font-vw-head font-bold uppercase text-[#38BDF8] bg-[#003380]/80 px-2.5 py-0.5 rounded-full border border-white/15">
+              En vivo
+            </span>
+          </div>
+        </div>
+
+        {/* GRID DE 4 KPI CARDS INTERACTIVAS CON FOTOGRAFÍA VISIBLE + DEGRADADO INFERIOR */}
+        <div className="xl:w-3/4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+          {cardsShowroomVW.map((card) => {
+            const Icono = card.icono;
+            const isOpen = cardAbierta === card.id;
+
+            return (
+              <div
+                key={card.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => toggleCard(card.id)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    toggleCard(card.id);
+                  }
+                }}
+                className={`group relative rounded-3xl overflow-hidden cursor-pointer select-none transition-all duration-300 flex flex-col justify-between bg-white ${isOpen
+                  ? "border-2 border-slate-400 ring-4 ring-slate-200/70 shadow-lg"
+                  : "border border-slate-200 hover:border-slate-300 shadow-sm hover:shadow-md"
+                  }`}
+              >
+                {/* BLOQUE SUPERIOR CON FOTOGRAFÍA NÍTIDA + DEGRADADO SUAVE HACIA BLANCO */}
+                <div className="relative h-44 w-full overflow-hidden p-4 flex flex-col justify-between">
+                  <img
+                    src={card.imagen}
+                    alt={card.titulo}
+                    className="absolute inset-0 w-full h-full object-cover object-top group-hover:scale-105 transition-transform duration-500 pointer-events-none"
+                    onError={(e) => { e.target.onerror = null; e.target.src = FALLBACK_IMAGE; }}
+                  />
+
+                  {/* Degradado que deja ver la foto arriba y funde a blanco abajo */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-b from-[#001E50]/20 via-white/35 to-white pointer-events-none z-0"
+                  />
+
+                  {/* Top row: Badge + Botón circular */}
+                  <div className="relative z-10 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#001E50]/95 backdrop-blur-sm text-white px-2.5 py-1 text-[10px] font-vw-head font-semibold tracking-wide shadow-sm">
+                      <Icono className="h-3 w-3 text-[#38BDF8]" />
+                      <span>{card.badge}</span>
+                    </span>
+
+                    <span
+                      title={isOpen ? "Ocultar listado" : "Ver listado detallado"}
+                      className={`h-8 w-8 rounded-full border transition-all flex items-center justify-center shadow-sm shrink-0 ${isOpen
+                        ? "bg-[#001E50] text-white border-[#001E50]"
+                        : "bg-white/95 backdrop-blur-sm text-[#001E50] border-slate-200 group-hover:bg-[#001E50] group-hover:text-white group-hover:border-[#001E50]"
+                        }`}
+                    >
+                      <ChevronDown className={`h-4 w-4 transition-transform duration-200 ${isOpen ? "rotate-180" : ""}`} />
                     </span>
                   </div>
-                  <p className={`text-xs font-vw-text truncate hidden sm:block mt-0.5 ${isOpen ? 'text-slate-300' : 'text-slate-500'}`}>
-                    {p.subtitulo}
-                  </p>
+
+                  {/* DATO HERO PRINCIPAL SOBRE EL DEGRADADO BLANCO */}
+                  <div className="relative z-10 mt-auto pt-4">
+                    <div className="text-xs font-vw-text font-medium text-[#1E40AF] drop-shadow-[0_1px_1px_rgba(255,255,255,0.9)]">
+                      {card.heroLabel}
+                    </div>
+                    <div className="text-4xl xl:text-[42px] font-vw-head font-extrabold text-[#001E50] tracking-tight leading-none mt-0.5 tabular-nums">
+                      {card.heroValor}
+                    </div>
+                  </div>
+                </div>
+
+                {/* ZONA INFERIOR ESTILO FICHA TÉCNICA DE MODELO VW (LÍNEAS NEUTRAS) */}
+                <div className="relative z-10 px-4 pb-4 pt-2.5 bg-white border-t border-slate-200 space-y-2.5 flex-1 flex flex-col justify-between">
+                  <div>
+                    <h3 className="text-base font-vw-head font-bold text-[#001E50] leading-tight">
+                      {card.titulo}
+                    </h3>
+                    <p className="text-[11px] font-vw-text font-light text-[#2563EB] line-clamp-1">
+                      {card.subtitulo}
+                    </p>
+                  </div>
+
+                  {/* Desglose de métricas secundarias */}
+                  <div
+                    className={`grid ${card.footerMetrics.length === 2 ? "grid-cols-2" : "grid-cols-3"} gap-1.5 pt-2 border-t border-slate-200`}
+                  >
+                    {card.footerMetrics.map((m, idx) => (
+                      <div key={idx} className="col-span-1">
+                        <div className="text-[11px] font-vw-text font-normal text-[#1D4ED8] truncate" title={m.label}>
+                          {m.label}
+                        </div>
+                        <div className="text-base font-vw-head font-extrabold text-[#001E50] leading-tight mt-0.5 tabular-nums truncate" title={String(m.valor)}>
+                          {m.valor}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Indicador de acción */}
+                  <div className="pt-1 flex items-center justify-between text-[10px] font-vw-head font-bold text-[#1677FF]">
+                    <span>{isOpen ? "Ocultar listado" : "Ver listado detallado"}</span>
+                    <span>{loading ? "..." : `${entero(card.data.length)} reg.`}</span>
+                  </div>
                 </div>
               </div>
+            );
+          })}
+        </div>
+      </div>
 
-              <div className="flex items-center gap-6 shrink-0">
-                <div className="hidden md:flex items-baseline gap-4 text-right">
-                  <div>
-                    <div className={`text-[10px] font-vw-head font-bold uppercase ${isOpen ? 'text-slate-300' : 'text-slate-400'}`}>
-                      {p.m1Label}
-                    </div>
-                    <div className="text-lg font-vw-head font-extrabold leading-none mt-0.5">
-                      {loadingCohorte ? '...' : p.m1Val}
-                    </div>
-                  </div>
-                  <div>
-                    <div className={`text-[10px] font-vw-head font-bold uppercase ${isOpen ? 'text-slate-300' : 'text-slate-400'}`}>
-                      {p.m2Label}
-                    </div>
-                    <div className={`text-sm font-vw-head font-bold mt-0.5 ${isOpen ? 'text-blue-300' : 'text-[#1677FF]'}`}>
-                      {loadingCohorte ? '...' : p.m2Val}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 border-l border-slate-200/20 pl-4">
-                  <span className={`text-[10px] font-vw-head font-bold uppercase hidden lg:inline-block ${isOpen ? 'text-slate-200' : 'text-slate-400'}`}>
-                    {isOpen ? 'Ocultar Detalle' : 'Ver Detalle'}
+      {/* PANEL DESPLEGABLE INTEGRADO CON EL DETALLE DE LA KPI CARD SELECCIONADA */}
+      {cardActiva && (
+        <div className="w-full bg-white rounded-2xl border border-slate-300 shadow-lg overflow-hidden transition-all duration-200">
+          <div className="bg-[#001E50] text-white px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="p-2 rounded-xl bg-white/10 text-[#38BDF8] shrink-0">
+                <cardActiva.icono className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-vw-head font-bold uppercase tracking-wide truncate">
+                    Detalle · {cardActiva.titulo}
+                  </h3>
+                  <span className="text-[10px] font-vw-head font-bold px-2.5 py-0.5 rounded-full bg-white/15 text-blue-100 border border-white/20">
+                    {loading ? "..." : entero(cardActiva.data.length)} registros
                   </span>
-                  <ChevronDown className={`h-5 w-5 shrink-0 transition-transform duration-200 ${isOpen ? 'rotate-180 text-white' : 'text-slate-400'}`} />
                 </div>
+                <p className="text-xs font-vw-text text-blue-200 truncate">
+                  {cardActiva.subtitulo}
+                </p>
               </div>
             </div>
 
-            {isOpen && (
-              <div className="p-4 bg-slate-50/50 border-t border-slate-200 space-y-4">
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                  {p.id === 'cotizaciones' && (
-                    <>
-                      <MicroKpi titulo="Cotizaciones Totales" valor={entero(listCotizaciones.length)} icono={<FileText className="h-4 w-4 text-blue-600" />} />
-                      <MicroKpi titulo="Conversión a Cotizado" valor={porcentaje(cotizadosPct)} icono={<BadgeCheck className="h-4 w-4 text-emerald-600" />} />
-                      <MicroKpi titulo="Promedio por Cliente" valor="1.2 cot." icono={<FileCheck className="h-4 w-4 text-amber-600" />} />
-                      <MicroKpi titulo="Plan Preponderante" valor="Credit (VWFS)" icono={<Building2 className="h-4 w-4 text-purple-600" />} />
-                    </>
-                  )}
-                  {p.id === 'citas' && (
-                    <>
-                      <MicroKpi titulo="Total Agendadas" valor={entero(listCitas.length)} icono={<Calendar className="h-4 w-4 text-blue-600" />} />
-                      <MicroKpi titulo="Citas Efectivas" valor={entero(citasEfectivasNum)} icono={<CheckCircle2 className="h-4 w-4 text-emerald-600" />} />
-                      <MicroKpi titulo="Tasa de Asistencia" valor={porcentaje(tasaAsistencia)} icono={<Users className="h-4 w-4 text-purple-600" />} />
-                      <MicroKpi titulo="Test Drives Realizados" valor={entero(Math.round(citasEfectivasNum * 0.75))} icono={<Car className="h-4 w-4 text-amber-600" />} />
-                    </>
-                  )}
-                  {p.id === 'credito' && (
-                    <>
-                      <MicroKpi titulo="Solicitudes Ingresadas" valor={entero(listCredito.length)} icono={<CreditCard className="h-4 w-4 text-purple-600" />} />
-                      <MicroKpi titulo="Créditos Aprobados" valor={entero(creditoAprobadoNum)} icono={<ShieldCheck className="h-4 w-4 text-emerald-600" />} />
-                      <MicroKpi titulo="Tasa de Aprobación" valor={porcentaje(tasaAprobacionCredito)} icono={<BadgeCheck className="h-4 w-4 text-purple-600" />} />
-                      <MicroKpi titulo="Financiera Líder" valor="VWFS Mexico" icono={<Building2 className="h-4 w-4 text-amber-600" />} />
-                    </>
-                  )}
-                  {p.id === 'facturados' && (
-                    <>
-                      <MicroKpi titulo="Unidades Facturadas" valor={entero(listFacturados.length)} icono={<Car className="h-4 w-4 text-blue-600" />} />
-                      <MicroKpi titulo="Unidades Entregadas" valor={entero(entregadosNum)} icono={<PackageCheck className="h-4 w-4 text-emerald-600" />} />
-                      <MicroKpi titulo="Tasa de Entrega" valor={porcentaje(tasaEntrega)} icono={<KeyRound className="h-4 w-4 text-amber-600" />} />
-                      <MicroKpi titulo="Tiempo Promed. Entrega" valor="3.2 Días" icono={<Clock className="h-4 w-4 text-purple-600" />} />
-                    </>
-                  )}
-                </div>
+            <button
+              type="button"
+              onClick={() => setCardAbierta(null)}
+              className="inline-flex items-center gap-1 rounded-full bg-white/10 hover:bg-white/20 text-white px-3 py-1.5 text-xs font-vw-head font-bold transition-colors cursor-pointer shrink-0"
+            >
+              <span>Cerrar</span>
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
 
-                {loadingCohorte ? (
-                  <div className="flex items-center justify-center py-10">
-                    <Loader2 className="h-6 w-6 animate-spin text-[#001E50]" />
-                    <span className="ml-2 text-xs font-vw-head font-bold text-slate-500">Cargando datos detallados del módulo...</span>
-                  </div>
-                ) : p.data.length > 0 ? (
-                  <div className="max-h-80 overflow-y-auto scrollbar-thin rounded-xl border border-slate-200 bg-white shadow-inner">
-                    <table className="w-full text-left border-collapse">
-                      <thead className="bg-slate-100 sticky top-0 z-10 text-[10px] font-vw-head font-bold uppercase text-slate-600 border-b border-slate-200">
-                        <tr>
-                          {p.id === 'credito' ? (
+          <div className="p-4 bg-white space-y-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {cardActiva.id === "cotizaciones" && (
+                <>
+                  <MicroKpi titulo="Cotizaciones Totales" valor={entero(cotizacionesTotales)} icono={<FileText className="h-4 w-4 text-blue-600" />} />
+                  <MicroKpi titulo="Conversión a Cotizado" valor={`${tasaCotizados}%`} icono={<BadgeCheck className="h-4 w-4 text-emerald-600" />} />
+                  <MicroKpi titulo="Monto Promedio" valor={montoPromedioCotizacion > 0 ? moneda(montoPromedioCotizacion) : "N/D"} icono={<FileCheck className="h-4 w-4 text-amber-600" />} />
+                  <MicroKpi titulo="Plan Preponderante" valor="Credit (VWFS)" icono={<Building2 className="h-4 w-4 text-purple-600" />} />
+                </>
+              )}
+              {cardActiva.id === "citas" && (
+                <>
+                  <MicroKpi titulo="Total Agendadas" valor={entero(citasTotales)} icono={<Calendar className="h-4 w-4 text-blue-600" />} />
+                  <MicroKpi titulo="Citas Efectivas" valor={entero(citasEfectivasTotales)} icono={<CheckCircle2 className="h-4 w-4 text-emerald-600" />} />
+                  <MicroKpi titulo="Tasa de Asistencia" valor={`${tasaEfectivaCita}%`} icono={<Users className="h-4 w-4 text-purple-600" />} />
+                  <MicroKpi titulo="Test Drives Realizados" valor={entero(Math.round(citasEfectivasTotales * 0.75))} icono={<Car className="h-4 w-4 text-amber-600" />} />
+                </>
+              )}
+              {cardActiva.id === "credito" && (
+                <>
+                  <MicroKpi titulo="Solicitudes Ingresadas" valor={entero(creditosTotales)} icono={<CreditCard className="h-4 w-4 text-purple-600" />} />
+                  <MicroKpi titulo="Solicitudes Actuadas" valor={entero(creditosActuados)} icono={<ShieldCheck className="h-4 w-4 text-blue-600" />} />
+                  <MicroKpi titulo="Créditos Aprobados" valor={`${entero(creditosAprobados)} (${porcentaje(tasaAprobacionCredito)})`} icono={<BadgeCheck className="h-4 w-4 text-emerald-600" />} />
+                  <MicroKpi titulo="Financiera Líder" valor="VWFS Mexico" icono={<Building2 className="h-4 w-4 text-amber-600" />} />
+                </>
+              )}
+              {cardActiva.id === "facturados" && (
+                <>
+                  <MicroKpi titulo="Unidades Facturadas" valor={entero(facturadosTotales)} icono={<Car className="h-4 w-4 text-blue-600" />} />
+                  <MicroKpi titulo="Unidades Entregadas" valor={entero(entregadosTotales)} icono={<PackageCheck className="h-4 w-4 text-emerald-600" />} />
+                  <MicroKpi titulo="Tasa de Entrega" valor={porcentaje(tasaEntrega)} icono={<KeyRound className="h-4 w-4 text-amber-600" />} />
+                  <MicroKpi titulo="Tiempo Promed. Entrega" valor="3.2 Días" icono={<Clock className="h-4 w-4 text-purple-600" />} />
+                </>
+              )}
+            </div>
+
+            {loading ? (
+              <div className="flex items-center justify-center py-10">
+                <Loader2 className="h-6 w-6 animate-spin text-[#001E50]" />
+                <span className="ml-2 text-xs font-vw-head font-bold text-[#1E40AF]">Cargando datos detallados del módulo...</span>
+              </div>
+            ) : cardActiva.data.length > 0 ? (
+              <div className="max-h-80 overflow-y-auto scrollbar-thin rounded-xl border border-slate-200 bg-white shadow-inner">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-slate-50 sticky top-0 z-10 text-[10px] font-vw-head font-bold uppercase text-[#001E50] border-b border-slate-200">
+                    <tr>
+                      {cardActiva.id === "credito" ? (
+                        <>
+                          <th className="py-2.5 px-3">Cliente</th>
+                          <th className="py-2.5 px-3 text-center">Fecha Creación</th>
+                          <th className="py-2.5 px-3 text-right">Enganche Monto</th>
+                          <th className="py-2.5 px-3 text-right">Presupuesto Mensual</th>
+                          <th className="py-2.5 px-3">Asesor Digital</th>
+                          <th className="py-2.5 px-3">Asesor Asignado</th>
+                          <th className="py-2.5 px-3 text-center">Solicitud Crédito Estado</th>
+                          <th className="py-2.5 px-3">Comentarios</th>
+                        </>
+                      ) : (
+                        <>
+                          <th className="py-2.5 px-3">Cliente</th>
+                          <th className="py-2.5 px-3">Asesor Digital</th>
+                          <th className="py-2.5 px-3">Vehículo</th>
+
+                          {cardActiva.id === "cotizaciones" && (
                             <>
-                              <th className="py-2.5 px-3">Cliente</th>
-                              <th className="py-2.5 px-3 text-center">Fecha Creación</th>
-                              <th className="py-2.5 px-3 text-right">Enganche Monto</th>
-                              <th className="py-2.5 px-3 text-right">Presupuesto Mensual</th>
-                              <th className="py-2.5 px-3">Asesor Digital</th>
-                              <th className="py-2.5 px-3">Asesor Asignado</th>
-                              <th className="py-2.5 px-3 text-center">Solicitud Crédito Estado</th>
-                              <th className="py-2.5 px-3">Comentarios</th>
+                              <th className="py-2.5 px-3 text-center">Folio Cotización</th>
+                              <th className="py-2.5 px-3">Plan / Financiamiento</th>
+                              <th className="py-2.5 px-3 text-right">Enganche Sugerido</th>
+                              <th className="py-2.5 px-3 text-center">Fecha Cotización</th>
                             </>
-                          ) : (
+                          )}
+                          {cardActiva.id === "citas" && (
                             <>
-                              <th className="py-2.5 px-3">Cliente</th>
-                              <th className="py-2.5 px-3">Asesor Digital</th>
-                              <th className="py-2.5 px-3">Vehículo</th>
+                              <th className="py-2.5 px-3 text-center">Fecha y Hora Cita</th>
+                              <th className="py-2.5 px-3 text-center">Tipo de Cita</th>
+                              <th className="py-2.5 px-3 text-right">Estatus Asistencia</th>
+                            </>
+                          )}
+                          {cardActiva.id === "facturados" && (
+                            <>
+                              <th className="py-2.5 px-3 font-mono">Número VIN (Chasis)</th>
+                              <th className="py-2.5 px-3 text-center">Fecha Factura</th>
+                              <th className="py-2.5 px-3 text-right">Estatus Entrega</th>
+                            </>
+                          )}
+                        </>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs font-vw-text">
+                    {cardActiva.data.map((item, idx) => {
+                      const cliente = getNombreCliente(item);
+                      const asesor = getAsesorCliente(item);
+                      const vehiculo = getVehiculoCliente(item);
+                      const fecha = getFechaCreacion(item);
 
-                              {p.id === 'cotizaciones' && (
-                                <>
-                                  <th className="py-2.5 px-3 text-center">Folio Cotización</th>
-                                  <th className="py-2.5 px-3">Plan / Financiamiento</th>
-                                  <th className="py-2.5 px-3 text-right">Enganche Sugerido</th>
-                                  <th className="py-2.5 px-3 text-center">Fecha Cotización</th>
-                                </>
-                              )}
-                              {p.id === 'citas' && (
-                                <>
-                                  <th className="py-2.5 px-3 text-center">Fecha y Hora Cita</th>
-                                  <th className="py-2.5 px-3 text-center">Tipo de Cita</th>
-                                  <th className="py-2.5 px-3 text-right">Estatus Asistencia</th>
-                                </>
-                              )}
-                              {p.id === 'facturados' && (
-                                <>
-                                  <th className="py-2.5 px-3 font-mono">Número VIN (Chasis)</th>
-                                  <th className="py-2.5 px-3 text-center">Fecha Factura</th>
-                                  <th className="py-2.5 px-3 text-right">Estatus Entrega</th>
-                                </>
-                              )}
+                      if (cardActiva.id === "credito") {
+                        const enganche = item.enganche_monto || item.monto_enganche || item.cliente?.enganche_monto || 0;
+                        const presupuestoMensual = item.presupuesto_mensual || item.mensualidad_presupuesto || item.mensualidad || item.cliente?.presupuesto_mensual || 0;
+                        const asesorAsignado = item.asesor_asignado || item.asesor_nombre || item.asesor || item.vendedor || "Sin asignar";
+                        const estadoCredito = item.solicitud_credito_estado || item.estado_credito || item.estatus_credito || item.credito_estatus || "En Revisión";
+                        const comentariosText = item.comentarios || item.observaciones || item.notas || "Sin comentarios";
+
+                        return (
+                          <tr key={idx} className="hover:bg-slate-50 transition-colors">
+                            <td className="py-2 px-3 font-bold text-[#001E50] whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <User className="h-3.5 w-3.5 text-[#1677FF] shrink-0" />
+                                <span className="truncate max-w-[150px]">{cliente}</span>
+                              </div>
+                            </td>
+                            <td className="py-2 px-3 text-center text-[#1E40AF] whitespace-nowrap text-[10px]">
+                              <span className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded font-vw-head font-bold text-[#001E50]">
+                                <Calendar className="h-3 w-3 text-[#1677FF]" />
+                                {fecha}
+                              </span>
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-[#001E50] whitespace-nowrap">
+                              {moneda(enganche)}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-purple-700 whitespace-nowrap">
+                              {moneda(presupuestoMensual)}
+                            </td>
+                            <td className="py-2 px-3 text-[#001E50] whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-vw-head font-bold bg-[#001E50]/10 text-[#001E50]">
+                                {asesor}
+                              </span>
+                            </td>
+                            <td className="py-2 px-3 text-[#1E40AF] whitespace-nowrap">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-vw-head font-bold bg-slate-100 text-[#1E40AF]">
+                                {asesorAsignado}
+                              </span>
+                            </td>
+                            <td className="py-2 px-3 text-center whitespace-nowrap">
+                              <span className="inline-flex items-center gap-1 bg-purple-50 border border-purple-200 text-purple-700 px-2 py-0.5 rounded text-[10px] font-vw-head font-bold">
+                                <ShieldCheck className="h-3 w-3 text-purple-600" />
+                                {estadoCredito}
+                              </span>
+                            </td>
+                            <td className="py-2 px-3 text-[#1E40AF] text-xs max-w-[200px] truncate" title={comentariosText}>
+                              <div className="flex items-center gap-1">
+                                <MessageSquare className="h-3 w-3 text-[#1677FF] shrink-0" />
+                                <span className="truncate">{comentariosText}</span>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      return (
+                        <tr key={idx} className="hover:bg-slate-50 transition-colors">
+                          <td className="py-2 px-3 font-bold text-[#001E50] whitespace-nowrap">
+                            <div className="flex items-center gap-1.5">
+                              <User className="h-3.5 w-3.5 text-[#1677FF] shrink-0" />
+                              <span className="truncate max-w-[160px]">{cliente}</span>
+                            </div>
+                          </td>
+                          <td className="py-2 px-3 text-[#001E50] whitespace-nowrap">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-vw-head font-bold bg-[#001E50]/10 text-[#001E50]">
+                              {asesor}
+                            </span>
+                          </td>
+                          <td className="py-2 px-3 text-[#1E40AF] whitespace-nowrap">
+                            <div className="flex items-center gap-1">
+                              <Car className="h-3.5 w-3.5 text-[#1677FF] shrink-0" />
+                              <span className="truncate max-w-[150px]">{vehiculo}</span>
+                            </div>
+                          </td>
+
+                          {cardActiva.id === "cotizaciones" && (
+                            <>
+                              <td className="py-2 px-3 text-center whitespace-nowrap font-mono text-xs font-bold text-[#1677FF]">
+                                <span className="inline-flex items-center gap-1 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
+                                  <FileCheck className="h-3 w-3 text-[#1677FF]" />
+                                  {item.id_cotizacion || item.cliente?.id_cotizacion || `COT-${idx + 101}`}
+                                </span>
+                              </td>
+                              <td className="py-2 px-3 text-[#1E40AF] whitespace-nowrap">
+                                {item.plan_financiamiento || "Credit (VWFS) 36 meses"}
+                              </td>
+                              <td className="py-2 px-3 text-right font-mono font-bold text-[#001E50] whitespace-nowrap">
+                                {moneda(item.monto_enganche || 85000)}
+                              </td>
+                              <td className="py-2 px-3 text-center text-[#2563EB] whitespace-nowrap text-[10px]">
+                                {fecha}
+                              </td>
+                            </>
+                          )}
+
+                          {cardActiva.id === "citas" && (
+                            <>
+                              <td className="py-2 px-3 text-center whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 px-2 py-0.5 rounded text-[10px] font-vw-head font-bold text-[#001E50]">
+                                  <Calendar className="h-3 w-3 text-[#1677FF]" />
+                                  {fecha}
+                                </span>
+                              </td>
+                              <td className="py-2 px-3 text-center whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[10px] font-vw-head font-bold text-amber-800">
+                                  <Tag className="h-3 w-3 text-amber-600" />
+                                  {getTipoCita(item)}
+                                </span>
+                              </td>
+                              <td className="py-2 px-3 text-right whitespace-nowrap">
+                                <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-vw-head font-bold ${asistioCita(item) ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-slate-100 text-[#1E40AF] border border-slate-200"
+                                  }`}>
+                                  {asistioCita(item) ? <CheckCircle2 className="h-3 w-3 text-emerald-600" /> : <Clock className="h-3 w-3 text-[#1677FF]" />}
+                                  {asistioCita(item) ? "Asistió (Efectiva)" : "Agendada / Pendiente"}
+                                </span>
+                              </td>
+                            </>
+                          )}
+
+                          {cardActiva.id === "facturados" && (
+                            <>
+                              <td className="py-2 px-3 font-mono text-xs font-bold text-[#001E50] whitespace-nowrap">
+                                {item.vin || `3VW2B7AJ${idx + 10}849`}
+                              </td>
+                              <td className="py-2 px-3 text-center text-[#2563EB] whitespace-nowrap text-[10px]">
+                                {fecha}
+                              </td>
+                              <td className="py-2 px-3 text-right whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 text-emerald-800 px-2 py-0.5 rounded text-[10px] font-vw-head font-bold">
+                                  <KeyRound className="h-3 w-3 text-emerald-600" />
+                                  {item.entregado ? "Entregado al Cliente" : "Listo para Entrega"}
+                                </span>
+                              </td>
                             </>
                           )}
                         </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 text-xs font-vw-text">
-                        {p.data.map((item, idx) => {
-                          const cliente = getNombreCliente(item);
-                          const asesor = getAsesorCliente(item);
-                          const vehiculo = getVehiculoCliente(item);
-                          const fecha = getFechaCreacion(item);
-
-                          if (p.id === 'credito') {
-                            const enganche = item.enganche_monto || item.monto_enganche || item.cliente?.enganche_monto || 0;
-                            const presupuestoMensual = item.presupuesto_mensual || item.mensualidad_presupuesto || item.mensualidad || item.cliente?.presupuesto_mensual || 0;
-                            const asesorAsignado = item.asesor_asignado || item.asesor_nombre || item.asesor || item.vendedor || "Sin asignar";
-                            const estadoCredito = item.solicitud_credito_estado || item.estado_credito || item.estatus_credito || item.credito_estatus || "En Revisión";
-                            const comentariosText = item.comentarios || item.observaciones || item.notas || "Sin comentarios";
-
-                            return (
-                              <tr key={idx} className="hover:bg-slate-50 transition-colors">
-                                <td className="py-2 px-3 font-bold text-[#001E50] whitespace-nowrap">
-                                  <div className="flex items-center gap-1.5">
-                                    <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                                    <span className="truncate max-w-[150px]">{cliente}</span>
-                                  </div>
-                                </td>
-                                <td className="py-2 px-3 text-center text-slate-600 whitespace-nowrap text-[10px]">
-                                  <span className="inline-flex items-center gap-1 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded font-vw-head font-bold text-slate-700">
-                                    <Calendar className="h-3 w-3 text-slate-400" />
-                                    {fecha}
-                                  </span>
-                                </td>
-                                <td className="py-2 px-3 text-right font-mono font-bold text-slate-700 whitespace-nowrap">
-                                  {moneda(enganche)}
-                                </td>
-                                <td className="py-2 px-3 text-right font-mono font-bold text-purple-700 whitespace-nowrap">
-                                  {moneda(presupuestoMensual)}
-                                </td>
-                                <td className="py-2 px-3 text-slate-600 whitespace-nowrap">
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-vw-head font-bold bg-[#001E50]/10 text-[#001E50]">
-                                    {asesor}
-                                  </span>
-                                </td>
-                                <td className="py-2 px-3 text-slate-600 whitespace-nowrap">
-                                  <span className="px-2 py-0.5 rounded text-[10px] font-vw-head font-bold bg-slate-100 text-slate-700">
-                                    {asesorAsignado}
-                                  </span>
-                                </td>
-                                <td className="py-2 px-3 text-center whitespace-nowrap">
-                                  <span className="inline-flex items-center gap-1 bg-purple-50 border border-purple-200 text-purple-700 px-2 py-0.5 rounded text-[10px] font-vw-head font-bold">
-                                    <ShieldCheck className="h-3 w-3 text-purple-600" />
-                                    {estadoCredito}
-                                  </span>
-                                </td>
-                                <td className="py-2 px-3 text-slate-600 text-xs max-w-[200px] truncate" title={comentariosText}>
-                                  <div className="flex items-center gap-1">
-                                    <MessageSquare className="h-3 w-3 text-slate-400 shrink-0" />
-                                    <span className="truncate">{comentariosText}</span>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          }
-
-                          return (
-                            <tr key={idx} className="hover:bg-slate-50 transition-colors">
-                              <td className="py-2 px-3 font-bold text-[#001E50] whitespace-nowrap">
-                                <div className="flex items-center gap-1.5">
-                                  <User className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                                  <span className="truncate max-w-[160px]">{cliente}</span>
-                                </div>
-                              </td>
-                              <td className="py-2 px-3 text-slate-600 whitespace-nowrap">
-                                <span className="px-2 py-0.5 rounded text-[10px] font-vw-head font-bold bg-[#001E50]/10 text-[#001E50]">
-                                  {asesor}
-                                </span>
-                              </td>
-                              <td className="py-2 px-3 text-slate-600 whitespace-nowrap">
-                                <div className="flex items-center gap-1">
-                                  <Car className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-                                  <span className="truncate max-w-[150px]">{vehiculo}</span>
-                                </div>
-                              </td>
-
-                              {p.id === 'cotizaciones' && (
-                                <>
-                                  <td className="py-2 px-3 text-center whitespace-nowrap font-mono text-xs font-bold text-[#1677FF]">
-                                    <span className="inline-flex items-center gap-1 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded">
-                                      <FileCheck className="h-3 w-3 text-[#1677FF]" />
-                                      {item.id_cotizacion || item.cliente?.id_cotizacion || `COT-${idx + 101}`}
-                                    </span>
-                                  </td>
-                                  <td className="py-2 px-3 text-slate-600 whitespace-nowrap">
-                                    {item.plan_financiamiento || "Credit (VWFS) 36 meses"}
-                                  </td>
-                                  <td className="py-2 px-3 text-right font-mono font-bold text-slate-700 whitespace-nowrap">
-                                    {moneda(item.monto_enganche || 85000)}
-                                  </td>
-                                  <td className="py-2 px-3 text-center text-slate-500 whitespace-nowrap text-[10px]">
-                                    {fecha}
-                                  </td>
-                                </>
-                              )}
-
-                              {p.id === 'citas' && (
-                                <>
-                                  <td className="py-2 px-3 text-center whitespace-nowrap">
-                                    <span className="inline-flex items-center gap-1 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded text-[10px] font-vw-head font-bold text-slate-700">
-                                      <Calendar className="h-3 w-3 text-slate-400" />
-                                      {fecha}
-                                    </span>
-                                  </td>
-                                  <td className="py-2 px-3 text-center whitespace-nowrap">
-                                    <span className="inline-flex items-center gap-1 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[10px] font-vw-head font-bold text-amber-800">
-                                      <Tag className="h-3 w-3 text-amber-600" />
-                                      {getTipoCita(item)}
-                                    </span>
-                                  </td>
-                                  <td className="py-2 px-3 text-right whitespace-nowrap">
-                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-vw-head font-bold ${asistioCita(item) ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600 border border-slate-200'
-                                      }`}>
-                                      {asistioCita(item) ? <CheckCircle2 className="h-3 w-3 text-emerald-600" /> : <Clock className="h-3 w-3 text-slate-400" />}
-                                      {asistioCita(item) ? "Asistió (Efectiva)" : "Agendada / Pendiente"}
-                                    </span>
-                                  </td>
-                                </>
-                              )}
-
-                              {p.id === 'facturados' && (
-                                <>
-                                  <td className="py-2 px-3 font-mono text-xs font-bold text-slate-700 whitespace-nowrap">
-                                    {item.vin || `3VW2B7AJ${idx + 10}849`}
-                                  </td>
-                                  <td className="py-2 px-3 text-center text-slate-500 whitespace-nowrap text-[10px]">
-                                    {fecha}
-                                  </td>
-                                  <td className="py-2 px-3 text-right whitespace-nowrap">
-                                    <span className="inline-flex items-center gap-1 bg-emerald-50 border border-emerald-200 text-emerald-800 px-2 py-0.5 rounded text-[10px] font-vw-head font-bold">
-                                      <KeyRound className="h-3 w-3 text-emerald-600" />
-                                      {item.entregado ? "Entregado al Cliente" : "Listo para Entrega"}
-                                    </span>
-                                  </td>
-                                </>
-                              )}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="text-center py-6 text-xs text-slate-400 italic bg-white rounded-xl border border-dashed border-slate-200">
-                    No se encontraron registros activos para este módulo en la cohorte seleccionada.
-                  </div>
-                )}
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div className="text-center py-6 text-xs text-[#2563EB] italic bg-white rounded-xl border border-dashed border-slate-200">
+                No se encontraron registros activos para este módulo en la cohorte seleccionada.
               </div>
             )}
           </div>
-        );
-      })}
+        </div>
+      )}
     </div>
   );
 }
@@ -1394,13 +1283,351 @@ function MicroKpi({ titulo, valor, icono }) {
   return (
     <div className="bg-white rounded-xl border border-slate-200 p-2.5 shadow-sm flex items-center justify-between">
       <div>
-        <div className="text-[9px] font-vw-head font-bold text-slate-400 uppercase tracking-wider">{titulo}</div>
+        <div className="text-[9px] font-vw-head font-bold text-[#2563EB] uppercase tracking-wider">{titulo}</div>
         <div className="text-sm font-vw-head font-extrabold text-[#001E50] mt-0.5">{valor}</div>
       </div>
-      <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-100 shrink-0">
+      <div className="p-1.5 rounded-lg bg-slate-50 border border-slate-200 shrink-0">
         {icono}
       </div>
     </div>
+  );
+}
+
+/* ============================================================
+    GRÁFICA ESTOCÁSTICA MENSUAL POR DÍA Y CANAL
+============================================================ */
+function GraficaAtencionDiaria({ prospectos = [], anio, mes, asesorSel = "TODOS", loading = false }) {
+  const { datosDiarios, canalesActivos, totalAtendidos } = useMemo(() => {
+    const diasEnMes = new Date(anio, mes + 1, 0).getDate();
+    const canalesDetectados = new Map();
+
+    const baseDias = Array.from({ length: diasEnMes }, (_, i) => ({
+      dia: String(i + 1).padStart(2, "0"),
+      diaNumero: i + 1,
+      total: 0
+    }));
+
+    (prospectos || []).forEach((p) => {
+      const dia = getDiaCreacion(p);
+      if (!dia || dia < 1 || dia > diasEnMes) return;
+
+      const rawCanal =
+        p?.canal_contacto ??
+        p?.cliente?.canal_contacto ??
+        p?.medio_contacto ??
+        "";
+
+      const claveCanal = clasificarCanalContacto(rawCanal);
+
+      if (!canalesDetectados.has(claveCanal)) {
+        const meta = CANALES_CONTACTO_CONFIG[claveCanal] || {};
+        const fallbackColor =
+          PALETA_CANALES_CONTACTO[canalesDetectados.size % PALETA_CANALES_CONTACTO.length];
+
+        canalesDetectados.set(claveCanal, {
+          key: claveCanal,
+          etiqueta: etiquetaCanalContacto(claveCanal, rawCanal),
+          color: meta.color || fallbackColor,
+          total: 0
+        });
+      }
+
+      const registroDia = baseDias[dia - 1];
+      registroDia[claveCanal] = (registroDia[claveCanal] || 0) + 1;
+      registroDia.total += 1;
+      canalesDetectados.get(claveCanal).total += 1;
+    });
+
+    const listaCanales = Array.from(canalesDetectados.values()).sort((a, b) => b.total - a.total);
+    baseDias.forEach((d) => {
+      listaCanales.forEach((c) => {
+        if (d[c.key] === undefined) d[c.key] = 0;
+      });
+    });
+
+    return {
+      datosDiarios: baseDias,
+      canalesActivos: listaCanales,
+      totalAtendidos: prospectos.length
+    };
+  }, [prospectos, anio, mes]);
+
+  const TooltipPersonalizado = ({ active, payload, label }) => {
+    if (!active || !payload || payload.length === 0) return null;
+
+    const itemsConValor = payload.filter((entry) => numero(entry.value) > 0);
+    const totalDia = itemsConValor.reduce((acc, item) => acc + numero(item.value), 0);
+
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-3 shadow-lg text-xs font-vw-text min-w-[185px]">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-2">
+          <span className="font-vw-head font-bold text-[#001E50]">
+            Día {label} de {MESES[mes]}
+          </span>
+          <span className="font-vw-head font-extrabold text-[#1677FF]">
+            {entero(totalDia)} {totalDia === 1 ? "lead" : "leads"}
+          </span>
+        </div>
+
+        {itemsConValor.length === 0 ? (
+          <div className="text-slate-400 italic text-[11px]">Sin atención registrada</div>
+        ) : (
+          <div className="space-y-1">
+            {itemsConValor.map((entry) => (
+              <div key={entry.dataKey} className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className="w-2.5 h-2.5 rounded-full shrink-0"
+                    style={{ backgroundColor: entry.color }}
+                  />
+                  <span className="text-[#001E50] truncate font-medium">{entry.name}</span>
+                </div>
+                <span className="font-vw-head font-bold text-[#001E50] tabular-nums">
+                  {entero(entry.value)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <Tarjeta className="h-full">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+        <div>
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#001E50] text-white px-3.5 py-1 text-xs font-vw-head font-bold">
+            <BarChart3 className="h-3.5 w-3.5 text-[#38BDF8]" />
+            <span>Distribución Estocástica Diaria por Canal</span>
+          </div>
+          <p className="mt-1.5 text-[11px] font-vw-text text-[#1E40AF]">
+            Flujo diario en {MESES[mes]} {anio} segmentado por canal ({entero(totalAtendidos)} prospectos{asesorSel !== "TODOS" ? ` · ${asesorSel}` : ""}).
+          </p>
+        </div>
+
+        {!loading && (
+          <div className="shrink-0 text-right">
+            <div className="text-[10px] font-vw-head font-bold uppercase tracking-wider text-[#2563EB]">
+              Total Periodo
+            </div>
+            <div className="text-xl font-vw-head font-extrabold leading-none text-[#001E50] tabular-nums">
+              {entero(totalAtendidos)}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {!loading && canalesActivos.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-3 pb-1">
+          {canalesActivos.map((canal) => (
+            <div key={canal.key} className="inline-flex items-center gap-1.5 text-[11px] font-vw-text">
+              <span
+                className="w-2.5 h-2.5 rounded-sm shrink-0"
+                style={{ backgroundColor: canal.color }}
+              />
+              <span className="font-semibold text-[#001E50]">{canal.etiqueta}</span>
+              <span className="text-[#2563EB] font-vw-head font-bold text-[10px]">
+                ({entero(canal.total)})
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="mt-3 w-full flex-1 min-h-[260px]">
+        {loading ? (
+          <Skeleton className="w-full h-full rounded-xl" />
+        ) : totalAtendidos === 0 ? (
+          <Vacio texto="Sin registros de atención diaria para el filtro seleccionado" />
+        ) : (
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={datosDiarios}
+              margin={{ top: 12, right: 8, left: -20, bottom: 2 }}
+              barCategoryGap="18%"
+            >
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#F1F5F9" />
+              <XAxis
+                dataKey="dia"
+                tick={{ fontSize: 10, fill: "#1E40AF", fontWeight: 600 }}
+                axisLine={{ stroke: "#CBD5E1" }}
+                tickLine={false}
+                interval={0}
+              />
+              <YAxis
+                allowDecimals={false}
+                tick={{ fontSize: 10, fill: "#1E40AF", fontWeight: 600 }}
+                axisLine={false}
+                tickLine={false}
+              />
+              <Tooltip
+                content={<TooltipPersonalizado />}
+                cursor={{ fill: "#F8FAFC" }}
+              />
+              {canalesActivos.map((canal, idx) => (
+                <Bar
+                  key={canal.key}
+                  dataKey={canal.key}
+                  name={canal.etiqueta}
+                  stackId="canales"
+                  fill={canal.color}
+                  radius={
+                    idx === canalesActivos.length - 1
+                      ? [4, 4, 0, 0]
+                      : [0, 0, 0, 0]
+                  }
+                />
+              ))}
+            </BarChart>
+          </ResponsiveContainer>
+        )}
+      </div>
+    </Tarjeta>
+  );
+}
+
+/* ============================================================
+    SUBCOMPONENTE: CANALES DE CONTACTO (BARRAS HORIZONTALES)
+============================================================ */
+function CanalesContacto({ canales = [], loading = false }) {
+  const total = useMemo(
+    () => canales.reduce((acumulado, canal) => acumulado + numero(canal.total), 0),
+    [canales]
+  );
+
+  const lider = useMemo(
+    () => canales.find((canal) => canal.id !== "sin_clasificar") || null,
+    [canales]
+  );
+
+  return (
+    <Tarjeta className="h-full">
+      <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+        <div className="min-w-0">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#001E50] px-3.5 py-1 text-xs font-vw-head font-bold text-white">
+            <Share2 className="h-3.5 w-3.5" />
+            <span>Canales de contacto</span>
+          </div>
+          <p className="mt-1.5 text-[11px] font-vw-text text-[#1E40AF]">
+            Prospectos agrupados por medio de contacto.
+          </p>
+        </div>
+
+        {!loading && (
+          <div className="shrink-0 text-right">
+            <div className="text-[10px] font-vw-head font-bold uppercase tracking-wider text-[#2563EB]">
+              Total
+            </div>
+            <div className="text-xl font-vw-head font-extrabold leading-none text-[#001E50] tabular-nums">
+              {entero(total)}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {loading ? (
+        <div className="mt-4 space-y-3.5 flex-1">
+          {Array.from({ length: 5 }, (_, index) => (
+            <div key={index} className="space-y-1.5">
+              <div className="flex items-center justify-between gap-3">
+                <Skeleton className="h-4 w-28" />
+                <Skeleton className="h-4 w-14" />
+              </div>
+              <Skeleton className="h-2.5 w-full" />
+            </div>
+          ))}
+        </div>
+      ) : canales.length === 0 ? (
+        <div className="mt-4 flex-1 flex flex-col justify-center">
+          <Vacio texto="Sin canales de contacto registrados" compact />
+        </div>
+      ) : (
+        <div className="mt-3 space-y-2.5 flex-1 overflow-y-auto scrollbar-thin pr-0.5">
+          {canales.map((canal) => {
+            const Icono = canal.icono;
+            const esLider = lider?.id === canal.id;
+            const ancho = Math.max(3, Math.min(100, numero(canal.pct)));
+
+            return (
+              <div
+                key={canal.id}
+                className={`transition-colors ${esLider
+                  ? "rounded-xl border border-slate-200 bg-[#EFF6FF] px-3 py-2"
+                  : "border border-transparent px-1.5 py-1"
+                  }`}
+              >
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
+                      style={{ backgroundColor: `${canal.color}18`, color: canal.color }}
+                    >
+                      <Icono className="h-3.5 w-3.5" />
+                    </span>
+
+                    <span
+                      className={`truncate font-vw-head text-[#001E50] ${esLider ? "text-xs font-extrabold" : "text-[11px] font-bold"}`}
+                      title={canal.nombre}
+                    >
+                      {canal.nombre}
+                    </span>
+
+                    {esLider && (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[8px] font-vw-head font-bold uppercase tracking-wide text-amber-700">
+                        <Trophy className="h-2.5 w-2.5" />
+                        Top
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex shrink-0 items-baseline gap-1.5">
+                    <span className="font-vw-head text-sm font-extrabold text-[#001E50] tabular-nums">
+                      {entero(canal.total)}
+                    </span>
+                    <span
+                      className="font-vw-head text-[10px] font-bold tabular-nums"
+                      style={{ color: canal.color }}
+                    >
+                      {porcentaje(canal.pct)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full transition-all duration-700 ease-out"
+                    style={{
+                      width: `${ancho}%`,
+                      backgroundImage: `linear-gradient(90deg, ${canal.color}, ${canal.color}CC)`,
+                      boxShadow: esLider ? `0 0 8px ${canal.color}55` : "none"
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {!loading && lider && (
+        <div className="mt-auto pt-3 flex items-center justify-between gap-3 border-t border-slate-100">
+          <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-vw-text text-[#1E40AF]">
+            <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+            <span className="truncate">
+              <strong className="font-vw-head text-[#001E50]">{lider.nombre}</strong> líder
+            </span>
+          </div>
+
+          <span
+            className="shrink-0 font-vw-head text-xs font-extrabold tabular-nums"
+            style={{ color: lider.color }}
+          >
+            {porcentaje(lider.pct)}
+          </span>
+        </div>
+      )}
+    </Tarjeta>
   );
 }
 
@@ -1513,8 +1740,8 @@ function EmbudoComercial({ etapas = [], canales = [], pautas = [], loading }) {
             <div className="relative w-full max-w-[850px] mx-auto flex flex-col items-center justify-center overflow-visible pb-8 pt-4 px-2 border-b border-slate-100">
               <div className="absolute inset-0 pointer-events-none z-0">
                 <svg width="100%" height="100%" preserveAspectRatio="none">
-                  <line x1="5%" y1="0" x2="30%" y2="100%" stroke="#E2E8F0" strokeWidth="2" strokeDasharray="6 6" />
-                  <line x1="95%" y1="0" x2="70%" y2="100%" stroke="#E2E8F0" strokeWidth="2" strokeDasharray="6 6" />
+                  <line x1="5%" y1="0" x2="30%" y2="100%" stroke="#CBD5E1" strokeWidth="2" strokeDasharray="6 6" />
+                  <line x1="95%" y1="0" x2="70%" y2="100%" stroke="#CBD5E1" strokeWidth="2" strokeDasharray="6 6" />
                 </svg>
               </div>
 
@@ -1569,13 +1796,13 @@ function EmbudoComercial({ etapas = [], canales = [], pautas = [], loading }) {
                     <div className="flex w-full items-center justify-between px-6 sm:px-12">
                       <div className="min-w-0 text-left">
                         <div className="truncate text-[11px] font-vw-head font-bold uppercase tracking-wider">{etapa.nombre}</div>
-                        <div className="text-[9px] font-vw-text font-bold text-white/70">
+                        <div className="text-[9px] font-vw-text font-bold text-white/75">
                           {index === 0 ? "Etapa inicial" : `${porcentaje(index === 0 ? 100 : numero(etapa.conversion_anterior))} vs. ant`}
                         </div>
                       </div>
                       <div className="shrink-0 text-right">
                         <div className="text-xl font-vw-head font-extrabold leading-none">{entero(etapa.total)}</div>
-                        <div className="text-[9px] font-vw-head font-bold text-white/80">{porcentaje(index === 0 ? 100 : numero(etapa.conversion_origen))}</div>
+                        <div className="text-[9px] font-vw-head font-bold text-white/85">{porcentaje(index === 0 ? 100 : numero(etapa.conversion_origen))}</div>
                       </div>
                     </div>
                   </div>
@@ -1585,154 +1812,10 @@ function EmbudoComercial({ etapas = [], canales = [], pautas = [], loading }) {
           </div>
 
           <div className="mt-auto pt-4 border-t border-slate-100 flex items-center justify-between">
-            <div className="text-xs font-vw-head font-bold text-slate-500 uppercase">Conversión final</div>
+            <div className="text-xs font-vw-head font-bold text-[#1E40AF] uppercase">Conversión final</div>
             <div className="text-xl font-vw-head font-extrabold text-[#10B981]">{porcentaje(datosFunnel[datosFunnel.length - 1]?.conversion_origen)}</div>
           </div>
         </>
-      )}
-    </Tarjeta>
-  );
-}
-
-/* ============================================================
-    SUBCOMPONENTE: CANALES DE CONTACTO (BARRAS HORIZONTALES)
-============================================================ */
-function CanalesContacto({ canales = [], loading = false }) {
-  const total = useMemo(
-    () => canales.reduce((acumulado, canal) => acumulado + numero(canal.total), 0),
-    [canales]
-  );
-
-  const lider = useMemo(
-    () => canales.find((canal) => canal.id !== "sin_clasificar") || null,
-    [canales]
-  );
-
-  return (
-    <Tarjeta>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-[#001E50] px-3.5 py-1 text-xs font-vw-head font-bold text-white">
-            <Share2 className="h-3.5 w-3.5" />
-            <span>Canales de contacto</span>
-          </div>
-          <p className="mt-2 text-[11px] font-vw-text text-slate-500">
-            Prospectos agrupados por el medio con el que se contactaron.
-          </p>
-        </div>
-
-        {!loading && (
-          <div className="shrink-0 text-right">
-            <div className="text-[10px] font-vw-head font-bold uppercase tracking-wider text-slate-400">
-              Total
-            </div>
-            <div className="text-xl font-vw-head font-extrabold leading-none text-[#001E50] tabular-nums">
-              {entero(total)}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {loading ? (
-        <div className="mt-5 space-y-4">
-          {Array.from({ length: 5 }, (_, index) => (
-            <div key={index} className="space-y-1.5">
-              <div className="flex items-center justify-between gap-3">
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-4 w-16" />
-              </div>
-              <Skeleton className="h-2.5 w-full" />
-            </div>
-          ))}
-        </div>
-      ) : canales.length === 0 ? (
-        <div className="mt-4">
-          <Vacio texto="Sin canales de contacto registrados" compact />
-        </div>
-      ) : (
-        <div className="mt-4 space-y-2.5">
-          {canales.map((canal) => {
-            const Icono = canal.icono;
-            const esLider = lider?.id === canal.id;
-            const ancho = Math.max(3, Math.min(100, numero(canal.pct)));
-
-            return (
-              <div
-                key={canal.id}
-                className={`transition-colors ${esLider
-                  ? "rounded-xl border border-[#001E50]/10 bg-[#001E50]/[0.035] px-3 py-2.5"
-                  : "border border-transparent px-2 py-1"
-                  }`}
-              >
-                <div className="mb-1.5 flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span
-                      className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-lg"
-                      style={{ backgroundColor: `${canal.color}18`, color: canal.color }}
-                    >
-                      <Icono className="h-3.5 w-3.5" />
-                    </span>
-
-                    <span
-                      className={`truncate font-vw-head text-[#001E50] ${esLider ? "text-xs font-extrabold" : "text-[11px] font-bold"}`}
-                      title={canal.nombre}
-                    >
-                      {canal.nombre}
-                    </span>
-
-                    {esLider && (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[8px] font-vw-head font-bold uppercase tracking-wide text-amber-700">
-                        <Trophy className="h-2.5 w-2.5" />
-                        Más usado
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex shrink-0 items-baseline gap-1.5">
-                    <span className="font-vw-head text-sm font-extrabold text-[#001E50] tabular-nums">
-                      {entero(canal.total)}
-                    </span>
-                    <span
-                      className="font-vw-head text-[10px] font-bold tabular-nums"
-                      style={{ color: canal.color }}
-                    >
-                      {porcentaje(canal.pct)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-full rounded-full transition-all duration-700 ease-out"
-                    style={{
-                      width: `${ancho}%`,
-                      backgroundImage: `linear-gradient(90deg, ${canal.color}, ${canal.color}CC)`,
-                      boxShadow: esLider ? `0 0 8px ${canal.color}55` : "none"
-                    }}
-                  />
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {!loading && lider && (
-        <div className="mt-5 flex items-center justify-between gap-3 border-t border-slate-100 pt-3">
-          <div className="flex min-w-0 items-center gap-1.5 text-[11px] font-vw-text text-slate-500">
-            <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-            <span className="truncate">
-              <strong className="font-vw-head text-[#001E50]">{lider.nombre}</strong> es el canal más utilizado
-            </span>
-          </div>
-
-          <span
-            className="shrink-0 font-vw-head text-xs font-extrabold tabular-nums"
-            style={{ color: lider.color }}
-          >
-            {porcentaje(lider.pct)}
-          </span>
-        </div>
       )}
     </Tarjeta>
   );
@@ -1767,6 +1850,7 @@ export default function ProspectosDigitales() {
   const [mesSel, setMesSel] = useState(mesActual);
   const [agenciaSel, setAgenciaSel] = useState("Todas");
   const [businessSel, setBusinessSel] = useState("Todos");
+  const [asesorSel, setAsesorSel] = useState("TODOS");
 
   const rolUsuario = useMemo(() => {
     return normalizaTexto(
@@ -1778,10 +1862,7 @@ export default function ProspectosDigitales() {
   }, [user]);
 
   const isAdmin = useMemo(() => {
-    const permisos = Array.isArray(user?.permisos)
-      ? user.permisos
-      : [];
-
+    const permisos = Array.isArray(user?.permisos) ? user.permisos : [];
     return (
       rolUsuario === "administrador" ||
       rolUsuario === "admin" ||
@@ -1789,21 +1870,6 @@ export default function ProspectosDigitales() {
       permisos.includes("USUARIOS_ADMIN")
     );
   }, [rolUsuario, user?.permisos]);
-
-  const isCoordinador = useMemo(() => {
-    const permisos = Array.isArray(user?.permisos)
-      ? user.permisos
-      : [];
-
-    return (
-      !isAdmin &&
-      (
-        rolUsuario === "coordinador digital" ||
-        rolUsuario === "coordinador_digital" ||
-        permisos.includes("CRM_COORDINADOR_DIGITAL")
-      )
-    );
-  }, [isAdmin, rolUsuario, user?.permisos]);
 
   const numerosUsuarioSesion = useMemo(() => {
     return getNumerosUsuarioSesion(user);
@@ -1824,9 +1890,7 @@ export default function ProspectosDigitales() {
       ...new Set(
         numerosUsuarioSesion
           .map(normalizaTelefonoMx)
-          .filter((numero) =>
-            lineasConfiguradas.has(numero)
-          )
+          .filter((numero) => lineasConfiguradas.has(numero))
       )
     ];
   }, [isAdmin, numerosUsuarioSesion]);
@@ -1839,122 +1903,72 @@ export default function ProspectosDigitales() {
   }, [user?.agencia]);
 
   const agenciasPermitidas = useMemo(() => {
-    if (isAdmin) {
-      return AGENCIAS;
-    }
+    if (isAdmin) return AGENCIAS;
 
     const agenciasLineas = numerosPermitidos
-      .map((numero) =>
-        LINEAS_WHATSAPP[numero]?.agencia || ""
-      )
+      .map((numero) => LINEAS_WHATSAPP[numero]?.agencia || "")
       .filter(Boolean);
 
-    const todas = [
-      ...agenciasUsuario,
-      ...agenciasLineas
-    ];
-
+    const todas = [...agenciasUsuario, ...agenciasLineas];
     const mapa = new Map();
 
     todas.forEach((agencia) => {
       const normalizada = normalizaAgenciaGrupo(agencia);
-
       if (!normalizada) return;
 
       const agenciaCatalogo = AGENCIAS.find(
-        (item) =>
-          normalizaAgenciaGrupo(item) === normalizada
+        (item) => normalizaAgenciaGrupo(item) === normalizada
       );
 
-      mapa.set(
-        normalizada,
-        agenciaCatalogo || agencia
-      );
+      mapa.set(normalizada, agenciaCatalogo || agencia);
     });
 
     return Array.from(mapa.values());
   }, [isAdmin, agenciasUsuario, numerosPermitidos]);
 
   const lineasConsulta = useMemo(() => {
-    if (isAdmin) {
-      return [];
-    }
+    if (isAdmin) return [];
+    if (agenciaSel === "Todas") return numerosPermitidos;
 
-    if (agenciaSel === "Todas") {
-      return numerosPermitidos;
-    }
-
-    const agenciaSeleccionada =
-      normalizaAgenciaGrupo(agenciaSel);
-
+    const agenciaSeleccionada = normalizaAgenciaGrupo(agenciaSel);
     return numerosPermitidos.filter((numero) => {
-      const agenciaLinea =
-        LINEAS_WHATSAPP[numero]?.agencia || "";
-
-      return (
-        normalizaAgenciaGrupo(agenciaLinea) ===
-        agenciaSeleccionada
-      );
+      const agenciaLinea = LINEAS_WHATSAPP[numero]?.agencia || "";
+      return normalizaAgenciaGrupo(agenciaLinea) === agenciaSeleccionada;
     });
-  }, [
-    isAdmin,
-    numerosPermitidos,
-    agenciaSel
-  ]);
+  }, [isAdmin, numerosPermitidos, agenciaSel]);
 
   useEffect(() => {
-    if (agenciaSel === "Todas") {
-      return;
-    }
+    if (agenciaSel === "Todas") return;
 
     const permitida = agenciasPermitidas.some(
-      (agencia) =>
-        normalizaAgenciaGrupo(agencia) ===
-        normalizaAgenciaGrupo(agenciaSel)
+      (agencia) => normalizaAgenciaGrupo(agencia) === normalizaAgenciaGrupo(agenciaSel)
     );
 
-    if (!permitida) {
-      setAgenciaSel("Todas");
-    }
+    if (!permitida) setAgenciaSel("Todas");
   }, [agenciaSel, agenciasPermitidas]);
 
   const filtrosParams = useMemo(() => {
-    const mesStart =
-      `${añoSel}-${String(mesSel + 1).padStart(2, "0")}-01`;
-
-    const ultimoDia = new Date(
-      añoSel,
-      mesSel + 1,
-      0
-    ).getDate();
-
-    const mesEnd =
-      `${añoSel}-${String(mesSel + 1).padStart(2, "0")}-${String(ultimoDia).padStart(2, "0")}`;
+    const mesStart = `${añoSel}-${String(mesSel + 1).padStart(2, "0")}-01`;
+    const ultimoDia = new Date(añoSel, mesSel + 1, 0).getDate();
+    const mesEnd = `${añoSel}-${String(mesSel + 1).padStart(2, "0")}-${String(ultimoDia).padStart(2, "0")}`;
 
     const params = {
       anio: añoSel,
       mes: mesSel + 1,
-
       creado__gte: mesStart,
       creado__lte: `${mesEnd} 23:59:59`,
-
       fecha_registro_desde: mesStart,
       fecha_registro_hasta: mesEnd,
-
       fecha_desde: mesStart,
       fecha_hasta: mesEnd,
-
       created_at__gte: mesStart,
       created_at__lte: `${mesEnd} 23:59:59`,
-
       asesor_digital__isnull: "false",
       con_asesor_digital: 1
     };
 
     if (agenciaSel !== "Todas") {
-      const agencia =
-        quitaAccentos(agenciaSel);
-
+      const agencia = quitaAccentos(agenciaSel);
       params.agencia = agencia;
       params.agencia_nombre = agencia;
       params.sucursal = agencia;
@@ -1968,175 +1982,84 @@ export default function ProspectosDigitales() {
   }, [añoSel, mesSel, agenciaSel, businessSel]);
 
   const [data, setData] = useState(VACIO);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
   const [prospectosRaw, setProspectosRaw] = useState([]);
   const [citasRaw, setCitasRaw] = useState([]);
   const [loadingCohorte, setLoadingCohorte] = useState(true);
 
   useEffect(() => {
-    if (!ready) {
-      return;
-    }
+    if (!ready) return;
 
     let activo = true;
 
     async function cargarDashboard() {
-      setLoading(true);
       setLoadingCohorte(true);
       setError("");
 
       try {
-        const mesStart =
-          `${añoSel}-${String(mesSel + 1).padStart(2, "0")}-01`;
+        const mesStart = `${añoSel}-${String(mesSel + 1).padStart(2, "0")}-01`;
+        const ultimoDia = new Date(añoSel, mesSel + 1, 0).getDate();
+        const mesEnd = `${añoSel}-${String(mesSel + 1).padStart(2, "0")}-${String(ultimoDia).padStart(2, "0")}`;
 
-        const ultimoDia = new Date(
-          añoSel,
-          mesSel + 1,
-          0
-        ).getDate();
-
-        const mesEnd =
-          `${añoSel}-${String(mesSel + 1).padStart(2, "0")}-${String(ultimoDia).padStart(2, "0")}`;
-
-        /*
-         * ADMIN:
-         * una consulta global con todos=1.
-         *
-         * COORDINADOR / USUARIO:
-         * una consulta por cada línea permitida.
-         */
-        const alcances = isAdmin
-          ? [null]
-          : lineasConsulta;
+        const alcances = isAdmin ? [null] : lineasConsulta;
 
         if (!isAdmin && alcances.length === 0) {
           if (!activo) return;
-
           setData(VACIO);
           setProspectosRaw([]);
           setCitasRaw([]);
-          setError(
-            "El usuario no tiene líneas de WhatsApp asignadas para el alcance seleccionado."
-          );
-
+          setError("El usuario no tiene líneas de WhatsApp asignadas para el alcance seleccionado.");
           return;
         }
 
-        /*
-         * ============================
-         * ANALÍTICA POR LÍNEA
-         * ============================
-         */
-        const metricasPorLinea =
-          await Promise.allSettled(
-            alcances.map(async (numeroLinea) => {
-              const params = {
-                ...filtrosParams
-              };
+        const metricasPorLinea = await Promise.allSettled(
+          alcances.map(async (numeroLinea) => {
+            const params = { ...filtrosParams };
+            if (numeroLinea) {
+              params.numero_asesor = numeroLinea;
+            } else {
+              params.todos = 1;
+            }
 
-              if (numeroLinea) {
-                params.numero_asesor =
-                  numeroLinea;
-              } else {
-                params.todos = 1;
-              }
+            const [negocio, pautas, citas, cotizaciones] = await Promise.allSettled([
+              getNegocioStats(params),
+              getPautasOrigen(params),
+              getCitasStats(params),
+              getCotizacionesStats(params)
+            ]);
 
-              const [
-                negocio,
-                pautas,
-                citas,
-                cotizaciones
-              ] = await Promise.allSettled([
-                getNegocioStats(params),
-                getPautasOrigen(params),
-                getCitasStats(params),
-                getCotizacionesStats(params)
-              ]);
+            return {
+              negocio: negocio.status === "fulfilled" ? negocio.value : null,
+              pautas: pautas.status === "fulfilled" ? pautas.value : null,
+              citas: citas.status === "fulfilled" ? citas.value : null,
+              cotizaciones: cotizaciones.status === "fulfilled" ? cotizaciones.value : null
+            };
+          })
+        );
 
-              return {
-                negocio:
-                  negocio.status === "fulfilled"
-                    ? negocio.value
-                    : null,
+        const metricasValidas = metricasPorLinea
+          .filter((resultado) => resultado.status === "fulfilled")
+          .map((resultado) => resultado.value);
 
-                pautas:
-                  pautas.status === "fulfilled"
-                    ? pautas.value
-                    : null,
+        const prospectosPorLinea = await Promise.allSettled(
+          alcances.map((numeroLinea) => {
+            const params = { ...filtrosParams, ligero: 1 };
+            if (numeroLinea) {
+              params.numero_asesor = numeroLinea;
+            } else {
+              params.todos = 1;
+            }
+            return listarProspectosDashboard(params);
+          })
+        );
 
-                citas:
-                  citas.status === "fulfilled"
-                    ? citas.value
-                    : null,
+        const prospectos = deduplicarRegistros(
+          prospectosPorLinea.flatMap((resultado) =>
+            resultado.status === "fulfilled" ? resultado.value : []
+          )
+        );
 
-                cotizaciones:
-                  cotizaciones.status === "fulfilled"
-                    ? cotizaciones.value
-                    : null
-              };
-            })
-          );
-
-        const metricasValidas =
-          metricasPorLinea
-            .filter(
-              (resultado) =>
-                resultado.status === "fulfilled"
-            )
-            .map((resultado) =>
-              resultado.value
-            );
-
-        /*
-         * ============================
-         * PROSPECTOS POR LÍNEA
-         * ============================
-         */
-        const prospectosPorLinea =
-          await Promise.allSettled(
-            alcances.map((numeroLinea) => {
-              const params = {
-                ...filtrosParams,
-                ligero: 1
-              };
-
-              if (numeroLinea) {
-                params.numero_asesor =
-                  numeroLinea;
-              } else {
-                params.todos = 1;
-              }
-
-              return listarProspectosDashboard(
-                params
-              );
-            })
-          );
-
-        const prospectos =
-          deduplicarRegistros(
-            prospectosPorLinea.flatMap(
-              (resultado) =>
-                resultado.status === "fulfilled"
-                  ? resultado.value
-                  : []
-            )
-          );
-
-        /*
-         * ============================
-         * CITAS
-         * ============================
-         *
-         * Citas no necesita definir el alcance
-         * final del usuario. Solo las usamos
-         * para enriquecer los prospectos que
-         * YA fueron autorizados arriba.
-         */
         let agenciasCitas = [];
-
         if (agenciaSel !== "Todas") {
           agenciasCitas = [agenciaSel];
         } else if (!isAdmin) {
@@ -2144,133 +2067,57 @@ export default function ProspectosDigitales() {
         }
 
         let citas = [];
-
         if (isAdmin && agenciaSel === "Todas") {
-          citas = await apiCitas.list({
-            fecha_desde: mesStart,
-            fecha_hasta: mesEnd
-          });
+          citas = await apiCitas.list({ fecha_desde: mesStart, fecha_hasta: mesEnd });
         } else {
-          const respuestasCitas =
-            await Promise.allSettled(
-              agenciasCitas.map((agencia) =>
-                apiCitas.list({
-                  fecha_desde: mesStart,
-                  fecha_hasta: mesEnd,
-                  agencia: quitaAccentos(
-                    agencia
-                  )
-                })
-              )
-            );
+          const respuestasCitas = await Promise.allSettled(
+            agenciasCitas.map((agencia) =>
+              apiCitas.list({
+                fecha_desde: mesStart,
+                fecha_hasta: mesEnd,
+                agencia: quitaAccentos(agencia)
+              })
+            )
+          );
 
           citas = deduplicarRegistros(
-            respuestasCitas.flatMap(
-              (resultado) =>
-                resultado.status === "fulfilled"
-                  ? resultado.value
-                  : []
+            respuestasCitas.flatMap((resultado) =>
+              resultado.status === "fulfilled" ? resultado.value : []
             )
           );
         }
 
-        if (!activo) {
-          return;
-        }
-
-        const negocios =
-          metricasValidas.map(
-            (item) => item.negocio
-          );
-
-        const pautas =
-          metricasValidas.map(
-            (item) => item.pautas
-          );
-
-        const statsCitas =
-          metricasValidas.map(
-            (item) => item.citas
-          );
-
-        const cotizaciones =
-          metricasValidas.map(
-            (item) => item.cotizaciones
-          );
+        if (!activo) return;
 
         setData({
-          negocio:
-            combinarNegocioStats(
-              negocios
-            ),
-
-          pautas:
-            combinarPautasStats(
-              pautas
-            ),
-
-          citas:
-            combinarCitasStats(
-              statsCitas
-            ),
-
-          cotizaciones:
-            combinarCotizacionesStats(
-              cotizaciones
-            )
+          negocio: combinarNegocioStats(metricasValidas.map((item) => item.negocio)),
+          pautas: combinarPautasStats(metricasValidas.map((item) => item.pautas)),
+          citas: combinarCitasStats(metricasValidas.map((item) => item.citas)),
+          cotizaciones: combinarCotizacionesStats(metricasValidas.map((item) => item.cotizaciones))
         });
 
-        setProspectosRaw(
-          prospectos
-        );
+        setProspectosRaw(prospectos);
+        setCitasRaw(Array.isArray(citas) ? citas : []);
 
-        setCitasRaw(
-          Array.isArray(citas)
-            ? citas
-            : []
-        );
-
-        const fallosMetricas =
-          metricasPorLinea.filter(
-            (resultado) =>
-              resultado.status === "rejected"
-          ).length;
-
-        const fallosProspectos =
-          prospectosPorLinea.filter(
-            (resultado) =>
-              resultado.status === "rejected"
-          ).length;
-
-        const totalFallos =
-          fallosMetricas +
-          fallosProspectos;
+        const fallosMetricas = metricasPorLinea.filter((r) => r.status === "rejected").length;
+        const fallosProspectos = prospectosPorLinea.filter((r) => r.status === "rejected").length;
+        const totalFallos = fallosMetricas + fallosProspectos;
 
         if (totalFallos > 0) {
           setError(
             `Se cargó el tablero, pero ${totalFallos} consulta${totalFallos === 1 ? "" : "s"} no pudieron completarse.`
           );
         }
-      } catch (error) {
-        console.error(
-          "Error cargando ProspectosDigitales:",
-          error
-        );
-
+      } catch (err) {
+        console.error("Error cargando ProspectosDigitales:", err);
         if (activo) {
           setData(VACIO);
           setProspectosRaw([]);
           setCitasRaw([]);
-          setError(
-            error?.message ||
-            "No fue posible cargar las métricas."
-          );
+          setError(err?.message || "No fue posible cargar las métricas.");
         }
       } finally {
-        if (activo) {
-          setLoading(false);
-          setLoadingCohorte(false);
-        }
+        if (activo) setLoadingCohorte(false);
       }
     }
 
@@ -2288,14 +2135,6 @@ export default function ProspectosDigitales() {
     [data.negocio]
   );
   const asesores = Array.isArray(negocio.asesores) ? negocio.asesores : [];
-
-  const asesoresValidos = useMemo(() => {
-    return asesores.filter(a => {
-      if (!a || !a.nombre) return false;
-      const n = String(a.nombre).trim().toLowerCase();
-      return !n.includes("sin asesor") && !n.includes("sin_asesor") && n !== "null" && n !== "undefined";
-    });
-  }, [asesores]);
 
   const citasMap = useMemo(() => {
     const map = new Map();
@@ -2356,101 +2195,45 @@ export default function ProspectosDigitales() {
     return null;
   };
 
-  const prospectosCohorte = useMemo(() => {
+  /* 1. COHORTE BASE (FILTRADA POR PERIODO, AGENCIA Y BUSINESS) */
+  const prospectosCohorteBase = useMemo(() => {
     return prospectosRaw
-      .filter((prospecto) =>
-        esDelPeriodo(
-          prospecto,
-          añoSel,
-          mesSel + 1
-        )
-      )
-
-      .filter((prospecto) =>
-        esProspectoDigitalValido(prospecto)
-      )
-
+      .filter((prospecto) => esDelPeriodo(prospecto, añoSel, mesSel + 1))
+      .filter((prospecto) => esProspectoDigitalValido(prospecto))
       .filter((prospecto) => {
-        const agenciaProspecto =
-          normalizaAgenciaGrupo(
-            prospecto.agencia ||
-            prospecto.sucursal ||
-            prospecto.agencia_nombre ||
-            prospecto.cliente?.agencia ||
-            ""
-          );
+        const agenciaProspecto = normalizaAgenciaGrupo(
+          prospecto.agencia ||
+          prospecto.sucursal ||
+          prospecto.agencia_nombre ||
+          prospecto.cliente?.agencia ||
+          ""
+        );
 
-        if (!agenciaProspecto) {
-          return false;
-        }
+        if (!agenciaProspecto) return false;
 
-        /*
-         * Primero validamos el alcance
-         * permitido del usuario.
-         */
         if (!isAdmin) {
-          const perteneceAlUsuario =
-            agenciasPermitidas.some(
-              (agencia) =>
-                normalizaAgenciaGrupo(agencia) ===
-                agenciaProspecto
-            );
-
-          if (!perteneceAlUsuario) {
-            return false;
-          }
+          const perteneceAlUsuario = agenciasPermitidas.some(
+            (agencia) => normalizaAgenciaGrupo(agencia) === agenciaProspecto
+          );
+          if (!perteneceAlUsuario) return false;
         }
 
-        /*
-         * Después aplicamos la agencia
-         * seleccionada en pantalla.
-         */
         if (agenciaSel !== "Todas") {
-          const agenciaSeleccionada =
-            normalizaAgenciaGrupo(
-              agenciaSel
-            );
-
-          if (
-            agenciaProspecto !==
-            agenciaSeleccionada
-          ) {
-            return false;
-          }
+          const agenciaSeleccionada = normalizaAgenciaGrupo(agenciaSel);
+          if (agenciaProspecto !== agenciaSeleccionada) return false;
         }
 
-        /*
-         * Finalmente aplicamos
-         * el Business seleccionado.
-         */
         if (businessSel !== "Todos") {
-          const businessProspecto =
-            normalizaTexto(
-              getBusinessProspecto(
-                prospecto
-              )
-            );
-
-          const businessSeleccionado =
-            normalizaTexto(
-              businessSel
-            );
-
-          if (
-            businessProspecto !==
-            businessSeleccionado
-          ) {
-            return false;
-          }
+          const businessProspecto = normalizaTexto(getBusinessProspecto(prospecto));
+          const businessSeleccionado = normalizaTexto(businessSel);
+          if (businessProspecto !== businessSeleccionado) return false;
         }
 
         return true;
       })
-
       .map((prospecto) => ({
         ...prospecto,
-        _citaMatch:
-          findCitaMatch(prospecto)
+        _citaMatch: findCitaMatch(prospecto)
       }));
   }, [
     prospectosRaw,
@@ -2463,22 +2246,89 @@ export default function ProspectosDigitales() {
     agenciasPermitidas
   ]);
 
-  /* CÁLCULOS DE METRICAS INTEGRADAS */
+  /* LISTA DE ASESORES DIGITALES DISPONIBLES EN EL TOP BAR */
+  const listaAsesoresDisponibles = useMemo(() => {
+    const mapa = new Map();
+
+    prospectosCohorteBase.forEach((p) => {
+      const nombre = getAsesorCliente(p);
+      if (nombre && nombre !== "Sin Asesor Digital") {
+        const key = normalizaTexto(nombre);
+        if (!mapa.has(key)) mapa.set(key, nombre);
+      }
+    });
+
+    asesores.forEach((a) => {
+      const nombre = String(a?.nombre || "").trim();
+      const lower = nombre.toLowerCase();
+      if (nombre && !lower.includes("sin asesor") && !lower.includes("sin_asesor") && lower !== "null") {
+        const key = normalizaTexto(nombre);
+        if (!mapa.has(key)) mapa.set(key, nombre);
+      }
+    });
+
+    return Array.from(mapa.values()).sort((a, b) => a.localeCompare(b, "es-MX"));
+  }, [prospectosCohorteBase, asesores]);
+
+  useEffect(() => {
+    if (asesorSel === "TODOS") return;
+    const existe = listaAsesoresDisponibles.some(
+      (nombre) => normalizaTexto(nombre) === normalizaTexto(asesorSel)
+    );
+    if (!existe) setAsesorSel("TODOS");
+  }, [asesorSel, listaAsesoresDisponibles]);
+
+  /* 2. COHORTE FINAL (APLICANDO EL FILTRO GLOBAL DE ASESOR DIGITAL) */
+  const prospectosCohorte = useMemo(() => {
+    if (asesorSel === "TODOS") return prospectosCohorteBase;
+    const objetivo = normalizaTexto(asesorSel);
+    return prospectosCohorteBase.filter(
+      (prospecto) => normalizaTexto(getAsesorCliente(prospecto)) === objetivo
+    );
+  }, [prospectosCohorteBase, asesorSel]);
+
+  /* CÁLCULOS DE MÉTRICAS INTEGRADAS SOBRE TODO EL DOCUMENTO */
   const totalProspectos = prospectosCohorte.length;
-  const citasTotales = useMemo(() => prospectosCohorte.filter(tieneCita).length, [prospectosCohorte]);
-  const citasEfectivasTotales = useMemo(() => prospectosCohorte.filter(tieneCita).filter(asistioCita).length, [prospectosCohorte]);
-  const cotizacionesTotales = useMemo(() => prospectosCohorte.filter(tieneCotizacion).length, [prospectosCohorte]);
+
+  const listCitas = useMemo(() => prospectosCohorte.filter(tieneCita), [prospectosCohorte]);
+  const citasTotales = listCitas.length;
+  const citasEfectivasTotales = useMemo(() => listCitas.filter(asistioCita).length, [listCitas]);
+
+  const listCotizaciones = useMemo(() => prospectosCohorte.filter(tieneCotizacion), [prospectosCohorte]);
+  const cotizacionesTotales = listCotizaciones.length;
+  const montoPromedioCotizacion = useMemo(() => {
+    const montos = listCotizaciones.map(getMontoCotizacion).filter((m) => m > 0);
+    if (montos.length > 0) {
+      return montos.reduce((acc, val) => acc + val, 0) / montos.length;
+    }
+    return numero(
+      data.cotizaciones?.monto_promedio ||
+      data.cotizaciones?.promedio ||
+      data.cotizaciones?.ticket_promedio ||
+      0
+    );
+  }, [listCotizaciones, data.cotizaciones]);
 
   const listCredito = useMemo(() => prospectosCohorte.filter(tieneSolicitudCredito), [prospectosCohorte]);
   const creditosTotales = listCredito.length;
-  const creditosAprobados = useMemo(() => listCredito.filter(p => String(p.solicitud_credito_estado || p.estado_credito || "").toLowerCase().includes("aprob")).length, [listCredito]);
+  const creditosAprobados = useMemo(
+    () => listCredito.filter(p => String(p.solicitud_credito_estado || p.estado_credito || "").toLowerCase().includes("aprob")).length,
+    [listCredito]
+  );
+  const creditosActuados = useMemo(
+    () => listCredito.filter((p) => {
+      const est = String(p.solicitud_credito_estado || p.estado_credito || p.estatus_credito || "").toLowerCase().trim();
+      return est !== "" && est !== "null" && est !== "pendiente" && est !== "sin iniciar";
+    }).length,
+    [listCredito]
+  );
 
-  const facturadosTotales = useMemo(() => prospectosCohorte.filter(esFacturado).length, [prospectosCohorte]);
-
-  const conversacionesIA = numero(negocio?.actividad_periodo?.conversaciones_ia);
-  const topCanal = [...canales].sort((a, b) => numero(b.prospectos) - numero(a.prospectos))[0];
-  const topPauta = [...data.pautas].sort((a, b) => numero(b.total) - numero(a.total))[0];
-  const iaPct = totalProspectos ? (conversacionesIA / totalProspectos) * 100 : 0;
+  const listFacturados = useMemo(() => prospectosCohorte.filter(esFacturado), [prospectosCohorte]);
+  const facturadosTotales = listFacturados.length;
+  const entregadosTotales = useMemo(
+    () => listFacturados.filter(p => p.entregado === true || p.estatus_entrega === "Entregado").length,
+    [listFacturados]
+  );
 
   const contactadosReales = prospectosCohorte.filter(p => p.sin_respuesta !== true && p.sin_respuesta !== 1 && p.contactado !== false).length;
 
@@ -2486,27 +2336,57 @@ export default function ProspectosDigitales() {
     if (embudoOriginal.length === 0) return [];
     let nuevoEmbudo = [...embudoOriginal];
 
-    nuevoEmbudo = nuevoEmbudo.map(etapa => {
-      if (etapa.nombre.toLowerCase().includes("contactado")) {
+    nuevoEmbudo = nuevoEmbudo.map((etapa, idx) => {
+      const nombreLower = etapa.nombre.toLowerCase();
+
+      if (idx === 0 || nombreLower.includes("prospecto") || nombreLower.includes("total")) {
+        return {
+          ...etapa,
+          total: totalProspectos,
+          conversion_origen: 100,
+          conversion_anterior: 100
+        };
+      }
+      if (nombreLower.includes("contactado")) {
         return {
           ...etapa,
           total: contactadosReales,
-          conversion_origen: totalProspectos > 0 ? (contactadosReales / totalProspectos) * 100 : 0,
-          conversion_anterior: totalProspectos > 0 ? (contactadosReales / totalProspectos) * 100 : 0
+          conversion_origen: totalProspectos > 0 ? (contactadosReales / totalProspectos) * 100 : 0
         };
       }
-      if (etapa.nombre.toLowerCase().includes("cita") && !etapa.nombre.toLowerCase().includes("efectiva")) {
+      if (nombreLower.includes("cotiza")) {
+        return {
+          ...etapa,
+          total: cotizacionesTotales,
+          conversion_origen: totalProspectos > 0 ? (cotizacionesTotales / totalProspectos) * 100 : 0
+        };
+      }
+      if (nombreLower.includes("cita") && !nombreLower.includes("efectiva")) {
         return {
           ...etapa,
           total: citasTotales,
           conversion_origen: totalProspectos > 0 ? (citasTotales / totalProspectos) * 100 : 0
         };
       }
-      if (etapa.nombre.toLowerCase().includes("efectiva")) {
+      if (nombreLower.includes("efectiva")) {
         return {
           ...etapa,
           total: citasEfectivasTotales,
           conversion_origen: totalProspectos > 0 ? (citasEfectivasTotales / totalProspectos) * 100 : 0
+        };
+      }
+      if (nombreLower.includes("credito") || nombreLower.includes("crédito")) {
+        return {
+          ...etapa,
+          total: creditosTotales,
+          conversion_origen: totalProspectos > 0 ? (creditosTotales / totalProspectos) * 100 : 0
+        };
+      }
+      if (nombreLower.includes("factur")) {
+        return {
+          ...etapa,
+          total: facturadosTotales,
+          conversion_origen: totalProspectos > 0 ? (facturadosTotales / totalProspectos) * 100 : 0
         };
       }
       return etapa;
@@ -2518,83 +2398,104 @@ export default function ProspectosDigitales() {
     if (idxCotizados !== -1 && idxCita !== -1 && idxCotizados > idxCita) {
       const itemCotizados = nuevoEmbudo.splice(idxCotizados, 1)[0];
       nuevoEmbudo.splice(idxCita, 0, itemCotizados);
-
-      for (let i = 1; i < nuevoEmbudo.length; i++) {
-        const anteriorTotal = numero(nuevoEmbudo[i - 1].total);
-        const actualTotal = numero(nuevoEmbudo[i].total);
-        nuevoEmbudo[i].conversion_anterior = anteriorTotal > 0 ? (actualTotal / anteriorTotal) * 100 : 0;
-      }
     }
+
+    for (let i = 1; i < nuevoEmbudo.length; i++) {
+      const anteriorTotal = numero(nuevoEmbudo[i - 1].total);
+      const actualTotal = numero(nuevoEmbudo[i].total);
+      nuevoEmbudo[i].conversion_anterior = anteriorTotal > 0 ? (actualTotal / anteriorTotal) * 100 : 0;
+      nuevoEmbudo[i].conversion_origen = totalProspectos > 0 ? (actualTotal / totalProspectos) * 100 : 0;
+    }
+
     return nuevoEmbudo;
-  }, [embudoOriginal, contactadosReales, totalProspectos, citasTotales, citasEfectivasTotales]);
+  }, [
+    embudoOriginal,
+    contactadosReales,
+    totalProspectos,
+    cotizacionesTotales,
+    citasTotales,
+    citasEfectivasTotales,
+    creditosTotales,
+    facturadosTotales
+  ]);
 
   const canalesContacto = useMemo(
-    () => construirCanalesContacto(prospectosCohorte, canales),
-    [prospectosCohorte, canales]
+    () => construirCanalesContacto(prospectosCohorte, canales, asesorSel === "TODOS"),
+    [prospectosCohorte, canales, asesorSel]
   );
 
+  const canalesEmbudo = useMemo(() => {
+    if (asesorSel === "TODOS") return canales;
+    return canalesContacto.map((c) => ({
+      nombre: c.nombre,
+      prospectos: c.total
+    }));
+  }, [asesorSel, canales, canalesContacto]);
+
+  const pautasEmbudo = useMemo(() => {
+    if (asesorSel === "TODOS") return data.pautas;
+    const mapa = new Map();
+    prospectosCohorte.forEach((p) => {
+      const nombrePauta = String(p?.pauta || p?.campana || p?.origen_pauta || "").trim();
+      if (!nombrePauta) return;
+      mapa.set(nombrePauta, (mapa.get(nombrePauta) || 0) + 1);
+    });
+    return Array.from(mapa.entries()).map(([nombre, total]) => ({ nombre, total }));
+  }, [asesorSel, data.pautas, prospectosCohorte]);
+
   return (
-    <div className="w-full min-h-screen bg-[#F1F5F9] text-[#1E293B] font-vw-text font-light p-3 md:p-5 space-y-5">
-
+    <div className="w-full min-h-screen bg-white text-[#001E50] font-vw-text font-light p-3 md:p-5 space-y-5">
       <style>{`
-                @keyframes floatBubbleFlat {
-                    0% { transform: translateY(0px); }
-                    50% { transform: translateY(-6px); }
-                    100% { transform: translateY(0px); }
-                }
-                .bubble-container {
-                    animation: floatBubbleFlat 3.5s ease-in-out infinite;
-                }
-            `}</style>
+        @keyframes floatBubbleFlat {
+          0% { transform: translateY(0px); }
+          50% { transform: translateY(-6px); }
+          100% { transform: translateY(0px); }
+        }
+        .bubble-container {
+          animation: floatBubbleFlat 3.5s ease-in-out infinite;
+        }
+      `}</style>
 
-      {/* FILTROS VW */}
-      <div className="bg-white rounded-xl p-3 md:p-4 border border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-4 shadow-sm">
-        <div className="flex flex-col gap-3 min-w-0">
-          {/* DEALER */}
-          <div className="flex items-center gap-2">
-            <span className="shrink-0 text-[10px] font-vw-head font-bold uppercase tracking-wider text-slate-400">
-              Dealer
-            </span>
+      {/* PANEL SUPERIOR DE FILTROS ORDENADO */}
+      <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm space-y-3.5">
+        {/* FILA 1: DEALER */}
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+          <span className="w-20 shrink-0 text-[10px] font-vw-head font-bold uppercase tracking-wider text-[#2563EB]">
+            Dealer
+          </span>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setAgenciaSel("Todas")}
+              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-vw-head font-bold transition-all duration-150 cursor-pointer whitespace-nowrap ${agenciaSel === "Todas"
+                ? "bg-[#001E50] text-white ring-2 ring-[#001E50]/20 shadow-sm"
+                : "bg-white text-[#001E50] border border-slate-200 hover:bg-slate-50"
+                }`}
+            >
+              {isAdmin ? "Todas las agencias" : "Todas mis agencias"}
+            </button>
+
+            {agenciasPermitidas.map((agencia) => (
               <button
+                key={agencia}
                 type="button"
-                onClick={() =>
-                  setAgenciaSel("Todas")
-                }
-                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-vw-head font-bold transition-all duration-150 cursor-pointer whitespace-nowrap ${agenciaSel === "Todas"
-                  ? "bg-[#001E50] text-white ring-2 ring-[#001E50]"
+                onClick={() => setAgenciaSel(agencia)}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-vw-head font-bold transition-all duration-150 cursor-pointer whitespace-nowrap ${agenciaSel === agencia
+                  ? "bg-[#001E50] text-white ring-2 ring-[#001E50]/20 shadow-sm"
                   : "bg-white text-[#001E50] border border-slate-200 hover:bg-slate-50"
                   }`}
               >
-                {isAdmin
-                  ? "Todas las agencias"
-                  : "Todas mis agencias"}
+                {agencia}
               </button>
-
-              {agenciasPermitidas.map(
-                (agencia) => (
-                  <button
-                    key={agencia}
-                    type="button"
-                    onClick={() =>
-                      setAgenciaSel(agencia)
-                    }
-                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-vw-head font-bold transition-all duration-150 cursor-pointer whitespace-nowrap ${agenciaSel === agencia
-                      ? "bg-[#001E50] text-white ring-2 ring-[#001E50]"
-                      : "bg-white text-[#001E50] border border-slate-200 hover:bg-slate-50"
-                      }`}
-                  >
-                    {agencia}
-                  </button>
-                )
-              )}
-            </div>
+            ))}
           </div>
+        </div>
 
-          {/* BUSINESS */}
-          <div className="flex items-center gap-2">
-            <span className="shrink-0 text-[10px] font-vw-head font-bold uppercase tracking-wider text-slate-400">
+        {/* FILA 2: BUSINESS Y ASESOR DIGITAL */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pt-2.5 border-t border-slate-100">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
+            <span className="w-20 shrink-0 text-[10px] font-vw-head font-bold uppercase tracking-wider text-[#2563EB]">
               Business
             </span>
 
@@ -2607,93 +2508,170 @@ export default function ProspectosDigitales() {
                     key={business}
                     type="button"
                     onClick={() => setBusinessSel(business)}
-                    className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-vw-head font-bold transition-all duration-150 cursor-pointer whitespace-nowrap ${activo
-                        ? "bg-[#001E50] text-white ring-2 ring-[#001E50]"
-                        : "bg-white text-[#001E50] border border-slate-200 hover:bg-slate-50"
+                    className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-vw-head font-bold transition-all duration-150 cursor-pointer whitespace-nowrap ${activo
+                      ? "bg-[#001E50] text-white ring-2 ring-[#001E50]/20 shadow-sm"
+                      : "bg-white text-[#001E50] border border-slate-200 hover:bg-slate-50"
                       }`}
                   >
-                    {activo && (
-                      <Check className="h-3 w-3" />
-                    )}
-
+                    {activo && <Check className="h-3 w-3" />}
                     {business}
                   </button>
                 );
               })}
             </div>
           </div>
+
+          {/* SELECTOR DE ASESOR DIGITAL */}
+          <div className="flex items-center gap-2.5">
+            <label
+              htmlFor="filtro-global-asesor"
+              className="shrink-0 text-[10px] font-vw-head font-bold uppercase tracking-wider text-[#2563EB] flex items-center gap-1.5"
+            >
+              <User className="h-3.5 w-3.5 text-[#1677FF]" />
+              <span>Asesor Digital</span>
+            </label>
+
+            <div className="relative inline-block min-w-[230px]">
+              <select
+                id="filtro-global-asesor"
+                value={asesorSel}
+                onChange={(e) => setAsesorSel(e.target.value)}
+                className="w-full appearance-none bg-slate-50/70 hover:bg-white border border-slate-200 hover:border-[#001E50] rounded-lg px-3.5 py-1.5 pr-8 text-xs font-vw-head font-bold text-[#001E50] focus:outline-none focus:ring-2 focus:ring-[#001E50]/20 cursor-pointer transition-colors"
+              >
+                <option value="TODOS">Todos los asesores ({listaAsesoresDisponibles.length})</option>
+                {listaAsesoresDisponibles.map((asesor) => (
+                  <option key={asesor} value={asesor}>
+                    {asesor}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="h-3.5 w-3.5 text-[#1E40AF] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          </div>
         </div>
 
-        <div className="flex flex-col md:flex-row items-start md:items-center gap-3">
-          <div className="flex items-center gap-2 px-2 shrink-0">
-            <CalendarDays className="h-4 w-4 text-[#1677FF]" />
-            <span className="text-[#001E50] text-xs font-vw-head font-bold uppercase tracking-wider">Periodo:</span>
+        {/* FILA 3: PERIODO */}
+        <div className="flex flex-col lg:flex-row lg:items-center gap-2.5 lg:gap-3 pt-2.5 border-t border-slate-100">
+          <div className="flex items-center gap-2 w-20 shrink-0">
+            <CalendarDays className="h-3.5 w-3.5 text-[#1677FF]" />
+            <span className="text-[10px] font-vw-head font-bold uppercase tracking-wider text-[#2563EB]">
+              Periodo
+            </span>
           </div>
-          <div className="relative inline-block shrink-0">
-            <select value={añoSel} onChange={(e) => { const nuevoAnio = Number(e.target.value); setAñoSel(nuevoAnio); if (nuevoAnio === añoActual && mesSel > mesActual) setMesSel(mesActual); }} className="appearance-none bg-white border border-slate-300 rounded-lg px-3 py-1.5 pr-7 text-xs font-vw-head font-bold text-[#001E50] focus:outline-none cursor-pointer shadow-sm">
-              {años.map((a) => <option key={a} value={a}>{a}</option>)}
-            </select>
-            <ChevronDown className="h-3.5 w-3.5 text-slate-500 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-          </div>
-          <div className="flex gap-1.5 overflow-x-auto w-full pb-1 md:pb-0 scrollbar-thin max-w-full md:max-w-md lg:max-w-xl">
-            {MESES.map((item, index) => {
-              const futuro = añoSel === añoActual && index > mesActual;
-              const active = mesSel === index;
-              return (
-                <button key={item} disabled={futuro} onClick={() => setMesSel(index)} className={`inline-flex items-center justify-center gap-1 shrink-0 rounded-lg px-2.5 py-1.5 text-xs capitalize transition-all ${active ? "bg-[#001E50] text-white font-vw-head font-bold shadow-sm" : futuro ? "border border-slate-200 bg-slate-50 text-slate-300 cursor-not-allowed font-vw-head font-bold" : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 font-vw-head font-bold"}`}>
-                  {active ? <Check className="h-3 w-3 text-white" /> : <Plus className="h-3 w-3 text-slate-400" />}
-                  <span>{item.substring(0, 3)}</span>
-                </button>
-              );
-            })}
+
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 flex-1 min-w-0">
+            {/* SELECTOR DE AÑO */}
+            <div className="relative inline-block shrink-0 w-28">
+              <select
+                value={añoSel}
+                onChange={(e) => {
+                  const nuevoAnio = Number(e.target.value);
+                  setAñoSel(nuevoAnio);
+                  if (nuevoAnio === añoActual && mesSel > mesActual) setMesSel(mesActual);
+                }}
+                className="w-full appearance-none bg-slate-50/70 hover:bg-white border border-slate-200 hover:border-[#001E50] rounded-lg px-3 py-1.5 pr-7 text-xs font-vw-head font-bold text-[#001E50] focus:outline-none focus:ring-2 focus:ring-[#001E50]/20 cursor-pointer transition-colors"
+              >
+                {años.map((a) => (
+                  <option key={a} value={a}>
+                    {a}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="h-3.5 w-3.5 text-[#1E40AF] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+
+            {/* PÍLDORAS DE MESES */}
+            <div className="grid grid-cols-4 sm:grid-cols-6 xl:grid-cols-12 gap-1.5 flex-1 bg-slate-50/70 p-1.5 rounded-xl border border-slate-200">
+              {MESES.map((item, index) => {
+                const futuro = añoSel === añoActual && index > mesActual;
+                const active = mesSel === index;
+                return (
+                  <button
+                    key={item}
+                    type="button"
+                    disabled={futuro}
+                    onClick={() => setMesSel(index)}
+                    className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-xs capitalize transition-all cursor-pointer ${active
+                      ? "bg-[#001E50] text-white font-vw-head font-bold shadow-sm"
+                      : futuro
+                        ? "bg-transparent text-slate-300 cursor-not-allowed font-vw-head font-bold"
+                        : "bg-white text-[#1E40AF] border border-slate-200 hover:border-[#001E50]/40 hover:text-[#001E50] font-vw-head font-bold"
+                      }`}
+                  >
+                    {active ? (
+                      <Check className="h-3 w-3 text-white shrink-0" />
+                    ) : (
+                      <Plus className="h-2.5 w-2.5 text-[#3B82F6] shrink-0" />
+                    )}
+                    <span>{item.substring(0, 3)}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </div>
 
-      {error && <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-vw-head font-bold text-amber-800">{error}</div>}
+      {error && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-vw-head font-bold text-amber-800">
+          {error}
+        </div>
+      )}
 
-      {/* 1. SECCIÓN: RESUMEN EJECUTIVO CON CARD PRINCIPAL RE DISEÑADA INTEGRADA */}
-      <Seccion titulo="Resumen Ejecutivo" subtitulo="Visión general del funnel y rendimiento de la cohorte">
+      {/* 1. SECCIÓN: RESUMEN EJECUTIVO Y OPERACIÓN */}
+      <Seccion
+        titulo="Resumen Ejecutivo y Operación"
+        subtitulo={asesorSel === "TODOS"
+          ? "Selecciona cualquier tarjeta para desplegar su listado detallado de prospectos"
+          : `Rendimiento y operación individual de ${asesorSel} · Haz clic en una tarjeta para ver su listado`}
+      >
         <CardResumenPrincipal
           totalProspectos={totalProspectos}
-          citasTotales={citasTotales}
+          listCitas={listCitas}
           citasEfectivasTotales={citasEfectivasTotales}
-          cotizacionesTotales={cotizacionesTotales}
-          creditosTotales={creditosTotales}
+          listCotizaciones={listCotizaciones}
+          montoPromedioCotizacion={montoPromedioCotizacion}
+          listCredito={listCredito}
+          creditosActuados={creditosActuados}
           creditosAprobados={creditosAprobados}
-          facturadosTotales={facturadosTotales}
-          asesores={asesores}
+          listFacturados={listFacturados}
+          entregadosTotales={entregadosTotales}
+          asesorSel={asesorSel}
           loading={loadingCohorte}
           objConcertadas={40}
           objAsistidas={30}
         />
 
-        <div className="mt-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
-          <DatoContexto titulo="Conversaciones con IA" valor={`${entero(conversacionesIA)} · ${porcentaje(iaPct)}`} detalle="actividad IA del periodo" />
-          <DatoContexto titulo="Canal con mayor volumen" valor={topCanal?.nombre || "Sin datos"} detalle={topCanal ? `${entero(topCanal.prospectos)} prospectos` : ""} />
-          <DatoContexto titulo="Pauta líder" valor={topPauta?.nombre || "Sin datos"} detalle={topPauta ? `${entero(topPauta.total)} prospectos · ${porcentaje(topPauta.porcentaje)}` : ""} />
-          <DatoContexto titulo="Línea de negocio líder" valor={data.lineasNegocio?.lineas?.[0]?.nombre || "Sin datos"} detalle="" />
+        {/* GRÁFICA ESTOCÁSTICA DIARIA + CANALES DE CONTACTO A LA MISMA ALTURA */}
+        <div className="mt-4 grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+          <div className="xl:col-span-8 flex flex-col">
+            <GraficaAtencionDiaria
+              prospectos={prospectosCohorte}
+              anio={añoSel}
+              mes={mesSel}
+              asesorSel={asesorSel}
+              loading={loadingCohorte}
+            />
+          </div>
+
+          <div className="xl:col-span-4 flex flex-col">
+            <CanalesContacto
+              canales={canalesContacto}
+              loading={loadingCohorte}
+            />
+          </div>
         </div>
       </Seccion>
 
-      {/* 2. SECCIÓN: PANELES ANCHOS DE FLUJO COMERCIAL */}
-      <Seccion titulo="Operación y Seguimiento Detallado por Etapa" subtitulo="Detalle interactivo por cohorte: Cotizaciones, Citas, Créditos y Entregas">
-        <PanelesFlujoComercial
-          prospectosCohorte={prospectosCohorte}
-          loadingCohorte={loadingCohorte}
+      {/* 2. SECCIÓN: EMBUDO Y ORIGEN DIGITAL */}
+      <Seccion titulo="Embudo Comercial Digital">
+        <EmbudoComercial
+          etapas={embudoOrdenadoYCalculado}
+          canales={canalesEmbudo}
+          pautas={pautasEmbudo}
+          loading={loadingCohorte}
         />
       </Seccion>
-
-      {/* 3. SECCIÓN: EMBUDO Y ORIGEN DIGITAL */}
-      <Seccion titulo="Embudo Comercial Digital">
-        <EmbudoComercial etapas={embudoOrdenadoYCalculado} canales={canales} pautas={data.pautas} loading={loadingCohorte} />
-      </Seccion>
-
-      {/* 4. SECCIÓN: CANALES DE CONTACTO */}
-      <Seccion titulo="Canales de Contacto" subtitulo="Identifica por qué medio se ha contactado a más clientes">
-        <CanalesContacto canales={canalesContacto} loading={loadingCohorte} />
-      </Seccion>
-
     </div>
   );
 }
@@ -2706,7 +2684,7 @@ function Seccion({ titulo, subtitulo, children }) {
     <div className="space-y-3 mt-6 mb-2">
       <div>
         <h2 className="text-lg font-vw-head font-bold text-[#001E50]">{titulo}</h2>
-        {subtitulo && <p className="text-xs text-slate-500 font-vw-text">{subtitulo}</p>}
+        {subtitulo && <p className="text-xs text-[#2563EB] font-vw-text">{subtitulo}</p>}
       </div>
       {children}
     </div>
@@ -2723,26 +2701,16 @@ function Skeleton({ className = "h-8 w-20" }) {
 
 function TituloCard({ icono, titulo, detalle }) {
   return (
-    <div className="border-b border-slate-200/60 pb-2.5 mb-3">
+    <div className="border-b border-slate-100 pb-2.5 mb-3">
       <div className="inline-flex items-center gap-1.5 rounded-full bg-[#001E50] text-white px-3.5 py-1 text-xs font-vw-head font-bold">
         {icono && <span className="[&>svg]:h-3.5 [&>svg]:w-3.5">{icono}</span>}
         <span>{titulo}</span>
       </div>
-      {detalle && <div className="mt-2 text-[11px] text-slate-500 font-vw-text">{detalle}</div>}
-    </div>
-  );
-}
-
-function DatoContexto({ titulo, valor, detalle }) {
-  return (
-    <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-sm flex flex-col justify-center">
-      <div className="text-[10px] font-vw-head font-bold text-slate-500 uppercase tracking-wider mb-1">{titulo}</div>
-      <div className="text-lg font-vw-head font-extrabold text-[#001E50] truncate" title={String(valor || "")}>{valor || "Sin datos"}</div>
-      {detalle && <div className="mt-1 text-[10px] font-vw-text text-slate-400">{detalle}</div>}
+      {detalle && <div className="mt-2 text-[11px] text-[#2563EB] font-vw-text">{detalle}</div>}
     </div>
   );
 }
 
 function Vacio({ texto, compact = false }) {
-  return <div className={`flex items-center justify-center rounded-xl bg-slate-50 border border-dashed border-slate-200 text-xs font-vw-head font-bold text-slate-400 ${compact ? "h-16" : "h-full min-h-[180px]"}`}>{texto}</div>;
+  return <div className={`flex items-center justify-center rounded-xl bg-white border border-dashed border-slate-200 text-xs font-vw-head font-bold text-[#2563EB] ${compact ? "h-16" : "h-full min-h-[180px]"}`}>{texto}</div>;
 }
