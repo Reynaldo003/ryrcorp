@@ -1,7 +1,7 @@
 // REPORTE_ASESORES_FECHA_COMPRA_V5: nueva columna en detalles de ventas; sin cambiar entregas.
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Users, CalendarDays, CarFront, KeyRound, FileDown, RefreshCw, Search, ChevronDown, ChevronRight } from 'lucide-react';
+import { Users, CalendarDays, CarFront, KeyRound, FileDown, RefreshCw, Search, ChevronDown, ChevronRight, GitBranch, ClipboardList, CheckCircle2, Star, TrendingUp } from 'lucide-react';
 import { apiReporteAsesores } from '../../lib/apiReporteAsesores';
 import { ensureFreshAccessToken } from '../../lib/apiPruebas';
 import { useAuth } from '../../auth/AuthContext';
@@ -636,7 +636,7 @@ const CAMPOS_SUMABLES_CONCENTRADO = [
   'vn_stock_muestra','vu_stock_muestra'
 ];
 const DESGLOSES_SUMABLES_CONCENTRADO = [
-  'tipos_actividad','estados_credito','estados_prospectos','formas_pago',
+  'tipos_actividad','estados_credito','estados_prospectos','prospectos_por_canal','sf_canales','formas_pago',
   'estados_buro','vn_modelos','vn_formas_pago','sf_estados','sf_etapas',
   'sf_tipos_actividad','semanas'
 ];
@@ -1429,6 +1429,25 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
             .v383-final{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
           }
 
+
+          /* V39: Gráficas Israel con altura natural; KPI completos conserva su estructura original. */
+          .v391-ficha-graficas{height:auto!important;min-height:0!important;overflow:visible!important;align-items:start}
+          /* V42.1: la ficha de graficas usa alto natural; reservar una altura real para la foto. */
+          .v391-ficha-graficas .v376-foto{flex:0 0 auto!important;height:clamp(180px,30vw,360px)!important;min-height:180px!important;overflow:hidden}
+          .v391-ficha-graficas .v376-foto>div{width:100%;height:100%}
+          /* V42.2: bloque de indicadores de portada exclusivo de Gráficas, fiel al panel de Israel. */
+          .v391-ficha-graficas .v391-resumen-asesor{padding:4px 2px 0;display:grid;gap:6px}
+          .v391-ficha-graficas .v391-resumen-fila{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:12px;line-height:1.25;color:#617188}
+          .v391-ficha-graficas .v391-resumen-fila strong{font-size:13px;font-weight:800;color:#001e50;font-variant-numeric:tabular-nums}
+          .v391-ficha-graficas .v391-resumen-fila .v391-verde{color:#14805e}
+          .v391-ficha-graficas .v391-resumen-fila .v391-naranja{color:#c46c1e}
+          .v391-ficha-graficas .v391-asistencia{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:11px;display:grid;justify-items:center;gap:5px}
+          .v391-ficha-graficas .v391-anillo{width:100px;height:100px;border-radius:50%;display:grid;place-items:center;flex-shrink:0}
+          .v391-ficha-graficas .v391-anillo-centro{width:72px;height:72px;border-radius:50%;background:#fff;display:grid;place-items:center;color:#001e50;font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+          .v391-ficha-graficas .v391-asistencia small{font-size:11px;color:#52647b;text-align:center}
+          .v391-derecha-graficas{min-height:0!important;display:flex!important;flex-direction:column;overflow:visible!important}
+          .v391-derecha-graficas .v382-cabecera{flex:0 0 auto;min-height:30px}
+          @media(max-width:850px){.v391-ficha-graficas{display:block!important}.v391-ficha-graficas .v376-perfil{margin-bottom:12px;max-height:360px}.v391-ficha-graficas .v376-foto{min-height:80px}}
           /* V38.1 - El dashboard de cada asesor comparte el mismo alto de la ficha KPI. */
           .v381-controls{display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap}
           .v381-controls button{font-size:11px;font-weight:750;border:1px solid #bfdbfe;border-radius:6px;padding:3px 7px;color:#001e50;background:white}
@@ -1454,7 +1473,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
           @media(max-height:780px){.v381-panel{padding:5px 7px;gap:3px}.v381-barra-info{font-size:11px}.v381-track{height:5px}.v381-tablero{gap:4px}.v381-grid,.v381-bottom{gap:4px}}
           @media(max-width:1100px){.v381-figure strong{font-size:13px}.v381-bottom{grid-template-columns:1.3fr 1fr 1fr}.v381-panel{padding:5px}}
         `}</style>
-        <div className="v376-ficha">
+        <div className={`v376-ficha ${vistaFicha==='graficas'?'v391-ficha-graficas':''}`}>
           <aside className="v376-perfil">
             <div className="flex items-center justify-between gap-1">
               <button type="button" onClick={regreso} className="rounded-md bg-white border border-blue-200 px-2 py-1 text-[12px] font-bold text-[#001E50]">← Directorio</button>
@@ -1467,11 +1486,31 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
                 <h2 className="v376-perfil-nombre">{asesor.nombre}</h2>
                 <p className="text-[12px] text-slate-500">{asesor.agencia} · {asesor.tipo_asesor||'Comercial'}</p>
               </div>
-              {mini('Ventas totales',ventasDisponibles?formato(ventas(asesor)):'—',{clave:'ventas_totales',color:'#001e50',acento:true})}
+              {vistaFicha==='graficas' ? (
+                <div className="v391-resumen-asesor" aria-label="Resumen comercial del asesor">
+                  <div className="v391-resumen-fila"><span>Ventas totales</span><strong>{ventasDisponibles?formato(ventas(asesor)):'—'}</strong></div>
+                  <div className="v391-resumen-fila"><span>Entregas</span><strong className="v391-verde">{formato(asesor.entregas ?? 0)}</strong></div>
+                  <div className="v391-resumen-fila"><span>Créditos</span><strong className="v391-verde">{formato(asesor.creditos ?? 0)}</strong></div>
+                  <div className="v391-resumen-fila"><span>Satisfacción JD</span><strong className="v391-naranja">{estadoJD?.disponible && asesor.jd_satisfaccion != null ? jdDecimal(asesor.jd_satisfaccion) : '—'}</strong></div>
+                  <div className="v391-asistencia">
+                    {(() => {
+                      const citas = Number(asesor.citas || 0);
+                      const asistidas = Number(asesor.citas_asistidas || 0);
+                      const tasa = citas > 0 ? Math.min(100, Math.max(0, 100 * asistidas / citas)) : null;
+                      return <>
+                        <div className="v391-anillo" role="img" aria-label={tasa==null?'Sin citas para calcular asistencia':`Asistencia a citas: ${tasa.toFixed(1)}%`} style={{background:tasa==null?'#e2e8f0':`conic-gradient(#e96623 ${tasa}%, #e2e8f0 ${tasa}% 100%)`}}>
+                          <div className="v391-anillo-centro">{tasa==null?'—':`${Math.round(tasa)}%`}</div>
+                        </div>
+                        <small>{formato(asistidas)} / {formato(citas)} citas</small>
+                      </>;
+                    })()}
+                  </div>
+                </div>
+              ) : mini('Ventas totales',ventasDisponibles?formato(ventas(asesor)):'—',{clave:'ventas_totales',color:'#001e50',acento:true})}
               {admin&&<div><input ref={inputFoto} type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e=>{const archivo=e.target.files?.[0];e.target.value='';if(archivo)cambiarFoto(archivo);}}/><button disabled={subiendo} type="button" onClick={()=>inputFoto.current?.click()} className="w-full rounded-md border border-blue-200 bg-blue-50 px-2 py-1 text-[12px] font-bold">{subiendo?'Guardando…':'Cambiar fotografía'}</button></div>}
             </div>
           </aside>
-          <div className="v382-derecha">
+          <div className={`v382-derecha ${vistaFicha==='graficas'?'v391-derecha-graficas':''}`}>
             <div className="v382-cabecera">
               <div className="min-w-0 flex items-center gap-2"><strong>Panel de desempeño individual</strong><small>{MESES[mes]} {anio}</small></div>
               <div className="v382-tabs" role="group" aria-label="Vista individual del asesor">
@@ -1479,80 +1518,15 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
                 <button type="button" aria-pressed={vistaFicha==='kpis'} onClick={()=>setVistaFicha('kpis')}>KPI completos</button>
               </div>
             </div>
-          {vistaFicha==='graficas'?<div className="v385-tablero" aria-label="Vista ejecutiva interactiva del asesor">
-            <div className="v385-top">
-              <button type="button" className="v385-tile" onClick={()=>abrirGrafica('operaciones','Ventas totales')}><span>Ventas totales</span><strong>{ventasDisponibles?numPanel(ventas(asesor)):'—'}</strong></button>
-              <button type="button" className="v385-tile" onClick={()=>abrirGrafica('finanzas','Ingresos totales')}><span>Ingresos totales</span><strong>{permisoUtilidadVentas&&datosFin?dinero(datosFin.ingresos):'—'}</strong></button>
-              <button type="button" className="v385-tile" onClick={()=>abrirGrafica('finanzas','Utilidad bruta')}><span>Utilidad bruta estimada</span><strong>{permisoUtilidadVentas&&datosFin?dinero(datosFin.utilidad):'—'}</strong></button>
-              <button type="button" className="v385-tile" onClick={()=>abrirGrafica('calidad','Asistencia y NPS')}><span>Asistencia a citas</span><strong>{Number(asesor.citas)>0?numPanel(pct(asesor.citas_asistidas,asesor.citas),'p'):'—'}</strong></button>
-            </div>
-            <div className="v385-chart-grid">
-              <section className="v385-graphic">
-                <header><h3>Mezcla de ventas</h3><small>Selecciona una categoría</small></header>
-                <div className="v385-sales-visual">
-                  <button type="button" className="v385-chart-button" onClick={()=>abrirGrafica('operaciones','Nuevos y usados')} title="Abrir VIN y facturas de nuevos y usados">
-                    <div className="v385-ring" style={{background:totalMezcla>0?`conic-gradient(#0d9488 0 ${pctSeg(nuevoAsesor,totalMezcla)}%,#f59e0b ${pctSeg(nuevoAsesor,totalMezcla)}% 100%)`:'#e2e8f0'}}><div className="v385-ring-center"><b>{numPanel(totalMezcla)}</b><span>ventas</span></div></div>
-                  </button>
-                  <div className="v385-bars">
-                    {filaGrafica('Nuevos',nuevoAsesor,maximoKpi('vn_unidades'),'#0d9488','operaciones','Nuevos')}
-                    {filaGrafica('Usados',usadoAsesor,maximoKpi('vu_unidades'),'#f59e0b','operaciones','Usados')}
-                    {filaGrafica('VWFS',valorVN(asesor,'vn_vwfs',estadoVN),maximoKpi('vn_vwfs'),'#2563eb','modelos','Financiamiento VWFS')}
-                  </div>
-                </div>
-                <div className="v385-ring-legend"><span><i style={{background:'#0d9488'}}/>Nuevos {totalMezcla>0?jdDecimal(pctSeg(nuevoAsesor,totalMezcla)):'—'}%</span><span><i style={{background:'#f59e0b'}}/>Usados {totalMezcla>0?jdDecimal(pctSeg(usadoAsesor,totalMezcla)):'—'}%</span></div>
-              </section>
-              <section className="v385-graphic">
-                <header><h3>Embudo de actividad comercial</h3><small>Pulsa cada barra</small></header>
-                <div className="v385-bars">
-                  {filaGrafica('Citas concertadas',asesor.citas,maximoKpi('citas'),'#2563eb','actividad','Citas concertadas')}
-                  {filaGrafica('Citas asistidas',asesor.citas_asistidas,maximoKpi('citas_asistidas'),'#8b5cf6','actividad','Citas asistidas')}
-                  {filaGrafica('Créditos',asesor.creditos,maximoKpi('creditos'),'#0d9488','creditos','Créditos ingresados')}
-                  {filaGrafica('Avalúos',asesor.avaluos,maximoKpi('avaluos'),'#f59e0b','actividad','Avalúos')}
-                </div>
-                <p className="v385-fin-caption">Comparación por indicador con el líder del periodo; no implica conversión secuencial.</p>
-              </section>
-            </div>
-            <div className="v385-chart-grid">
-              <section className="v385-graphic">
-                <header><h3>Composición financiera</h3><small>Selecciona para ver importes</small></header>
-                {permisoUtilidadVentas&&datosFin?<button type="button" className="v385-chart-button" style={{flexDirection:'column',alignItems:'stretch',flex:1,gap:10}} onClick={()=>abrirGrafica('finanzas','Composición financiera')}>
-                  <div className="v385-fin-visual">
-                    <div className="v385-money-label"><span>Ingresos</span><strong>{dinero(datosFin.ingresos)}</strong></div>
-                    <div className="v385-money-track"><span style={{width:'100%',background:'#2563eb'}}/></div>
-                    <div className="v385-money-label"><span>Distribución de ingresos: costos / utilidad</span><strong>{datosFin.margen!=null?numPanel(datosFin.margen,'p'):'—'} margen</strong></div>
-                    <div className="v385-money-track">
-                      <span style={{width:`${pctSeg(Math.max(0,datosFin.costos),datosFin.ingresos)}%`,background:'#64748b'}}/>
-                      <span style={{width:`${pctSeg(Math.max(0,datosFin.utilidad||0),datosFin.ingresos)}%`,background:'#0d9488'}}/>
-                    </div>
-                    <div className="v385-money-label"><span>Utilidad estimada</span><strong>{datosFin.utilidad==null?'—':dinero(datosFin.utilidad)}</strong></div>
-                  </div>
-                </button>:<p className="text-xs text-slate-500">Información financiera no disponible.</p>}
-                <p className="v385-fin-caption">Escala propia de ingresos; las pérdidas conservan su signo en el desglose.</p>
-              </section>
-              <section className="v385-graphic">
-                <header><h3>Calidad y conversión</h3><small>Pulsa el indicador</small></header>
-                <div className="v385-gauges">
-                  <button type="button" className="v385-gauge" onClick={()=>abrirGrafica('calidad','Asistencia a citas')}>
-                    <div className="v385-gauge-circle" style={{background:`conic-gradient(#f59e0b 0 ${Number(asesor.citas)>0?pctSeg(asesor.citas_asistidas,asesor.citas):0}%,#e2e8f0 0 100%)`}}><div className="v385-gauge-inner"><b>{Number(asesor.citas)>0?numPanel(pct(asesor.citas_asistidas,asesor.citas),'p'):'—'}</b><small>citas</small></div></div>
-                    <span className="v385-gauge-label">Asistencia</span>
-                  </button>
-                  <button type="button" className="v385-gauge" onClick={()=>abrirGrafica('calidad','JD Power')}>
-                    <div className="v385-gauge-circle" style={{background:`conic-gradient(#0d9488 0 ${estadoJD?.disponible?pctSeg(asesor.jd_satisfaccion,5):0}%,#e2e8f0 0 100%)`}}><div className="v385-gauge-inner"><b>{estadoJD?.disponible?numPanel(asesor.jd_satisfaccion):'—'}</b><small>sobre 5</small></div></div>
-                    <span className="v385-gauge-label">Satisfacción JD Power</span>
-                  </button>
-                </div>
-                <p className="v385-fin-caption">NPS: {estadoJD?.disponible?numPanel(asesor.jd_nps):'—'} (índice de −100 a 100, no porcentaje).</p>
-              </section>
-            </div>
-            <div className="v385-bottom">
-              <section className="v385-summary"><strong>Resumen para dirección</strong><p>{numPanel(totalMezcla)} ventas · {numPanel(asesor.citas_asistidas)} de {numPanel(asesor.citas)} citas asistidas · {numPanel(asesor.creditos)} créditos · {numPanel(asesor.avaluos)} avalúos</p><p>{datosFin?.margen!=null?`Margen bruto estimado: ${numPanel(datosFin.margen,'p')}`:'Margen no disponible'} · {fuente?.indicadores_estado?.tomas?.disponible?`${numPanel(asesor.tomas_vendidas)} tomas vendidas`:'Tomas sin confirmar'}</p></section>
-              <section className="v385-actions" aria-label="Ver información detallada">
-                <button type="button" className="v385-mini-btn" onClick={()=>abrirGrafica('modelos','Modelos y pagos')}><span>Modelos y pagos</span><ChevronRight size={14}/></button>
-                <button type="button" className="v385-mini-btn" onClick={()=>abrirGrafica('creditos','Créditos y actividad')}><span>Créditos y actividad</span><ChevronRight size={14}/></button>
-                <button type="button" className="v385-mini-btn" onClick={()=>abrirGrafica('operaciones','VIN y facturas')}><span>VIN y facturas</span><ChevronRight size={14}/></button>
-                {admin&&<button type="button" className="v385-mini-btn" onClick={()=>abrirGrafica('tomas','Tomas y utilidad')}><span>Tomas y utilidad</span><ChevronRight size={14}/></button>}
-              </section>
-            </div>
+          {vistaFicha==='graficas'?<>
+            <PanelAccionistaCompleto
+              asesor={asesor}
+              data={fuente}
+              salesforceCRM={null}
+              asesoresReferencia={asesoresGlobales}
+              estadoVN={estadoVN}
+            />
+            <ProspectosPorCanalIsrael asesor={asesor} estadoSF={fuente?.salesforce_estado} preliminar={Boolean(fuente?.vista_preliminar)} />
             {detalleEjecutivo&&createPortal(<div className="v383-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setDetalleEjecutivo(null);}}>
               <section role="dialog" aria-modal="true" aria-label="Detalle del desempeño comercial" className="v383-modal">
                 <div className="v383-modal-head"><div><h2>{({modelos:'Modelos vendidos y formas de pago',creditos:'Créditos y actividad comercial',actividad:'Actividad comercial detallada',finanzas:'Composición financiera',calidad:'Calidad, conversión y encuestas',operaciones:'VIN y facturas',tomas:'Tomas cerradas y utilidad'})[detalleEjecutivo]}</h2><p>{asesor.nombre} · {MESES[mes]} {anio}{metricaGrafica?` · ${metricaGrafica}`:''}</p></div><button type="button" onClick={()=>setDetalleEjecutivo(null)}>Cerrar ×</button></div>
@@ -1574,7 +1548,7 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
                 </div>
               </section>
             </div>,document.body)}
-          </div>:<div className="v376-paneles">
+          </>:<div className="v376-paneles">
             <div className="v376-superior">
               <section className="v376-seccion"><h3>Actividad comercial</h3><div className="v376-grid-actividad">
                 {/* V37.9: oculto visualmente por solicitud comercial. Se conserva sf_prospectos en datos, cálculo y otros reportes para reactivarlo cuando se autorice. */}
@@ -2464,3 +2438,1559 @@ function ComparativoGeneral({data,anterior:anteriorAuto,estadoComparativo,compar
     </>}
   </section>;
 }
+
+// GRÁFICAS ORIGINALES DE ISRAEL — integradas en el mismo archivo.
+// Ámbito interno independiente para conservar los KPI completos y evitar redefiniciones.
+const { PanelAccionistaCompleto, ProspectosPorCanalIsrael } = (() => {
+// Componentes gráficos originales de Israel. Extraídos sin rediseñar sus gráficas ni distribución.
+// Solo utilizados en la pestaña «Gráficas» del reporte V41.
+const EChartsEjecutivo = lazy(() => import('echarts-for-react'));
+const MESES = ['Todo el año','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+const METRICAS = [ ['prospectos','Prospectos digitales',Users], ['citas','Citas concertadas',CalendarDays], ['pruebas','Pruebas registradas',CarFront], ['entregas','Entregas realizadas',KeyRound], ['piso','Registros de piso',Users], ['creditos','Solicitudes de crédito',FileDown], ['avaluos','Avalúos',CarFront], ['facturadas_digitales','Ventas digitales',KeyRound] ];
+
+// ============================================================================
+// EXTRACCIÓN DE CONTEOS Q1 (5, 4, 3, 2, 1) Y PROMEDIO GENERAL JD POWER
+// ============================================================================
+const numeroSeguro = v => {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'boolean') return null;
+  const limpio = typeof v === 'string' ? Number(v.replace('%', '').replace(',', '.').trim()) : Number(v);
+  return Number.isFinite(limpio) ? limpio : null;
+};
+
+const puntuacionDesdeTexto = v => {
+  const num = numeroSeguro(v);
+  if (num != null) {
+    const redondeado = Math.round(num);
+    return redondeado >= 1 && redondeado <= 5 ? redondeado : null;
+  }
+  const t = String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  if (!t) return null;
+  if (/^(5|muy satisfecho|excelente|totalmente satisfecho)/.test(t)) return 5;
+  if (/^(4|satisfecho|bueno|algo satisfecho)/.test(t)) return 4;
+  if (/^(3|regular|neutro|neutral|ni satisfecho ni insatisfecho)/.test(t)) return 3;
+  if (/^(2|insatisfecho|malo|poco satisfecho)/.test(t)) return 2;
+  if (/^(1|muy insatisfecho|pesimo|nada satisfecho)/.test(t)) return 1;
+  return null;
+};
+
+const reconstruirConteosDesdePromedio = (promedio, totalEncuestas) => {
+  const n = Math.round(Number(totalEncuestas || 0));
+  const avg = Number(promedio);
+  if (!(n > 0) || !Number.isFinite(avg) || avg < 1 || avg > 5) return null;
+
+  const conteos = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  const objetivoSuma = avg * n;
+
+  if (Math.abs(5 * n - objetivoSuma) < 0.015) {
+    conteos[5] = n;
+    return conteos;
+  }
+  if (Math.abs(1 * n - objetivoSuma) < 0.015) {
+    conteos[1] = n;
+    return conteos;
+  }
+
+  let mejorError = Infinity;
+  let mejorDist = null;
+
+  for (let c5 = 0; c5 <= n; c5++) {
+    for (let c4 = 0; c4 <= n - c5; c4++) {
+      for (let c3 = 0; c3 <= n - c5 - c4; c3++) {
+        for (let c2 = 0; c2 <= n - c5 - c4 - c3; c2++) {
+          const c1 = n - c5 - c4 - c3 - c2;
+          if (c1 < 0) continue;
+          const sumaPond = 5 * c5 + 4 * c4 + 3 * c3 + 2 * c2 + 1 * c1;
+          const errMedia = Math.abs(sumaPond - objetivoSuma);
+          const media = sumaPond / n;
+          const dispersion =
+            Math.pow(5 - media, 2) * c5 +
+            Math.pow(4 - media, 2) * c4 +
+            Math.pow(3 - media, 2) * c3 +
+            Math.pow(2 - media, 2) * c2 +
+            Math.pow(1 - media, 2) * c1;
+          const puntaje = errMedia * 1000 + dispersion * 0.01;
+          if (puntaje < mejorError) {
+            mejorError = puntaje;
+            mejorDist = { 5: c5, 4: c4, 3: c3, 2: c2, 1: c1 };
+          }
+        }
+      }
+    }
+  }
+
+  return mejorDist || conteos;
+};
+
+const extraerConteosQ1 = fuente => {
+  const conteos = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  if (!fuente || typeof fuente !== 'object') {
+    return { conteos, total: 0, esReconstruido: false };
+  }
+
+  const anidado = fuente.jdpower && typeof fuente.jdpower === 'object' ? fuente.jdpower : {};
+  const mapaRaw =
+    fuente.jd_q1_conteos ??
+    fuente.jd_conteos ??
+    fuente.jd_distribucion ??
+    fuente.jd_calificaciones ??
+    fuente.jd_estrellas ??
+    fuente.q1_conteos ??
+    anidado.q1_conteos ??
+    anidado.conteos ??
+    anidado.distribucion ??
+    anidado.calificaciones ??
+    anidado.estrellas ??
+    null;
+
+  if (Array.isArray(mapaRaw)) {
+    for (const item of mapaRaw) {
+      if (typeof item === 'number' || typeof item === 'string') {
+        const nota = puntuacionDesdeTexto(item);
+        if (nota) conteos[nota] += 1;
+        continue;
+      }
+      if (item && typeof item === 'object') {
+        const nota = puntuacionDesdeTexto(
+          item.calificacion ?? item.score ?? item.valor_q1 ?? item.q1 ?? item.estrella ?? item.rating ?? item.nota ?? item.etiqueta ?? item.label
+        );
+        if (nota) {
+          const reps = numeroSeguro(item.conteo ?? item.cantidad ?? item.total ?? item.veces ?? item.frecuencia ?? item.valor);
+          conteos[nota] += reps != null ? reps : 1;
+        }
+      }
+    }
+  } else if (mapaRaw && typeof mapaRaw === 'object') {
+    for (const s of [5, 4, 3, 2, 1]) {
+      const val = numeroSeguro(mapaRaw[s] ?? mapaRaw[String(s)] ?? mapaRaw[`q1_${s}`] ?? mapaRaw[`star_${s}`]);
+      if (val != null) conteos[s] += val;
+    }
+  }
+
+  const contenedores = [fuente, anidado, fuente.jd, fuente.encuestas, fuente.q1].filter(x => x && typeof x === 'object');
+  for (const s of [5, 4, 3, 2, 1]) {
+    if (conteos[s] > 0) continue;
+    for (const cont of contenedores) {
+      const directo = numeroSeguro(
+        cont[`jd_q1_${s}`] ??
+        cont[`q1_${s}`] ??
+        cont[`jd_${s}`] ??
+        cont[`jd_estrellas_${s}`] ??
+        cont[`satisfaccion_${s}`] ??
+        cont[`nota_${s}`] ??
+        cont[String(s)]
+      );
+      if (directo != null) {
+        conteos[s] = directo;
+        break;
+      }
+    }
+  }
+
+  const arreglosCandidatos = [
+    fuente.jd_respuestas,
+    fuente.encuestas_jd,
+    fuente.respuestas_jd,
+    fuente.detalle_jd,
+    fuente.encuestas_detalle,
+    anidado.respuestas,
+    anidado.encuestas,
+    anidado.detalle,
+  ].filter(Array.isArray);
+
+  if (Object.values(conteos).every(v => v === 0)) {
+    for (const arr of arreglosCandidatos) {
+      for (const enc of arr) {
+        if (!enc || typeof enc !== 'object') continue;
+        const nota = puntuacionDesdeTexto(
+          enc.q1 ?? enc.Q1 ?? enc.pregunta_q1 ?? enc.satisfaccion_q1 ?? enc.satisfaccion ?? enc.calificacion ?? enc.score ?? enc.rating ?? enc.nota
+        );
+        if (nota) conteos[nota] += 1;
+      }
+    }
+  }
+
+  const totalDirecto = Object.values(conteos).reduce((a, b) => a + Number(b || 0), 0);
+  if (totalDirecto > 0) {
+    return { conteos, total: totalDirecto, esReconstruido: false };
+  }
+
+  const completadas = numeroSeguro(
+    fuente.jd_completadas ?? fuente.jd_encuestas_completadas ?? fuente.jd_respondidas ?? fuente.completadas_jd ?? fuente.jdCompletadas ??
+    anidado.completadas ?? anidado.respondidas ?? fuente.jd_encuestas ?? anidado.encuestas
+  );
+  const satisfaccion = numeroSeguro(
+    fuente.jd_satisfaccion ?? fuente.jd_satisfaccion_general ?? fuente.jd_q1 ?? fuente.satisfaccion_jd ?? fuente.jdSatisfaccion ?? fuente.q1_jd ??
+    anidado.satisfaccion ?? anidado.q1 ?? anidado.promedio ?? anidado.calificacion
+  );
+
+  // V41: el reporte V40 ya provee los conteos Q1 reales; no reconstruir estrellas desde promedios.
+  return { conteos, total: 0, esReconstruido: false };
+};
+
+const sumarConteosQ1 = (destino, origen) => {
+  for (const s of [5, 4, 3, 2, 1]) {
+    destino[s] = (destino[s] || 0) + (Number(origen?.[s]) || 0);
+  }
+  return destino;
+};
+
+const promedioDesdeConteosQ1 = conteos => {
+  let suma = 0;
+  let total = 0;
+  for (const s of [5, 4, 3, 2, 1]) {
+    const c = Number(conteos?.[s] || 0);
+    if (c > 0) {
+      suma += s * c;
+      total += c;
+    }
+  }
+  return total > 0 ? suma / total : null;
+};
+
+const leerMetricasJD = fuente => {
+  if (!fuente || typeof fuente !== 'object') {
+    return {
+      encuestas: 0,
+      completadas: 0,
+      satisfaccion: null,
+      nps: null,
+      conteosQ1: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
+      totalRespuestasQ1: 0,
+      esReconstruido: false,
+      disponible: false,
+    };
+  }
+  const anidado = fuente.jdpower && typeof fuente.jdpower === 'object' ? fuente.jdpower : {};
+  const extraido = extraerConteosQ1(fuente);
+  const conteosQ1 = extraido.conteos;
+  const totalRespuestasQ1 = extraido.total;
+  const promedioConteos = promedioDesdeConteosQ1(conteosQ1);
+
+  const encuestas = numeroSeguro(
+    fuente.jd_encuestas ?? fuente.jd_total_encuestas ?? fuente.encuestas_jd ?? fuente.jdEncuestas ??
+    anidado.encuestas ?? anidado.total ?? anidado.asignadas
+  ) ?? totalRespuestasQ1;
+
+  const completadas = numeroSeguro(
+    fuente.jd_completadas ?? fuente.jd_encuestas_completadas ?? fuente.jd_respondidas ?? fuente.completadas_jd ?? fuente.jdCompletadas ??
+    anidado.completadas ?? anidado.respondidas
+  ) ?? totalRespuestasQ1;
+
+  const satisfaccionDirecta = numeroSeguro(
+    fuente.jd_satisfaccion ?? fuente.jd_satisfaccion_general ?? fuente.jd_q1 ?? fuente.satisfaccion_jd ?? fuente.jdSatisfaccion ?? fuente.q1_jd ??
+    anidado.satisfaccion ?? anidado.q1 ?? anidado.promedio ?? anidado.calificacion
+  );
+
+  const satisfaccion = satisfaccionDirecta != null ? satisfaccionDirecta : promedioConteos;
+
+  const nps = numeroSeguro(
+    fuente.jd_nps ?? fuente.nps_jd ?? fuente.jdNps ?? anidado.nps
+  );
+
+  const promotores = numeroSeguro(fuente.jd_promotores ?? anidado.promotores) ?? 0;
+  const neutrales = numeroSeguro(fuente.jd_neutrales ?? anidado.neutrales) ?? 0;
+  const detractores = numeroSeguro(fuente.jd_detractores ?? anidado.detractores) ?? 0;
+  const totalNPS = promotores + neutrales + detractores;
+  const npsCalculado = nps != null ? nps : (totalNPS > 0 ? 100 * (promotores - detractores) / totalNPS : null);
+
+  const disponible = Boolean(
+    totalRespuestasQ1 > 0 || satisfaccion != null || completadas > 0 || encuestas > 0 || npsCalculado != null ||
+    anidado.disponible || fuente.indicadores_estado?.jdpower?.disponible
+  );
+
+  return {
+    encuestas,
+    completadas,
+    satisfaccion,
+    nps: npsCalculado,
+    conteosQ1,
+    totalRespuestasQ1,
+    esReconstruido: extraido.esReconstruido,
+    disponible,
+  };
+};
+
+// REPORTE_ASESORES_INDICADORES_V1
+const jdDecimal = n => n == null ? '—' : Number(n).toLocaleString('es-MX',{maximumFractionDigits:2});
+const resumenJD = filas => {
+  let completadas = 0;
+  let encuestas = 0;
+  let sumaSat = 0;
+  let pesoSat = 0;
+  let sumaNps = 0;
+  let pesoNps = 0;
+  let promotores = 0;
+  let neutrales = 0;
+  let detractores = 0;
+  const conteosQ1 = { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 };
+  let algunoReconstruido = false;
+
+  for (const f of (filas || [])) {
+    const m = leerMetricasJD(f);
+    sumarConteosQ1(conteosQ1, m.conteosQ1);
+    if (m.esReconstruido && m.totalRespuestasQ1 > 0) algunoReconstruido = true;
+    encuestas += m.encuestas;
+    completadas += m.completadas;
+    const peso = m.totalRespuestasQ1 > 0 ? m.totalRespuestasQ1 : (m.completadas > 0 ? m.completadas : (m.encuestas > 0 ? m.encuestas : 1));
+    if (m.satisfaccion != null) {
+      sumaSat += m.satisfaccion * peso;
+      pesoSat += peso;
+    }
+    if (m.nps != null) {
+      sumaNps += m.nps * peso;
+      pesoNps += peso;
+    }
+    promotores += numeroSeguro(f.jd_promotores) ?? 0;
+    neutrales += numeroSeguro(f.jd_neutrales) ?? 0;
+    detractores += numeroSeguro(f.jd_detractores) ?? 0;
+  }
+
+  const totalRespuestasQ1 = Object.values(conteosQ1).reduce((a, b) => a + b, 0);
+  const promedioConteos = promedioDesdeConteosQ1(conteosQ1);
+  const nRespuestas = promotores + neutrales + detractores;
+
+  return {
+    encuestas,
+    completadas,
+    conteosQ1,
+    totalRespuestasQ1,
+    esReconstruido: algunoReconstruido,
+    satisfaccion: pesoSat > 0 ? sumaSat / pesoSat : promedioConteos,
+    nps: nRespuestas > 0 ? 100 * (promotores - detractores) / nRespuestas : (pesoNps > 0 ? sumaNps / pesoNps : null),
+  };
+};
+
+// REPORTE_ASESORES_TABLA_V3: sin columnas de antigüedad; NPS neto expresado con símbolo %
+// REPORTE_ASESORES_LEYENDAS_V4: índice renombrado y textos explicativos retirados
+const porcentajeJD = f => {
+  const m = leerMetricasJD(f);
+  if (m.encuestas <= 0) return null;
+  return 100 * m.completadas / m.encuestas;
+};
+const utilidadBrutaAsesor = (f,estado) => {
+  if(!estado?.finanzas_permitidas || !estado.disponible || !estado.usadosDisponible || !f) return null;
+  if([f.vn_ingresos,f.vn_costo,f.vu_ingresos,f.vu_costo].some(v=>v == null)) return null;
+  return Number(f.vn_ingresos)-Number(f.vn_costo)+Number(f.vu_ingresos)-Number(f.vu_costo);
+};
+const totalJDVisible = filas => resumenJD(filas);
+const formato = n => n == null ? '—' : Number(n).toLocaleString('es-MX');
+const valorMetrica = (f,k,estado) => k === 'facturadas' && !estado?.disponible ? null : f?.[k] ?? null;
+const normaliza = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const csv = v => `"${(typeof v==='number'&&Number.isFinite(v)?String(v):String(v ?? '').replace(/^([=+\-@\t\r])/,"'$1")).replace(/"/g,'""')}"`;
+const dinero = n => n == null ? '—' : Number(n).toLocaleString('es-MX',{style:'currency',currency:'MXN',maximumFractionDigits:2});
+const formatoDiasStock = r => {
+  const v = r?.dias_stock ?? r?.diasEnStock;
+  if (v === null || v === undefined || v === '') return '—';
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 ? `${n} días` : '—';
+};
+const pct = (n,d) => n==null || !(Number(d)>0) ? null : 100*Number(n)/Number(d);
+const resta = (a,b) => a==null || b==null ? null : Number(a)-Number(b);
+const CAMPOS_VN = [
+  ['vn_ingresos','Ingresos de ventas','m'],['vn_costo','Costo de ventas','m'],
+  ['vn_utilidad','Utilidad estimada de ventas','m'],['vn_margen','Margen de ventas','p'],
+  ['vn_unidades','Ventas nuevos','n'],
+  ['vu_unidades','Ventas usados','n'],
+  ['vu_ingresos','Ingresos usados','m'],['vu_costo','Costo usados','m'],['vu_utilidad','Utilidad usados','m'],['vu_margen','Margen usados','p'],
+  ['vn_vwfs','Unidades vendidas VWFS','n'],['vn_penetracion','Penetración VWFS en ventas','p'],
+];
+const CAMPOS_SF = [["sf_prospectos", "Prospectos SF", "n"], ["sf_calificados", "Calificados SF", "n"], ["sf_cotizaciones", "Cotizaciones SF", "n"], ["sf_procesos", "Procesos SF", "n"], ["sf_cerrados", "Cerrados SF", "n"], ["sf_vinculados", "Vinculados SF", "n"], ["sf_detalles", "Detalles Py SF", "n"], ["sf_ganados", "Ganados SF", "n"], ["sf_financiados", "Financiados SF", "n"], ["sf_pruebas", "Pruebas SF", "n"], ["sf_pruebas_realizadas", "Pruebas realizadas SF", "n"], ["sf_act_prospectos", "Activ. prospectos SF", "n"], ["sf_act_procesos", "Activ. procesos SF", "n"], ["sf_act_prospectos_cerradas", "Activ. prospectos cerradas SF", "n"], ["sf_act_procesos_cerradas", "Activ. procesos cerradas SF", "n"], ["sf_facturas", "Facturas SF", "n"], ["sf_entregas", "Entregas SF", "n"], ["sf_facturado", "Facturado SF", "m"], ["sf_previsto", "Ingresos previstos SF", "m"], ["sf_oportunidades", "Oportunidades SF", "m"], ["sf_monto_financiar", "Monto a financiar SF", "m"], ["sf_valor_entregas", "Valor entregas SF", "m"], ["sf_horas_contacto", "Horas primer contacto SF", "d"]];
+const valorSF = (f,k,estado) => !estado?.disponible || !f ? null : k==='sf_horas_contacto' ? (Number(f.sf_horas_n)>0?Number(f.sf_horas_suma)/Number(f.sf_horas_n):null) : f[k] ?? null;
+const CAMPOS_FINANZAS = new Set(['vn_ingresos','vn_costo','vn_utilidad','vn_margen','vu_ingresos','vu_costo','vu_utilidad','vu_margen']);
+function valorVN(f,k,estado) {
+  if(k.startsWith('vu_')) {
+    if(!estado?.usadosDisponible || !f || (CAMPOS_FINANZAS.has(k)&&!estado.finanzas_permitidas)) return null;
+    if(k==='vu_utilidad') return resta(f.vu_ingresos,f.vu_costo);
+    if(k==='vu_margen') return pct(resta(f.vu_ingresos,f.vu_costo),f.vu_ingresos);
+    return f[k] ?? null;
+  }
+  if (!estado?.disponible || !f || (CAMPOS_FINANZAS.has(k)&&!estado.finanzas_permitidas)) return null;
+  if(k==='vn_utilidad') return resta(f.vn_ingresos,f.vn_costo);
+  if(k==='vn_margen') return pct(resta(f.vn_ingresos,f.vn_costo),f.vn_ingresos);
+  if(k==='vn_penetracion') return pct(f.vn_vwfs,f.vn_unidades);
+  return f[k] ?? null;
+}
+const formatoVN = (n,t) => n==null?'—':t==='m'?dinero(n):t==='p'?`${Number(n).toFixed(1)}%`:t==='d'?Number(n).toLocaleString('es-MX',{maximumFractionDigits:1}):formato(n);
+function sumaCampos(filas,campo) {
+  return filas.reduce((a,f)=>{for(const [k,v] of Object.entries(f[campo] || {})) a[k]=(a[k] || 0)+Number(v || 0);return a;},Object.create(null));
+}
+const COLORES = ['#2563eb','#0891b2','#d97706','#059669'];
+const CLASE_INPUT = 'rounded-lg border border-slate-200 bg-white px-3 py-2 text-base text-[#001E50] outline-none focus:border-blue-500';
+
+const normalizarConceptoPago = nombre => {
+  const limpio = String(nombre || '').trim();
+  return /^vw\b/i.test(limpio) ? 'VW Financiera' : (limpio || 'Sin especificar');
+};
+const agruparFormasPagoVW = mapa => {
+  const acumulado = {};
+  for (const [clave, valor] of Object.entries(mapa || {})) {
+    const n = Number(valor) || 0;
+    if (!n) continue;
+    const etiqueta = normalizarConceptoPago(clave);
+    acumulado[etiqueta] = (acumulado[etiqueta] || 0) + n;
+  }
+  return acumulado;
+};
+
+const FAMILIAS_VW = [
+  'TERAMONT', 'TRANSPORTER', 'AMAROK', 'SAVEIRO', 'VIRTUS', 'TIGUAN',
+  'JETTA', 'POLO', 'TAOS', 'GOLF', 'CADDY', 'T-CROSS', 'T-ROC',
+  'NIVUS', 'VENTO', 'PASSAT', 'TOUAREG', 'ID.4', 'ID. BUZZ',
+];
+function familiaVehiculo(modelo) {
+  const texto = String(modelo || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
+    .toUpperCase().replace(/[^A-Z0-9. -]+/g,' ').replace(/\s+/g,' ').trim();
+  for (const familia of FAMILIAS_VW) {
+    const patron = familia.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    if (new RegExp(`(^|[^A-Z])(?:NUEVO\\s*)?${patron}(?=$|[^A-Z])`).test(texto)) return familia === 'ID. BUZZ' ? 'ID. Buzz' : familia;
+  }
+  return texto || 'Sin modelo';
+}
+
+function parametrosPeriodo(anio,mes,agencia,compararIgual) {
+    const ahora = new Date();
+    const previoAnio = mes <= 1 ? anio-1 : anio;
+    const previoMes = mes === 0 ? 0 : mes === 1 ? 12 : mes-1;
+    const corriente = anio === ahora.getFullYear() && (mes === 0 || mes === ahora.getMonth()+1);
+    const fechaISO = (y,m,d) => `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const paramsPrev = {anio:previoAnio,mes:previoMes,agencia};
+    const paramsAct = {anio,mes,agencia};
+    if (compararIgual && corriente) {
+      const m = ahora.getMonth()+1;
+      const pm = mes === 0 ? m : previoMes;
+      const dia = Math.min(ahora.getDate(),new Date(previoAnio,pm,0).getDate());
+      paramsPrev.hasta = fechaISO(previoAnio,pm,dia);
+      paramsAct.hasta = fechaISO(anio,m,dia);
+    }
+    return {paramsPrev,paramsAct};
+}
+
+// ============================================================================
+// SUAVIZADO DE NOMBRES DE ASESORES Y CONSULTA A LAS 4 TABLAS DE SALESFORCE
+// ============================================================================
+const TABLAS_SALESFORCE_CRM = {
+  prospectos: 'prospectos',
+  procesos: 'procesos',
+  actProspectos: 'actividades-prospectos',
+  actProcesos: 'actividades-procesos',
+};
+
+const suavizarTextoNombre = v =>
+  String(v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\b(de|del|la|las|los|el|y|e|san|santa)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+const distanciaEdicionSuave = (a, b) => {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j += 1) dp[0][j] = j;
+  for (let i = 1; i <= a.length; i += 1) {
+    for (let j = 1; j <= b.length; j += 1) {
+      const costo = a[i - 1] === b[j - 1] ? 0 : 1;
+      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + costo);
+    }
+  }
+  return dp[a.length][b.length];
+};
+
+const coincidenciaSuaveAsesor = (candidato, objetivo) => {
+  const nCand = suavizarTextoNombre(candidato);
+  const nObj = suavizarTextoNombre(objetivo);
+  if (!nCand || !nObj) return 0;
+  if (nCand === nObj || nCand.includes(nObj) || nObj.includes(nCand)) return 1;
+
+  const tCand = nCand.split(' ').filter(Boolean);
+  const tObj = nObj.split(' ').filter(Boolean);
+  if (!tCand.length || !tObj.length) return 0;
+
+  let suma = 0;
+  for (const tokObj of tObj) {
+    let mejor = 0;
+    for (const tokCand of tCand) {
+      if (tokCand === tokObj) {
+        mejor = Math.max(mejor, 1);
+      } else if (
+        (tokObj.length >= 3 && tokCand.startsWith(tokObj)) ||
+        (tokCand.length >= 3 && tokObj.startsWith(tokCand))
+      ) {
+        mejor = Math.max(mejor, 0.88);
+      } else {
+        const dist = distanciaEdicionSuave(tokCand, tokObj);
+        const maxLen = Math.max(tokCand.length, tokObj.length);
+        if (maxLen >= 4 && dist <= 1) {
+          mejor = Math.max(mejor, 1 - dist / maxLen);
+        }
+      }
+    }
+    suma += mejor;
+  }
+
+  const simTokens = suma / tObj.length;
+  const distGlobal = distanciaEdicionSuave(nCand, nObj);
+  const simGlobal = 1 - distGlobal / Math.max(nCand.length, nObj.length, 1);
+  return Math.max(simTokens, simGlobal);
+};
+
+const leerCampoFlexible = (fila, claves, defecto = '') => {
+  if (!fila || typeof fila !== 'object') return defecto;
+  for (const k of claves) {
+    if (fila[k] !== undefined && fila[k] !== null && fila[k] !== '') return fila[k];
+  }
+  const entradas = Object.entries(fila);
+  for (const k of claves) {
+    const objetivo = k.toLowerCase().replace(/[_\s-]/g, '');
+    const hallado = entradas.find(
+      ([campo, val]) =>
+        campo.toLowerCase().replace(/[_\s-]/g, '').includes(objetivo) &&
+        val !== undefined &&
+        val !== null &&
+        val !== ''
+    );
+    if (hallado) return hallado[1];
+  }
+  return defecto;
+};
+
+const esRegistroCompletadoSF = fila => {
+  const estado = suavizarTextoNombre(
+    leerCampoFlexible(
+      fila,
+      ['estado', 'estatus', 'status', 'completada', 'completado', 'realizada', 'realizado', 'cumplida', 'cumplido', 'resultado'],
+      ''
+    )
+  );
+  if (
+    estado === 'true' ||
+    estado === '1' ||
+    estado.includes('complet') ||
+    estado.includes('realiz') ||
+    estado.includes('cerrad') ||
+    estado.includes('cumplid') ||
+    estado.includes('finaliz') ||
+    estado.includes('hech') ||
+    estado.includes('ganad') ||
+    estado.includes('done')
+  ) {
+    return true;
+  }
+  const fechaCierre = leerCampoFlexible(fila, ['fecha_completada', 'fecha_cierre', 'fecha_realizacion', 'completed_at'], '');
+  return Boolean(fechaCierre);
+};
+
+const extraerFilasSF = res => {
+  if (Array.isArray(res)) return res;
+  if (Array.isArray(res?.results)) return res.results;
+  if (Array.isArray(res?.data)) return res.data;
+  return [];
+};
+
+const filtrarRegistrosSFSuave = (registros, filtroAsesor, filtroAgencia, umbral = 0.65) => {
+  if (!Array.isArray(registros)) return [];
+  const tieneAsesor = Boolean(suavizarTextoNombre(filtroAsesor));
+  const tieneAgencia = Boolean(suavizarTextoNombre(filtroAgencia));
+  if (!tieneAsesor && !tieneAgencia) return registros;
+
+  const camposAsesor = ['asesor', 'nombre_asesor', 'asesor_nombre', 'vendedor', 'ejecutivo', 'propietario', 'owner', 'responsable', 'usuario', 'asignado_a'];
+  const camposAgencia = ['agencia', 'sucursal', 'concesionaria', 'empresa', 'dealership'];
+
+  let filtrados = registros;
+  if (tieneAsesor) {
+    const porAsesor = filtrados.filter(fila => {
+      const cand = leerCampoFlexible(fila, camposAsesor, '');
+      return cand ? coincidenciaSuaveAsesor(cand, filtroAsesor) >= umbral : false;
+    });
+    if (porAsesor.length > 0) filtrados = porAsesor;
+  }
+
+  if (tieneAgencia) {
+    const porAgencia = filtrados.filter(fila => {
+      const cand = leerCampoFlexible(fila, camposAgencia, '');
+      return cand ? coincidenciaSuaveAsesor(cand, filtroAgencia) >= 0.7 : false;
+    });
+    if (porAgencia.length > 0) filtrados = porAgencia;
+  }
+
+  return filtrados;
+};
+
+// ============================================================================
+// COMPONENTE REUTILIZABLE DE GRÁFICAS ECHARTS PARA TODO EL FRENTE
+// ============================================================================
+function LienzoECharts({ option, height = 240, vacio = 'Sin datos para graficar.' }) {
+  if (!option) {
+    return <p className="text-xs text-slate-500 py-8 text-center">{vacio}</p>;
+  }
+  return (
+    <Suspense fallback={<div style={{ height }} className="flex items-center justify-center text-xs text-slate-500">Cargando gráfica…</div>}>
+      <EChartsEjecutivo
+        option={option}
+        style={{ height: `${height}px`, width: '100%' }}
+        opts={{ renderer: 'svg' }}
+      />
+    </Suspense>
+  );
+}
+
+
+function AnilloPorcentajeCitas({ asistidas = 0, citas = 0, color = '#ea580c', tamano = 84, etiqueta = 'Cumplimiento citas' }) {
+  const totalCitas = Math.max(0, Number(citas || 0));
+  const totalAsistidas = Math.max(0, Number(asistidas || 0));
+  const tieneBase = totalCitas > 0;
+  const porcentaje = tieneBase ? Math.min(100, Math.max(0, (totalAsistidas / totalCitas) * 100)) : 0;
+
+  const opcion = useMemo(() => ({
+    animationDuration: 300,
+    series: [{
+      type: 'pie',
+      radius: ['72%', '94%'],
+      silent: true,
+      label: { show: false },
+      data: [
+        { value: porcentaje, itemStyle: { color } },
+        { value: Math.max(0, 100 - porcentaje), itemStyle: { color: '#e2e8f0' } },
+      ],
+    }],
+  }), [porcentaje, color]);
+
+  return (
+    <div className="flex flex-col items-center justify-center gap-1">
+      <div
+        className="relative inline-flex items-center justify-center"
+        style={{ width: tamano, height: tamano }}
+        role="img"
+        aria-label={`${etiqueta}: ${tieneBase ? `${porcentaje.toFixed(0)}%` : 'sin citas'} (${formato(totalAsistidas)} de ${formato(totalCitas)})`}
+      >
+        <Suspense fallback={<div className="w-full h-full rounded-full border-4 border-slate-200" />}>
+          <EChartsEjecutivo option={opcion} style={{ width: `${tamano}px`, height: `${tamano}px` }} opts={{ renderer: 'svg' }} />
+        </Suspense>
+        <span className="pointer-events-none absolute inset-0 flex items-center justify-center font-extrabold tabular-nums text-sm sm:text-base" style={{ color }}>
+          {tieneBase ? `${Math.round(porcentaje)}%` : '—'}
+        </span>
+      </div>
+      <span className="text-[11px] font-semibold text-slate-600 tabular-nums">
+        {formato(totalAsistidas)} / {formato(totalCitas)} citas
+      </span>
+    </div>
+  );
+}
+
+function GraficoConteosQ1({ conteosQ1, totalRespuestasQ1, esReconstruido = false, loading = false, error = false }) {
+  const colores = { 5: '#0b3b68', 4: '#0b3b68', 3: '#eab308', 2: '#ea580c', 1: '#ea580c' };
+  const categorias = [5, 4, 3, 2, 1];
+  const valores = categorias.map(score => Number(conteosQ1?.[score] || 0));
+
+  const opcion = useMemo(() => {
+    if (loading || error || totalRespuestasQ1 <= 0) return null;
+    return {
+      animationDuration: 300,
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: '#001E50',
+        borderWidth: 0,
+        textStyle: { color: '#fff', fontSize: 11 },
+        formatter: params => {
+          const p = Array.isArray(params) ? params[0] : params;
+          const v = Number(p?.value || 0);
+          const pctVal = totalRespuestasQ1 > 0 ? ((v / totalRespuestasQ1) * 100).toFixed(1) : '0.0';
+          return `Nota Q1 ${p.name}: <strong>${formato(v)}</strong> (${pctVal}%)`;
+        },
+      },
+      grid: { top: 4, right: 64, bottom: 4, left: 6, containLabel: true },
+      xAxis: { type: 'value', show: false, max: totalRespuestasQ1 },
+      yAxis: {
+        type: 'category',
+        data: categorias.map(n => `${n}`),
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: '#334155', fontWeight: 'bold', fontSize: 11 },
+      },
+      series: [{
+        type: 'bar',
+        barWidth: 12,
+        showBackground: true,
+        backgroundStyle: { color: '#f1f5f9', borderRadius: 3 },
+        data: categorias.map((score, idx) => ({
+          value: valores[idx],
+          itemStyle: { color: colores[score], borderRadius: 3 },
+        })),
+        label: {
+          show: true,
+          position: 'right',
+          color: '#334155',
+          fontWeight: 'bold',
+          fontSize: 10,
+          formatter: p => {
+            const v = Number(p.value || 0);
+            const pctVal = totalRespuestasQ1 > 0 ? ((v / totalRespuestasQ1) * 100).toFixed(0) : '0';
+            return `${formato(v)} (${pctVal}%)`;
+          },
+        },
+      }],
+    };
+  }, [conteosQ1, totalRespuestasQ1, loading, error]);
+
+  return (
+    <div className="space-y-1">
+      {!loading && !error && totalRespuestasQ1 > 0 ? (
+        <LienzoECharts option={opcion} height={138} />
+      ) : (
+        <p className="text-[11px] text-slate-500 py-4 text-center">
+          {loading || error ? '—' : 'Sin datos de Q1 en el periodo.'}
+        </p>
+      )}
+      {!loading && !error && totalRespuestasQ1 > 0 && esReconstruido && (
+        <p className="text-[10px] text-slate-400">
+          Acumulado estimado desde promedio y encuestas completadas.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function TarjetasInferioresFicha({ asesor }) {
+  const mJD = leerMetricasJD(asesor);
+  const satValor = mJD.satisfaccion;
+  const totalEncuestas = mJD.encuestas;
+  const totalCompletadas = mJD.completadas;
+  const npsValor = mJD.nps;
+
+  const prospectos = Number(asesor?.prospectos || 0);
+  const citas = Number(asesor?.citas || 0);
+  const citasAsistidas = Number(asesor?.citas_asistidas || 0);
+  const pruebasRealizadas = Number(asesor?.pruebas_realizadas || 0);
+  const tasaAsistencia = citas > 0 ? (citasAsistidas / citas) * 100 : null;
+  const tasaConversion = prospectos > 0 ? (citas / prospectos) * 100 : null;
+
+  const barrasProspeccion = [
+    { etiqueta: 'Prospectos', valor: prospectos, color: '#0b3b68' },
+    { etiqueta: 'Citas', valor: citas, color: '#2563eb' },
+    { etiqueta: 'Asistidas', valor: citasAsistidas, color: '#0891b2' },
+    { etiqueta: 'Pruebas', valor: pruebasRealizadas, color: '#059669' },
+  ];
+
+  const opcionProspeccionECharts = useMemo(() => ({
+    animationDuration: 300,
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: '#001E50',
+      borderWidth: 0,
+      textStyle: { color: '#fff', fontSize: 11 },
+    },
+    grid: { top: 4, right: 44, bottom: 4, left: 4, containLabel: true },
+    xAxis: { type: 'value', show: false },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      data: barrasProspeccion.map(x => x.etiqueta),
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: '#475569', fontWeight: 600, fontSize: 11 },
+    },
+    series: [{
+      type: 'bar',
+      barWidth: 14,
+      showBackground: true,
+      backgroundStyle: { color: '#f1f5f9', borderRadius: 3 },
+      data: barrasProspeccion.map(x => ({
+        value: x.valor,
+        itemStyle: { color: x.color, borderRadius: 3 },
+      })),
+      label: {
+        show: true,
+        position: 'right',
+        color: '#334155',
+        fontWeight: 'bold',
+        fontSize: 11,
+        formatter: p => formato(p.value),
+      },
+    }],
+  }), [prospectos, citas, citasAsistidas, pruebasRealizadas]);
+
+  return (
+    <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 items-stretch pt-1">
+      <article className="min-w-0 h-full rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col justify-between gap-3">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <Star size={16} className="text-slate-600 shrink-0" />
+            <h4 className="font-vw-head text-sm md:text-base font-extrabold text-slate-800 truncate">
+              Q1 - Satisfacción General - Ventas
+            </h4>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500 shrink-0 tabular-nums">
+            {mJD.totalRespuestasQ1 > 0
+              ? `${formato(mJD.totalRespuestasQ1)} calificaciones`
+              : totalCompletadas > 0
+                ? `${formato(totalCompletadas)} encuestas`
+                : 'JD Power'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+          <div className="sm:col-span-5 flex flex-col items-start justify-center gap-1.5">
+            <div className="flex items-baseline gap-1 tabular-nums">
+              <span className="text-3xl md:text-4xl font-light tracking-tight text-slate-700">
+                {satValor != null ? satValor.toFixed(2) : '—'}
+              </span>
+              <span className="text-xl font-light text-slate-500">#</span>
+            </div>
+
+            <div className="flex items-center gap-1" aria-label={`Calificación promedio Q1 ${satValor != null ? satValor.toFixed(2) : 'no disponible'} de 5`}>
+              {[1, 2, 3, 4, 5].map(estrella => {
+                const llena = satValor != null && estrella <= Math.round(satValor);
+                return (
+                  <Star
+                    key={estrella}
+                    size={20}
+                    className={llena ? 'fill-amber-400 text-amber-400' : 'fill-slate-100 text-slate-300'}
+                  />
+                );
+              })}
+            </div>
+
+            <p className="text-sm font-medium text-slate-700 tabular-nums">
+              Objetivo marca: <span className="font-semibold">4.90</span>
+            </p>
+          </div>
+
+          <div className="sm:col-span-7">
+            <GraficoConteosQ1
+              conteosQ1={mJD.conteosQ1}
+              totalRespuestasQ1={mJD.totalRespuestasQ1}
+              esReconstruido={mJD.esReconstruido}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 border-t border-slate-100 pt-2.5 text-center tabular-nums">
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+            <div className="text-[10px] font-semibold text-slate-500"># Encuestas</div>
+            <strong className="text-xs font-extrabold text-[#1e3a5f]">{formato(totalEncuestas)}</strong>
+          </div>
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+            <div className="text-[10px] font-semibold text-slate-500">Calidad de la base</div>
+            <strong className="text-xs font-extrabold text-[#1e3a5f]">
+              {totalEncuestas > 0 ? `${((totalCompletadas / totalEncuestas) * 100).toFixed(1)}%` : '—'}
+            </strong>
+          </div>
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+            <div className="text-[10px] font-semibold text-slate-500">Completadas</div>
+            <strong className="text-xs font-extrabold text-[#1e3a5f]">{formato(totalCompletadas)}</strong>
+          </div>
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+            <div className="text-[10px] font-semibold text-slate-500">NPS Neto</div>
+            <strong className="text-xs font-extrabold text-[#1e3a5f]">
+              {npsValor != null ? `${npsValor.toFixed(1)}%` : '—'}
+            </strong>
+          </div>
+        </div>
+      </article>
+
+      <article className="min-w-0 h-full rounded-2xl border border-slate-200 bg-white p-4 shadow-sm flex flex-col justify-between gap-3">
+        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <TrendingUp size={16} className="text-slate-600 shrink-0" />
+            <h4 className="font-vw-head text-sm md:text-base font-extrabold text-slate-800 truncate">
+              Indicadores de Prospección y Seguimiento
+            </h4>
+          </div>
+          <span className="text-[11px] font-semibold text-slate-500 shrink-0 tabular-nums">
+            {tasaConversion != null ? `${tasaConversion.toFixed(1)}% conv.` : 'Prospección'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+          <div className="sm:col-span-5 flex flex-col items-start justify-center gap-2">
+            <div className="flex items-baseline gap-1 tabular-nums">
+              <span className="text-3xl md:text-4xl font-light tracking-tight text-slate-700">
+                {formato(prospectos)}
+              </span>
+              <span className="text-xs font-semibold text-slate-500">prospectos</span>
+            </div>
+
+            <div className="w-full rounded-xl border border-slate-100 bg-slate-50/70 p-2 flex items-center gap-3">
+              <AnilloPorcentajeCitas asistidas={citasAsistidas} citas={citas} color="#ea580c" tamano={72} />
+              <div className="min-w-0 space-y-0.5 text-xs">
+                <div className="font-bold text-slate-800">Cumplimiento de citas</div>
+                <div className="text-[11px] text-slate-500 tabular-nums">
+                  Asistidas: <strong>{formato(citasAsistidas)}</strong> / {formato(citas)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="sm:col-span-7">
+            <LienzoECharts option={opcionProspeccionECharts} height={138} />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 border-t border-slate-100 pt-2.5 text-center tabular-nums">
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+            <div className="text-[10px] font-semibold text-slate-500">Citas</div>
+            <strong className="text-xs font-extrabold text-[#1e3a5f]">{formato(citas)}</strong>
+          </div>
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+            <div className="text-[10px] font-semibold text-slate-500">Asistidas</div>
+            <strong className="text-xs font-extrabold text-[#1e3a5f]">{formato(citasAsistidas)}</strong>
+          </div>
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+            <div className="text-[10px] font-semibold text-slate-500">Pruebas</div>
+            <strong className="text-xs font-extrabold text-[#1e3a5f]">{formato(pruebasRealizadas)}</strong>
+          </div>
+          <div className="rounded-lg bg-slate-50 px-2 py-1.5">
+            <div className="text-[10px] font-semibold text-slate-500">% Asistencia</div>
+            <strong className="text-xs font-extrabold text-[#ea580c]">
+              {tasaAsistencia != null ? `${tasaAsistencia.toFixed(1)}%` : '—'}
+            </strong>
+          </div>
+        </div>
+      </article>
+    </div>
+  );
+}
+
+// Utilidad original compartida con el concentrado de asesores.
+function unirMapaNumerico(destino, origen) {
+  for (const [clave, valor] of Object.entries(origen || {})) {
+    if (valor && typeof valor === 'object' && !Array.isArray(valor)) {
+      destino[clave] = unirMapaNumerico({ ...(destino[clave] || {}) }, valor);
+    } else if (valor != null && Number.isFinite(Number(valor))) {
+      destino[clave] = Number(destino[clave] || 0) + Number(valor);
+    }
+  }
+  return destino;
+}
+
+function BloqueProcesosYActividadesAsesor({ asesor, data = null, salesforceCRM = null }) {
+  const metricas = useMemo(() => {
+    if (!asesor) {
+      return {
+        procesosTotal: 0,
+        procesosComercialesTotal: 0,
+        actividadesTotal: 0,
+        actividadesCompletadas: 0,
+        actividadesPendientes: 0,
+        actProcesosComercialesTotal: 0,
+        actProcesosComercialesCompletadas: 0,
+        actProcesosComercialesPendientes: 0,
+        etapasProcesos: [],
+        tiposActividades: [],
+        tiposActProcesosComerciales: [],
+      };
+    }
+
+    const nombreAsesor = asesor.nombre || '';
+    const agenciaAsesor = asesor.agencia || '';
+
+    const sfProc = filtrarRegistrosSFSuave(salesforceCRM?.procesos || [], nombreAsesor, agenciaAsesor);
+    const sfActPros = filtrarRegistrosSFSuave(salesforceCRM?.actProspectos || [], nombreAsesor, agenciaAsesor);
+    const sfActProc = filtrarRegistrosSFSuave(salesforceCRM?.actProcesos || [], nombreAsesor, agenciaAsesor);
+
+    const tieneSF = Boolean(
+      (salesforceCRM?.procesos?.length || 0) +
+      (salesforceCRM?.actProspectos?.length || 0) +
+      (salesforceCRM?.actProcesos?.length || 0)
+    );
+
+    const procesosComercialesTotal = tieneSF
+      ? sfProc.length
+      : Number(asesor.procesos_comerciales ?? asesor.sf_procesos ?? asesor.procesos ?? 0);
+
+    const procesosTotal = tieneSF
+      ? sfProc.length + Number(asesor.procesos || 0)
+      : Number(asesor.procesos ?? asesor.sf_procesos ?? asesor.procesos_comerciales ?? 0);
+
+    // V45: la meta comercial es completar actividades sin importar su tipo.
+    // El backend consolida por persona los contadores Salesforce (prospectos y procesos).
+    // NO usar `asesor.actividades`: corresponde a bitácora digital de otro módulo.
+    // Preferimos el agregado oficial para no perder actividades por paginación o
+    // por diferencias de nombres/agencias en las listas de detalle Salesforce.
+    const totalProspectosSF = Math.max(0, Number(asesor.sf_act_prospectos || 0));
+    const totalProcesosSF = Math.max(0, Number(asesor.sf_act_procesos || 0));
+    const cerradasProspectosSF = Math.min(totalProspectosSF, Math.max(0, Number(asesor.sf_act_prospectos_cerradas || 0)));
+    const cerradasProcesosSF = Math.min(totalProcesosSF, Math.max(0, Number(asesor.sf_act_procesos_cerradas || 0)));
+
+    const actividadesTotal = totalProspectosSF + totalProcesosSF;
+    const actividadesCompletadas = cerradasProspectosSF + cerradasProcesosSF;
+    const actividadesPendientes = actividadesTotal - actividadesCompletadas;
+
+    const actProcesosComercialesTotal = totalProcesosSF;
+    const actProcesosComercialesCompletadas = cerradasProcesosSF;
+    const actProcesosComercialesPendientes = totalProcesosSF - cerradasProcesosSF;
+
+    const mapaEtapas = Object.create(null);
+    if (tieneSF && sfProc.length) {
+      unirMapaNumerico(
+        mapaEtapas,
+        sumarDesgloseDesdeArreglo(
+          sfProc,
+          ['etapa', 'etapa_venta', 'etapa_proceso', 'fase', 'stage', 'estado'],
+          ['cantidad', 'total']
+        )
+      );
+    } else {
+      unirMapaNumerico(mapaEtapas, asesor.sf_etapas);
+      unirMapaNumerico(mapaEtapas, asesor.etapas_procesos);
+      unirMapaNumerico(mapaEtapas, asesor.sf_estados);
+    }
+    if (!Object.keys(mapaEtapas).length && (procesosTotal > 0 || procesosComercialesTotal > 0)) {
+      if (procesosComercialesTotal > 0) mapaEtapas['Procesos Comerciales'] = procesosComercialesTotal;
+      const otrosProc = Math.max(0, procesosTotal - procesosComercialesTotal);
+      if (otrosProc > 0) mapaEtapas['Otros Procesos'] = otrosProc;
+    }
+
+    const mapaTiposAct = Object.create(null);
+    if (tieneSF && (sfActPros.length || sfActProc.length)) {
+      unirMapaNumerico(
+        mapaTiposAct,
+        sumarDesgloseDesdeArreglo(
+          [...sfActPros, ...sfActProc],
+          ['tipo', 'tipo_actividad', 'actividad', 'canal', 'nombre'],
+          ['cantidad', 'total']
+        )
+      );
+    } else {
+      unirMapaNumerico(mapaTiposAct, asesor.tipos_actividad);
+      unirMapaNumerico(mapaTiposAct, asesor.sf_tipos_actividad);
+    }
+
+    const mapaTiposActProc = Object.create(null);
+    if (tieneSF && sfActProc.length) {
+      unirMapaNumerico(
+        mapaTiposActProc,
+        sumarDesgloseDesdeArreglo(
+          sfActProc,
+          ['tipo', 'tipo_actividad', 'actividad', 'etapa', 'nombre'],
+          ['cantidad', 'total']
+        )
+      );
+    } else {
+      unirMapaNumerico(mapaTiposActProc, asesor.sf_tipos_actividad);
+    }
+
+    return {
+      procesosTotal,
+      procesosComercialesTotal,
+      actividadesTotal,
+      actividadesCompletadas,
+      actividadesPendientes,
+      actProcesosComercialesTotal,
+      actProcesosComercialesCompletadas,
+      actProcesosComercialesPendientes,
+      etapasProcesos: Object.entries(mapaEtapas),
+      tiposActividades: Object.entries(mapaTiposAct),
+      tiposActProcesosComerciales: Object.entries(mapaTiposActProc),
+    };
+  }, [asesor, data, salesforceCRM]);
+
+  const pctAct =
+    metricas.actividadesTotal > 0
+      ? (metricas.actividadesCompletadas / metricas.actividadesTotal) * 100
+      : 0;
+
+  const pctActProcCom =
+    metricas.actProcesosComercialesTotal > 0
+      ? (metricas.actProcesosComercialesCompletadas / metricas.actProcesosComercialesTotal) * 100
+      : 0;
+
+  const opcionProcesosComerciales = useMemo(() => {
+    const items = metricas.etapasProcesos.filter(([, v]) => Number(v) > 0).sort((a, b) => Number(b[1]) - Number(a[1]));
+    if (!items.length) return null;
+    return {
+      animationDuration: 300,
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: '#001E50',
+        borderWidth: 0,
+        textStyle: { color: '#fff', fontSize: 11 },
+      },
+      grid: { top: 10, left: 8, right: 44, bottom: 6, containLabel: true },
+      xAxis: { type: 'value', show: false },
+      yAxis: {
+        type: 'category',
+        inverse: true,
+        data: items.map(([k]) => k),
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: '#1e3a5f', fontSize: 11, fontWeight: 600, width: 130, overflow: 'truncate' },
+      },
+      series: [{
+        type: 'bar',
+        barWidth: 14,
+        data: items.map(([, v], idx) => ({
+          value: Number(v),
+          itemStyle: { color: ['#d97706', '#2563eb', '#0891b2', '#059669'][idx % 4], borderRadius: [0, 4, 4, 0] },
+        })),
+        label: { show: true, position: 'right', color: '#1e3a5f', fontWeight: 'bold', fontSize: 11, formatter: p => formato(p.value) },
+      }],
+    };
+  }, [metricas.etapasProcesos]);
+
+  const opcionActividadesDona = useMemo(() => {
+    if (metricas.actividadesTotal <= 0) return null;
+    // El color refleja el ESTADO de cierre, nunca el tipo de actividad.
+    const datos = [
+      ['Completadas', metricas.actividadesCompletadas],
+      ['Pendientes', metricas.actividadesPendientes],
+    ].filter(([, v]) => Number(v) > 0);
+    return {
+      animationDuration: 300,
+      tooltip: { trigger: 'item', backgroundColor: '#001E50', borderWidth: 0, textStyle: { color: '#fff', fontSize: 11 } },
+      legend: { orient: 'vertical', right: 2, top: 'middle', itemWidth: 9, itemHeight: 9,
+        textStyle: { color: '#334155', fontSize: 10 } },
+      series: [{ type: 'pie', radius: ['52%', '76%'], center: ['33%', '50%'],
+        label: { show: false }, itemStyle: { borderRadius: 4, borderColor: '#fff', borderWidth: 2 },
+        data: datos.map(([name, value]) => ({ name, value: Number(value),
+          itemStyle: { color: name === 'Completadas' ? '#059669' : '#d97706' } })) }],
+    };
+  }, [metricas.actividadesTotal, metricas.actividadesCompletadas, metricas.actividadesPendientes]);
+
+  const opcionActProcesosComerciales = useMemo(() => {
+    // Todos los tipos participan: el único criterio es completada / pendiente.
+    const items = [
+      ['Completadas', metricas.actProcesosComercialesCompletadas],
+      ['Pendientes', metricas.actProcesosComercialesPendientes],
+    ].filter(([, v]) => Number(v) > 0);
+    if (!items.length) return null;
+    return {
+      animationDuration: 300,
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        backgroundColor: '#001E50',
+        borderWidth: 0,
+        textStyle: { color: '#fff', fontSize: 11 },
+      },
+      grid: { top: 10, left: 8, right: 44, bottom: 6, containLabel: true },
+      xAxis: { type: 'value', show: false },
+      yAxis: {
+        type: 'category',
+        inverse: true,
+        data: items.map(([k]) => k),
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { color: '#1e3a5f', fontSize: 11, fontWeight: 600, width: 130, overflow: 'truncate' },
+      },
+      series: [{
+        type: 'bar',
+        barWidth: 14,
+        data: items.map(([, v], idx) => ({
+          value: Number(v),
+          itemStyle: { color: idx === 0 ? '#059669' : '#d97706', borderRadius: [0, 4, 4, 0] },
+        })),
+        label: { show: true, position: 'right', color: '#1e3a5f', fontWeight: 'bold', fontSize: 11, formatter: p => formato(p.value) },
+      }],
+    };
+  }, [metricas.actProcesosComercialesCompletadas, metricas.actProcesosComercialesPendientes]);
+
+  return (
+    <section className="space-y-3 pt-1">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-1.5">
+        <div className="flex items-baseline gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Seguimiento</span>
+          <h3 className="font-vw-head text-lg md:text-xl font-extrabold text-[#1e3a5f]">
+            Procesos, Actividades y Procesos Comerciales
+          </h3>
+        </div>
+        <span className="text-[11px] text-slate-500 tabular-nums">
+          Procesos: {formato(metricas.procesosTotal)} · Actividades: {formato(metricas.actividadesTotal)} · Proc. Comerciales: {formato(metricas.procesosComercialesTotal)}
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-stretch">
+        <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <GitBranch size={15} className="text-amber-600 shrink-0" />
+              <h4 className="font-vw-head text-sm font-extrabold text-[#1e3a5f] truncate">
+                Procesos y Procesos Comerciales
+              </h4>
+            </div>
+            <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-xs font-extrabold text-amber-800 tabular-nums shrink-0">
+              {formato(metricas.procesosComercialesTotal)} / {formato(metricas.procesosTotal)}
+            </span>
+          </div>
+          <LienzoECharts option={opcionProcesosComerciales} height={155} vacio="Sin etapas de procesos registradas." />
+          <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-2 text-center tabular-nums">
+            <div className="rounded-lg bg-slate-50 px-2 py-1">
+              <span className="text-[10px] text-slate-500 block">Procesos</span>
+              <strong className="text-xs font-extrabold text-[#1e3a5f]">{formato(metricas.procesosTotal)}</strong>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-2 py-1">
+              <span className="text-[10px] text-slate-500 block">Proc. Comerciales</span>
+              <strong className="text-xs font-extrabold text-amber-700">{formato(metricas.procesosComercialesTotal)}</strong>
+            </div>
+          </div>
+        </article>
+
+        <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <ClipboardList size={15} className="text-cyan-600 shrink-0" />
+              <h4 className="font-vw-head text-sm font-extrabold text-[#1e3a5f] truncate">
+                Actividades · Salesforce
+              </h4>
+            </div>
+            <span className="rounded-lg bg-cyan-50 px-2 py-0.5 text-xs font-extrabold text-cyan-800 tabular-nums shrink-0">
+              {pctAct.toFixed(0)}% compl.
+            </span>
+          </div>
+          <div className="relative">
+            <LienzoECharts option={opcionActividadesDona} height={155} vacio="Sin actividades registradas." />
+            {metricas.actividadesTotal > 0 && (
+              <div className="pointer-events-none absolute inset-y-0 left-[33%] -translate-x-1/2 flex flex-col items-center justify-center text-center">
+                <span className="text-sm font-extrabold text-[#1e3a5f] tabular-nums leading-none">
+                  {formato(metricas.actividadesTotal)}
+                </span>
+                <span className="text-[9px] font-semibold text-slate-500 mt-0.5">Total</span>
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 border-t border-slate-100 pt-2 text-center tabular-nums">
+            <div className="rounded-lg bg-slate-50 px-1.5 py-1">
+              <span className="text-[10px] text-slate-500 block">Total</span>
+              <strong className="text-xs font-extrabold text-[#1e3a5f]">{formato(metricas.actividadesTotal)}</strong>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-1.5 py-1">
+              <span className="text-[10px] text-slate-500 block">Completadas</span>
+              <strong className="text-xs font-extrabold text-emerald-700">{formato(metricas.actividadesCompletadas)}</strong>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-1.5 py-1">
+              <span className="text-[10px] text-slate-500 block">Pendientes</span>
+              <strong className="text-xs font-extrabold text-amber-700">{formato(metricas.actividadesPendientes)}</strong>
+            </div>
+          </div>
+        </article>
+
+        <article className="min-w-0 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm flex flex-col justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />
+              <h4 className="font-vw-head text-sm font-extrabold text-[#1e3a5f] truncate">
+                Actividades · Procesos Comerciales (SF)
+              </h4>
+            </div>
+            <span className="rounded-lg bg-emerald-50 px-2 py-0.5 text-xs font-extrabold text-emerald-800 tabular-nums shrink-0">
+              {pctActProcCom.toFixed(0)}% compl.
+            </span>
+          </div>
+          <LienzoECharts option={opcionActProcesosComerciales} height={155} vacio="Sin actividades de procesos comerciales." />
+          <div className="grid grid-cols-3 gap-1.5 border-t border-slate-100 pt-2 text-center tabular-nums">
+            <div className="rounded-lg bg-slate-50 px-1.5 py-1">
+              <span className="text-[10px] text-slate-500 block">Total</span>
+              <strong className="text-xs font-extrabold text-[#1e3a5f]">{formato(metricas.actProcesosComercialesTotal)}</strong>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-1.5 py-1">
+              <span className="text-[10px] text-slate-500 block">Completadas</span>
+              <strong className="text-xs font-extrabold text-emerald-700">{formato(metricas.actProcesosComercialesCompletadas)}</strong>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-1.5 py-1">
+              <span className="text-[10px] text-slate-500 block">Pendientes</span>
+              <strong className="text-xs font-extrabold text-amber-700">{formato(metricas.actProcesosComercialesPendientes)}</strong>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+  );
+}
+
+function PanelAccionistaCompleto({ asesor, data = null, salesforceCRM = null, asesoresReferencia = [], estadoVN }) {
+  const puedeFinanzas = Boolean(estadoVN?.finanzas_permitidas);
+
+  const vnVolumen = estadoVN?.disponible ? Number(valorVN(asesor, 'vn_unidades', estadoVN) ?? 0) : null;
+  const vnIngresos = puedeFinanzas && estadoVN?.disponible ? valorVN(asesor, 'vn_ingresos', estadoVN) : null;
+  const vnUtilidad = puedeFinanzas && estadoVN?.disponible ? valorVN(asesor, 'vn_utilidad', estadoVN) : null;
+  const vnMargenPct =
+    vnUtilidad != null && vnIngresos != null && Number(vnIngresos) > 0
+      ? (Number(vnUtilidad) / Number(vnIngresos)) * 100
+      : null;
+
+  const vuVolumen = estadoVN?.usadosDisponible ? Number(valorVN(asesor, 'vu_unidades', estadoVN) ?? 0) : null;
+  const vuIngresos = puedeFinanzas && estadoVN?.usadosDisponible ? valorVN(asesor, 'vu_ingresos', estadoVN) : null;
+  const vuUtilidad = puedeFinanzas && estadoVN?.usadosDisponible ? valorVN(asesor, 'vu_utilidad', estadoVN) : null;
+  const vuMargenPct =
+    vuUtilidad != null && vuIngresos != null && Number(vuIngresos) > 0
+      ? (Number(vuUtilidad) / Number(vuIngresos)) * 100
+      : null;
+
+  const totalAvaluos = asesor?.avaluos != null ? Number(asesor.avaluos) : null;
+  const tomasCerradas = asesor?.tomas_cerradas != null ? Number(asesor.tomas_cerradas) : null;
+  const tomasVendidas = asesor?.tomas_vendidas != null ? Number(asesor.tomas_vendidas) : null;
+  const ingresosTomas =
+    puedeFinanzas && asesor?.tomas_ingresos != null
+      ? Number(asesor.tomas_ingresos)
+      : puedeFinanzas && asesor?.tomas_utilidad_bruta != null
+        ? Number(asesor.tomas_utilidad_bruta)
+        : null;
+
+  const crearOpcionBloque = (etiquetas, valores, colores, esDinero = false) => ({
+    animationDuration: 300,
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      backgroundColor: '#001E50',
+      borderWidth: 0,
+      textStyle: { color: '#fff', fontSize: 11 },
+      formatter: params => {
+        const p = Array.isArray(params) ? params[0] : params;
+        const v = Number(p?.value || 0);
+        return `<strong>${p.name}</strong><br/>${esDinero ? dinero(v) : formato(v)}`;
+      },
+    },
+    grid: { top: 18, left: 8, right: 8, bottom: 4, containLabel: true },
+    xAxis: {
+      type: 'category',
+      data: etiquetas,
+      axisLabel: { color: '#475569', fontSize: 10, fontWeight: 600 },
+      axisLine: { lineStyle: { color: '#cbd5e1' } },
+    },
+    yAxis: {
+      type: 'value',
+      splitLine: { lineStyle: { color: '#e2e8f0', type: 'dashed' } },
+      axisLabel: {
+        color: '#64748b',
+        fontSize: 9,
+        formatter: v => (esDinero ? `$${Math.round(Number(v) / 1000)}k` : formato(v)),
+      },
+    },
+    series: [{
+      type: 'bar',
+      barMaxWidth: 26,
+      data: valores.map((v, idx) => ({
+        value: Number(v || 0),
+        itemStyle: { color: colores[idx % colores.length], borderRadius: [4, 4, 0, 0] },
+      })),
+    }],
+  });
+
+  const opcionVn = useMemo(
+    () =>
+      crearOpcionBloque(
+        puedeFinanzas ? ['Volumen', 'Ingresos', 'Utilidad', 'Margen %'] : ['Volumen'],
+        puedeFinanzas ? [vnVolumen, vnIngresos, vnUtilidad, vnMargenPct] : [vnVolumen],
+        ['#1e3a5f', '#3b6e9c', '#2e7d67', '#4b6b88'],
+        false
+      ),
+    [puedeFinanzas, vnVolumen, vnIngresos, vnUtilidad, vnMargenPct]
+  );
+
+  const opcionVu = useMemo(
+    () =>
+      crearOpcionBloque(
+        puedeFinanzas ? ['Volumen', 'Ingresos', 'Utilidad', 'Margen %'] : ['Volumen'],
+        puedeFinanzas ? [vuVolumen, vuIngresos, vuUtilidad, vuMargenPct] : [vuVolumen],
+        ['#3b6e9c', '#2563eb', '#2e7d67', '#4b6b88'],
+        false
+      ),
+    [puedeFinanzas, vuVolumen, vuIngresos, vuUtilidad, vuMargenPct]
+  );
+
+  const opcionTomas = useMemo(
+    () =>
+      crearOpcionBloque(
+        puedeFinanzas ? ['Avalúos', 'Cerradas', 'Vendidas', 'Ingresos'] : ['Avalúos', 'Cerradas', 'Vendidas'],
+        puedeFinanzas ? [totalAvaluos, tomasCerradas, tomasVendidas, ingresosTomas] : [totalAvaluos, tomasCerradas, tomasVendidas],
+        ['#b07d2b', '#8c682b', '#2e7d67', '#4b6b88'],
+        false
+      ),
+    [puedeFinanzas, totalAvaluos, tomasCerradas, tomasVendidas, ingresosTomas]
+  );
+
+  return (
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 pb-1.5">
+        <div className="flex items-baseline gap-2">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Bloque principal</span>
+          <h3 className="font-vw-head text-lg md:text-xl font-extrabold text-[#1e3a5f]">Volumen e Ingresos</h3>
+        </div>
+        <span className="text-[11px] text-slate-500">Gráficas de desempeño por línea comercial</span>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-stretch">
+        <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+            <h4 className="font-vw-head text-sm font-extrabold text-[#1e3a5f] truncate">Autos Nuevos</h4>
+            <span className="rounded-lg bg-[#1e3a5f] px-2 py-0.5 text-xs font-extrabold text-white tabular-nums">
+              Uds {vnVolumen == null ? '—' : formato(vnVolumen)}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 text-xs tabular-nums">
+            <div className="rounded-lg bg-slate-50 px-2 py-1">
+              <span className="text-[10px] text-slate-500 block">Ingresos</span>
+              <strong className="text-[#3b6e9c] font-extrabold">{puedeFinanzas ? dinero(vnIngresos) : 'Restringido'}</strong>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-2 py-1">
+              <span className="text-[10px] text-slate-500 block">Utilidad ({puedeFinanzas && vnMargenPct != null ? `${vnMargenPct.toFixed(1)}%` : '—'})</span>
+              <strong className="text-[#2e7d67] font-extrabold">{puedeFinanzas ? dinero(vnUtilidad) : 'Restringido'}</strong>
+            </div>
+          </div>
+          <LienzoECharts option={opcionVn} height={135} />
+        </article>
+
+        <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+            <h4 className="font-vw-head text-sm font-extrabold text-[#1e3a5f] truncate">Autos Usados</h4>
+            <span className="rounded-lg bg-[#3b6e9c] px-2 py-0.5 text-xs font-extrabold text-white tabular-nums">
+              Uds {vuVolumen == null ? '—' : formato(vuVolumen)}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 text-xs tabular-nums">
+            <div className="rounded-lg bg-slate-50 px-2 py-1">
+              <span className="text-[10px] text-slate-500 block">Ingresos</span>
+              <strong className="text-[#3b6e9c] font-extrabold">{puedeFinanzas ? dinero(vuIngresos) : 'Restringido'}</strong>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-2 py-1">
+              <span className="text-[10px] text-slate-500 block">Utilidad ({puedeFinanzas && vuMargenPct != null ? `${vuMargenPct.toFixed(1)}%` : '—'})</span>
+              <strong className="text-[#2e7d67] font-extrabold">{puedeFinanzas ? dinero(vuUtilidad) : 'Restringido'}</strong>
+            </div>
+          </div>
+          <LienzoECharts option={opcionVu} height={135} />
+        </article>
+
+        <article className="min-w-0 rounded-xl border border-slate-200 bg-white p-3 shadow-sm flex flex-col justify-between gap-2">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5">
+            <h4 className="font-vw-head text-sm font-extrabold text-[#1e3a5f] truncate">Trade Off</h4>
+            <span className="rounded-lg bg-[#b07d2b] px-2 py-0.5 text-xs font-extrabold text-white tabular-nums">
+              Avalúos {totalAvaluos == null ? '—' : formato(totalAvaluos)}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 text-xs tabular-nums">
+            <div className="rounded-lg bg-slate-50 px-2 py-1">
+              <span className="text-[10px] text-slate-500 block">Cerradas / Vendidas</span>
+              <strong className="text-[#1e3a5f] font-extrabold">{formato(tomasCerradas)} / {formato(tomasVendidas)}</strong>
+            </div>
+            <div className="rounded-lg bg-slate-50 px-2 py-1">
+              <span className="text-[10px] text-slate-500 block">Ingresos</span>
+              <strong className="text-[#2e7d67] font-extrabold">{puedeFinanzas ? dinero(ingresosTomas) : 'Restringido'}</strong>
+            </div>
+          </div>
+          <LienzoECharts option={opcionTomas} height={135} />
+        </article>
+      </div>
+
+      <BloqueProcesosYActividadesAsesor asesor={asesor} data={data} salesforceCRM={salesforceCRM} />
+      <TarjetasInferioresFicha asesor={asesor} />
+    </section>
+  );
+}
+
+const sumarDesgloseDesdeArreglo = (arr, camposClave, camposValor = ['cantidad', 'total', 'valor']) => {
+  const mapa = Object.create(null);
+  if (!Array.isArray(arr)) return mapa;
+  for (const fila of arr) {
+    if (!fila || typeof fila !== 'object') continue;
+    const rawEtiqueta = leerCampoFlexible(fila, camposClave, '');
+    const etiqueta = String(rawEtiqueta || '').trim() || 'Sin clasificar';
+    let peso = 1;
+    for (const cv of camposValor) {
+      const num = numeroSeguro(fila[cv]);
+      if (num != null && num > 0) {
+        peso = num;
+        break;
+      }
+    }
+    mapa[etiqueta] = (mapa[etiqueta] || 0) + peso;
+  }
+  return mapa;
+};
+
+const contarCompletadasEnArreglo = arr => {
+  if (!Array.isArray(arr)) return 0;
+  return arr.reduce((acc, fila) => acc + (esRegistroCompletadoSF(fila) ? 1 : 0), 0);
+};
+
+
+
+// V43: canales de Salesforce por asesor, mismos grupos que analitica.py.
+// No se mezclan con ExpedienteDigital: son orígenes y totales independientes.
+const CLAVES_CANAL_DIGITAL = ['medios digitales importador','sitio web concesionario','facebook',
+ 'whatsapp','medios digitales concesionario','correo electronico','instagram',
+ 'chat sitio web concesionario','correo electronico importador','twitter','digital','web'];
+const normalizarCanalSF = valor => String(valor || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+const grupoCanalSF = valor => {
+  const n=normalizarCanalSF(valor);
+  if (n === 'piso') return 'Piso';
+  if (['cambaceo','cartera'].includes(n) || n.includes('recomend')) return 'Tradicional';
+  if (CLAVES_CANAL_DIGITAL.some(k=>n.includes(k))) return 'Digital';
+  return 'Otros / Sin canal';
+};
+// V44: dos fuentes claramente separadas. No sumar ni deduplicar CRM y SF entre sí.
+// El backend V40 provee prospectos_por_canal (ExpedienteDigital) y V43 sf_canales (Salesforce).
+function GraficaCanalesPorFuente({titulo, subtitulo, mapa, totalEsperado, disponible, avisoNoDisponible}) {
+  const [vista,setVista]=useState('detalle');
+  const detalle=useMemo(()=>{
+    if (!disponible || !mapa || typeof mapa !== 'object' || Array.isArray(mapa)) return [];
+    return Object.entries(mapa)
+      .map(([nombre,cantidad])=>[String(nombre||'Sin registrar').trim()||'Sin registrar',Number(cantidad)])
+      .filter(([,cantidad])=>Number.isFinite(cantidad)&&cantidad>0)
+      .sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'es'));
+  },[disponible,mapa]);
+  const grupos=useMemo(()=>{
+    const gruposAcumulados={Digital:0,Piso:0,Tradicional:0,'Otros / Sin canal':0};
+    for (const [canal,cantidad] of detalle) gruposAcumulados[grupoCanalSF(canal)]+=cantidad;
+    return Object.entries(gruposAcumulados).filter(([,cantidad])=>cantidad>0);
+  },[detalle]);
+  const filas=vista==='grupos'?grupos:detalle;
+  const total=detalle.reduce((s,[,cantidad])=>s+cantidad,0);
+  const color=['#001e50','#0176d3','#3b82f6','#64748b'];
+  const opciones={
+    grid:{left:145,right:40,top:12,bottom:28,containLabel:false},
+    tooltip:{trigger:'axis',axisPointer:{type:'shadow'},valueFormatter:v=>formato(v)},
+    xAxis:{type:'value',min:0,minInterval:1,axisLabel:{fontSize:10,color:'#64748b'},splitLine:{lineStyle:{type:'dashed',color:'#e2e8f0'}}},
+    yAxis:{type:'category',inverse:true,data:filas.map(([nombre])=>nombre.length>23?nombre.slice(0,22)+'…':nombre),axisLabel:{fontSize:10,color:'#475569'},axisTick:{show:false}},
+    series:[{type:'bar',barMaxWidth:23,data:filas.map(([,cantidad],i)=>({value:cantidad,itemStyle:{color:color[i%color.length],borderRadius:[0,5,5,0]}})),label:{show:true,position:'right',formatter:p=>formato(p.value),fontSize:10}}],
+    animationDuration:250
+  };
+  return <div className="min-w-0 rounded-lg border border-slate-200 bg-white p-3">
+    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-2">
+      <div className="min-w-0"><h4 className="text-xs font-bold text-[#001e50]">{titulo}</h4>
+        <p className="text-[10px] text-slate-500">{subtitulo}</p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px] tabular-nums text-slate-500">{disponible?`${formato(total)} prospectos`:'—'}</span>
+        <div className="flex rounded-md border border-slate-200 p-0.5">
+          {['grupos','detalle'].map(t=><button key={t} type="button" onClick={()=>setVista(t)} aria-pressed={vista===t}
+            className={`rounded px-2 py-1 text-[10px] font-semibold ${vista===t?'bg-[#0176d3] text-white':'text-slate-500'}`}>{t==='grupos'?'3 grupos':'Detalle'}</button>)}
+        </div>
+      </div>
+    </div>
+    {!disponible?<p className="py-6 text-xs text-amber-700">{avisoNoDisponible}</p>
+      :filas.length?<LienzoECharts option={opciones} height={Math.max(230,filas.length*33+65)}/>
+      :<p className="py-6 text-xs text-slate-500">Sin prospectos de esta fuente para este asesor y periodo.</p>}
+    {disponible && Number.isFinite(Number(totalEsperado)) && total!==Number(totalEsperado) &&
+      <p className="mt-2 text-[10px] text-amber-700">La suma por canal ({formato(total)}) difiere del total de la fuente ({formato(totalEsperado)}). Revisar atribución y filtros.</p>}
+  </div>;
+}
+function ProspectosPorCanalIsrael({asesor,estadoSF,preliminar=false}) {
+  // vista rápida no incluye Salesforce; evitar mostrar 0 como definitivo.
+  const datosCRM=asesor?.prospectos_por_canal;
+  const disponibleCRM=!preliminar && datosCRM && typeof datosCRM==='object' && !Array.isArray(datosCRM);
+  const disponibleSF=!preliminar && Boolean(estadoSF?.disponible && estadoSF?.permitido) && asesor?.sf_canales && typeof asesor.sf_canales==='object' && !Array.isArray(asesor.sf_canales);
+  return <section className="mt-4 rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+    <header className="mb-3 border-b border-slate-100 pb-2">
+      <h3 className="text-sm font-extrabold text-[#1e3a5f]">Prospectos por canal</h3>
+      <p className="text-[10px] text-slate-500">Desglose independiente por fuente · asesor y periodo seleccionados. Los totales no se suman entre fuentes.</p>
+    </header>
+    <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+      <GraficaCanalesPorFuente titulo="Prospectos Digitales" subtitulo="CRM · ExpedienteDigital · canal de contacto"
+        mapa={datosCRM} totalEsperado={asesor?.prospectos} disponible={Boolean(disponibleCRM)}
+        avisoNoDisponible={preliminar?'Cargando desglose completo de prospectos digitales…':'El backend no devolvió el desglose digital para esta sesión.'}/>
+      <GraficaCanalesPorFuente titulo="Prospectos Salesforce" subtitulo="Salesforce · Prospecto · canal de captación"
+        mapa={asesor?.sf_canales} totalEsperado={asesor?.sf_prospectos} disponible={Boolean(disponibleSF)}
+        avisoNoDisponible={preliminar?'Cargando desglose completo de Salesforce…':estadoSF?.permitido===false?'Fuente Salesforce disponible solo para administradores autorizados.':'El desglose de Salesforce no está disponible para esta sesión.'}/>
+    </div>
+  </section>;
+}
+return { PanelAccionistaCompleto, ProspectosPorCanalIsrael };
+})();
