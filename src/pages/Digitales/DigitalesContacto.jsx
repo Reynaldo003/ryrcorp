@@ -2690,7 +2690,6 @@ export default function DigitalesContacto() {
         scope: "recientes",
         before: "",
         before_id: "",
-        before_prioridad: 0,
         hasMore: true,
     });
     const [filterCounts, setFilterCounts] = useState({
@@ -2872,10 +2871,6 @@ export default function DigitalesContacto() {
             return true;
         })
             .sort((a, b) => {
-                // Mismo orden principal que PostgreSQL: primero citas próximas.
-                const pa = Number(a.prioridad_chat || 0);
-                const pb = Number(b.prioridad_chat || 0);
-                if (pa !== pb) return pb - pa;
                 const ta = Date.parse(a.last?.timestamp || a.manual_created_at || "") || 0;
                 const tb = Date.parse(b.last?.timestamp || b.manual_created_at || "") || 0;
                 if (ta !== tb) return tb - ta;
@@ -2938,7 +2933,6 @@ export default function DigitalesContacto() {
             scope: "recientes",
             before: "",
             before_id: "",
-            before_prioridad: 0,
             hasMore: true,
         };
         setProspecto(null);
@@ -3033,7 +3027,6 @@ export default function DigitalesContacto() {
             : (actual.scope || (busqueda ? "busqueda" : "recientes"));
         const before = reset ? "" : (actual.before || "");
         const beforeId = reset ? "" : (actual.before_id || "");
-        const beforePrioridad = reset ? 0 : Number(actual.before_prioridad || 0);
         const requestId = chatsRequestRef.current + 1;
         chatsRequestRef.current = requestId;
 
@@ -3046,7 +3039,6 @@ export default function DigitalesContacto() {
             scope,
             before,
             before_id: beforeId,
-            before_prioridad: beforePrioridad,
             solo_no_leidos: filtro === "no_leidos" ? 1 : 0,
             filtro_chat: filtro,
             incluir_conteos: 0,
@@ -3089,7 +3081,6 @@ export default function DigitalesContacto() {
             scope: siguienteScope || scope,
             before: paginacion.before || "",
             before_id: paginacion.before_id || "",
-            before_prioridad: Number(paginacion.before_prioridad || 0),
             hasMore: tieneMas,
         };
         setChatsHasMore(tieneMas);
