@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronLeft, ChevronRight, Eye, FileDown, Search, X } from "lucide-react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowUp, Check, ChevronLeft, ChevronRight, Eye, FileDown, Save, Search, X } from "lucide-react";
 import ExcelColumnFilter from "./ExcelColumnFilter";
 import { MONTH_KEYS, pageInfo } from "./comisionesPagination";
 import { formatCommissionCell } from "./comisionesFormat";
@@ -14,9 +14,40 @@ function groupColumns(columns) {
   }, []);
 }
 
-export default function ComisionesTable({ rows, columns, selectedId, onSelect, onInvoice, onBack, tableState, setTableState, agencyCatalog = [], advisorCatalog = [], onAgencyChange, onPeriodChange, totalCount, loading }) {
+const conceptBlocks = {
+  "Comisión base e incentivos": "base",
+  Financiamiento: "financiamiento",
+  Accesorios: "adicionales",
+  "Seguros y garantías": "adicionales",
+  "Bonos y ajustes": "ajustes",
+};
+
+function sanitizeTableNumber(value) {
+  let text = String(value ?? "").replace(/[^\d.,]/g, "");
+  if (text.includes(",") && text.includes(".")) text = text.replaceAll(",", "");
+  else text = text.replaceAll(",", ".");
+  const dot = text.indexOf(".");
+  return dot >= 0 ? `${text.slice(0, dot)}.${text.slice(dot + 1).replaceAll(".", "").slice(0, 2)}` : text;
+}
+
+function formatTableInput(value, format) {
+  if (value === "" || value === null || value === undefined) return "";
+  if (format === "money") return new Intl.NumberFormat("es-MX", { style: "currency", currency: "MXN", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(value) || 0);
+  if (format === "percent") return `${new Intl.NumberFormat("es-MX", { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(value) || 0)}%`;
+  return String(value);
+}
+
+function EditableTableField({ value, format, disabled, onChange }) {
+  const [focused, setFocused] = useState(false);
+  const numeric = format === "money" || format === "percent";
+  return <input value={focused || !numeric ? value : formatTableInput(value, format)} disabled={disabled} placeholder="Captura un valor" inputMode={numeric ? "decimal" : undefined} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={event => onChange?.(numeric ? sanitizeTableNumber(event.target.value) : event.target.value)} />;
+}
+
+export default function ComisionesTable({ rows, columns, selectedId, onSelect, onBack, tableState, setTableState, agencyCatalog = [], advisorCatalog = [], onAgencyChange, onPeriodChange, totalCount, loading, onFieldChange, onSaveCommission, saving }) {
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [reportsOpen, setReportsOpen] = useState(false);
+  const tableScrollRef = useRef(null);
+  const [visibleWidth, setVisibleWidth] = useState(0);
   const state = tableState;
   const defaultColumnsRef = useRef([...state.visibleColumns]);
   const patch = values => setTableState(current => ({ ...current, ...(!("columnFilters" in values) && Object.keys(values).some(key => ["search", "advisor", "agency", "period", "unitType", "page", "pageSize", "sortKey"].includes(key)) ? { columnFilters: {} } : {}), ...values }));
@@ -25,6 +56,16 @@ export default function ComisionesTable({ rows, columns, selectedId, onSelect, o
   const visibleColumns = columns.filter(item => state.visibleColumns.includes(item.key) || item.locked);
   const groups = groupColumns(visibleColumns);
   const hasFilters = Boolean(state.search || state.agency || state.advisor || state.period || state.unitType || Object.values(state.columnFilters || {}).some(Boolean));
+
+  useEffect(() => {
+    const node = tableScrollRef.current;
+    if (!node) return undefined;
+    const updateWidth = () => setVisibleWidth(node.clientWidth);
+    updateWidth();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(updateWidth) : null;
+    observer?.observe(node);
+    return () => observer?.disconnect();
+  }, []);
 
   const filteredRows = useMemo(() => {
     return rows.filter(row => {
@@ -100,7 +141,28 @@ export default function ComisionesTable({ rows, columns, selectedId, onSelect, o
     </div>
 
     <div className="cm-data-legend"><span className="automatic">Automático</span><span className="manual">Manual</span><span className="calculated">Calculado</span><em>{loading ? "Cargando página…" : `${rows.length} cargadas · ${filteredRows.length} visibles en esta página`}</em></div>
-    <div className="cm-full-table-scroll"><table><thead><tr className="categories">{groups.map((group, index) => <th key={`${group.category}-${index}`} colSpan={group.count}>{group.category}</th>)}</tr><tr>{visibleColumns.map(item => <th key={item.key} className={`${item.key === "vendedor" ? "sticky-column" : ""} source-${item.source}`}><span><button className="cm-table-sort" disabled={loading} onClick={() => toggleSort(item.key)}>{item.label}{state.sortKey === item.key ? state.sortDirection === "asc" ? <ArrowUp /> : <ArrowDown /> : null}</button><ExcelColumnFilter label={`${item.label} (página actual)`} values={rows.map(row => formatCommissionCell(row[item.key], item.format))} selected={(state.columnFilters || {})[item.key] || null} onApply={value => patch({ columnFilters: { ...(state.columnFilters || {}), [item.key]: value } })} /></span></th>)}</tr></thead><tbody>{pagedRows.map(row => <tr key={row.id} className={row.id === selectedId ? "selected" : ""} onClick={() => { if (!loading) { onSelect(row); onInvoice?.(row); } }}>{visibleColumns.map(item => { const empty = row[item.key] === "" || row[item.key] === null || row[item.key] === undefined; return <td key={item.key} className={`${item.key === "vendedor" ? "sticky-column" : ""} source-${item.source} ${empty ? "empty" : ""}`}>{item.key === "factura" ? <button className="cm-invoice-link" onClick={event => { event.stopPropagation(); onInvoice?.(row); }}>{formatCommissionCell(row[item.key], item.format)}</button> : formatCommissionCell(row[item.key], item.format)}</td>; })}</tr>)}</tbody></table></div>
+    <div ref={tableScrollRef} className="cm-full-table-scroll"><table><thead><tr className="categories">{groups.map((group, index) => <th key={`${group.category}-${index}`} colSpan={group.count}>{group.category}</th>)}</tr><tr>{visibleColumns.map(item => <th key={item.key} className={`${item.key === "vendedor" ? "sticky-column" : ""} source-${item.source}`}><span><button className="cm-table-sort" disabled={loading} onClick={() => toggleSort(item.key)}>{item.label}{state.sortKey === item.key ? state.sortDirection === "asc" ? <ArrowUp /> : <ArrowDown /> : null}</button><ExcelColumnFilter label={`${item.label} (página actual)`} values={rows.map(row => formatCommissionCell(row[item.key], item.format))} selected={(state.columnFilters || {})[item.key] || null} onApply={value => patch({ columnFilters: { ...(state.columnFilters || {}), [item.key]: value } })} /></span></th>)}</tr></thead><tbody>{pagedRows.map(row => {
+      const selected = row.id === selectedId;
+      const detailGroups = columns.reduce((result, item) => {
+        if (["vendedor", "factura", "cliente", "agencia"].includes(item.key)) return result;
+        if (result.some(group => group.items.some(field => field.key === item.key))) return result;
+        const last = result.at(-1);
+        if (last?.category === item.category) last.items.push(item);
+        else result.push({ category: item.category, items: [item] });
+        return result;
+      }, []);
+      return <Fragment key={row.id}>
+        <tr className={selected ? "selected" : ""} onClick={() => { if (!loading) onSelect(row); }}>{visibleColumns.map(item => { const empty = row[item.key] === "" || row[item.key] === null || row[item.key] === undefined; return <td key={item.key} className={`${item.key === "vendedor" ? "sticky-column" : ""} source-${item.source} ${empty ? "empty" : ""}`}>{formatCommissionCell(row[item.key], item.format)}</td>; })}</tr>
+        {selected && <tr className="cm-full-detail-row"><td colSpan={visibleColumns.length}><div className="cm-full-detail-inner" style={visibleWidth ? { width: `${visibleWidth}px` } : undefined}>
+          <div className="cm-full-detail-list">{detailGroups.map(group => <section key={group.category}><h4>{group.category}{conceptBlocks[group.category] && <label className="cm-full-concept-check"><input type="checkbox" checked={row._aplica?.[conceptBlocks[group.category]] !== false} disabled={saving || row.estatusLiquidacion === "Validada"} onChange={event => onFieldChange?.("_aplica", { [conceptBlocks[group.category]]: event.target.checked })} /> Aplica{conceptBlocks[group.category] === "adicionales" && <small>Productos adicionales</small>}</label>}</h4><div>{group.items.map(item => {
+          const editable = item.source === "manual";
+          const disabled = saving || row.estatusLiquidacion === "Validada" || row._aplica?.[conceptBlocks[group.category]] === false;
+          const value = (editable ? row[item.key] : row._preview?.[item.key] ?? row[item.key]) ?? "";
+          const options = item.key === "tipoFin" ? ["Crédito", "Contado"] : item.key === "seguro" ? ["Sí", "No"] : null;
+          return <article key={item.key} className={`source-${item.source} ${editable ? "is-editable" : ""}`}><small>{item.label}</small>{editable && options ? <select aria-label={item.label} value={value} disabled={disabled} onChange={event => onFieldChange?.(item.key, event.target.value, item.format)}><option value="">Selecciona</option>{options.map(option => <option key={option}>{option}</option>)}</select> : editable ? <EditableTableField value={value} format={item.format} disabled={disabled} onChange={nextValue => onFieldChange?.(item.key, nextValue, item.format)} /> : <b title="Calculado automáticamente">{formatTableInput(value, item.format) || "Pendiente"}</b>}</article>;
+        })}</div></section>)}</div><div className="cm-full-detail-actions"><span>Los campos manuales pueden editarse antes de guardar.</span><button type="button" disabled={saving || !onSaveCommission} onClick={onSaveCommission}><Save />{saving ? "Guardando…" : "Guardar valores"}</button></div></div></td></tr>}
+      </Fragment>;
+    })}</tbody></table></div>
     <footer className="cm-full-table-footer"><span>Mostrando {pagination.from}–{pagination.to} de {totalCount}</span><div><button aria-label="Página anterior de comisiones" disabled={loading || page === 1} onClick={() => patch({ page: page - 1 })}><ChevronLeft /></button><b>Página {page} de {pagination.pages}</b><button aria-label="Página siguiente de comisiones" disabled={loading || page >= pagination.pages} onClick={() => patch({ page: page + 1 })}><ChevronRight /></button></div></footer>
     <ExportReportModal isOpen={reportsOpen} onClose={() => setReportsOpen(false)} moduleName="Gestión de Comisiones" storageKey="gestion-comisiones" currentFilters={{ search: state.search, agency: state.agency, advisor: "", unitType: state.unitType }} filterDefinitions={reportFilters} currentColumns={visibleColumns} availableColumns={columns} totalRecords={filteredRows.length} formats={["excel", "pdf"]} sectionOptions={[{ key: "table", label: "Tabla de datos", description: "Detalle de comisiones con las columnas seleccionadas.", defaultSelected: true }]} chartOptions={[]} onGenerate={generateReport} />
   </section>;
