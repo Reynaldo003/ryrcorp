@@ -324,6 +324,17 @@ function normalizeText(value) {
         .replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
+function nombrePlantillaRecontactoSugerido(tema) {
+    const base = normalizeText(tema).replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+    const hoy = new Date();
+    const sello = `${hoy.getFullYear()}${String(hoy.getMonth() + 1).padStart(2, "0")}${String(hoy.getDate()).padStart(2, "0")}`;
+    return `recontacto_ia_${base || "seguimiento"}_${sello}`;
+}
+
+function sanitizarNombrePlantilla(value) {
+    return String(value || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+/, "").slice(0, 512);
+}
+
 // La derivación automática de bandeja/estado (VIN, folio, PDF, plazo) está
 // centralizada en "./estadosProspecto" (estadoAutomaticoBandeja).
 
@@ -2602,6 +2613,7 @@ export default function DigitalesContacto() {
     const [recontactoContexto, setRecontactoContexto] = useState("");
     const [recontactoMensajeEditado, setRecontactoMensajeEditado] = useState("");
     const [recontactoPlantillaEditada, setRecontactoPlantillaEditada] = useState("");
+    const [recontactoNombrePlantilla, setRecontactoNombrePlantilla] = useState("");
     const [recontactoConfirmacionMeta, setRecontactoConfirmacionMeta] = useState(false);
     const [recontactoMetaCargando, setRecontactoMetaCargando] = useState(false);
     const [recontactoMeta, setRecontactoMeta] = useState(null);
@@ -2633,6 +2645,7 @@ export default function DigitalesContacto() {
     // Templates state (en dropdown)
     const [tplSelected, setTplSelected] = useState(null);
     const [tplDraft, setTplDraft] = useState({});
+    const [tplSearch, setTplSearch] = useState("");
     const [templatesDisponibles, setTemplatesDisponibles] = useState([]);
     const [loadingTemplates, setLoadingTemplates] = useState(false);
     const [templatesError, setTemplatesError] = useState("");
@@ -2723,6 +2736,21 @@ export default function DigitalesContacto() {
         for (const t of templatesDisponibles || []) { if (t?.key) map.set(t.key, t); }
         return map;
     }, [templatesDisponibles]);
+
+    const templatesFiltradas = useMemo(() => {
+        const termino = normalizeText(tplSearch);
+        if (!termino) return templatesDisponibles;
+        return (templatesDisponibles || []).filter((template) => {
+            const texto = normalizeText([
+                template.title,
+                template.key,
+                template.category,
+                template.help,
+                template.idioma || template.language,
+            ].filter(Boolean).join(" "));
+            return texto.includes(termino);
+        });
+    }, [templatesDisponibles, tplSearch]);
 
     const activeChat = useMemo(() => {
         if (!activeTel) return null;
@@ -4014,12 +4042,14 @@ export default function DigitalesContacto() {
             setShowTemplatesDropdown(false);
             setTplSelected(null);
             setTplDraft({});
+            setTplSearch("");
             setTemplatesError("");
             return;
         }
 
         setTplSelected(null);
         setTplDraft({});
+        setTplSearch("");
         setTemplatesError("");
         setOpenEmoji(false);
         setShowQuickBubblesDropdown(false);
@@ -5844,6 +5874,7 @@ export default function DigitalesContacto() {
             setRecontactoPropuesta(datos);
             setRecontactoMensajeEditado(String(datos.mensaje || ""));
             setRecontactoPlantillaEditada(String(datos.plantilla || ""));
+            setRecontactoNombrePlantilla(nombrePlantillaRecontactoSugerido(datos.tema));
             setRecontactoConfirmacionMeta(false);
             setRecontactoMeta(null);
         } catch (error) {
@@ -5863,6 +5894,7 @@ export default function DigitalesContacto() {
         setRecontactoContexto("");
         setRecontactoMensajeEditado("");
         setRecontactoPlantillaEditada("");
+        setRecontactoNombrePlantilla("");
         setRecontactoConfirmacionMeta(false);
         setRecontactoMeta(null);
         setRecontactoConsentFuente("");
@@ -5883,6 +5915,7 @@ export default function DigitalesContacto() {
                     setRecontactoPropuesta({ resumen: s.resumen, tema: s.tema, objetivo: s.objetivo, mensajes_analizados: "—" });
                     setRecontactoMensajeEditado(s.mensaje || "");
                     setRecontactoPlantillaEditada(s.plantilla || "");
+                    setRecontactoNombrePlantilla(s.name || "");
                     setRecontactoMeta({
                         name: s.name, status: s.meta_estado || s.status, estado: s.estado,
                         id: s.meta_id, error: s.error, wa_message_id: s.wa_message_id
@@ -5900,12 +5933,17 @@ export default function DigitalesContacto() {
         if (!texto.includes("{{1}}") || !texto.includes("{{2}}") || texto.length > 1024) {
             setRecontactoError("La plantilla debe incluir {{1}} y {{2}}, con máximo 1024 caracteres."); return;
         }
+        const nombrePlantilla = sanitizarNombrePlantilla(recontactoNombrePlantilla).trim();
+        if (!/^[a-z0-9_]{3,512}$/.test(nombrePlantilla)) {
+            setRecontactoError("El nombre de la plantilla debe tener al menos 3 caracteres y usar solo minúsculas, números y guiones bajos."); return;
+        }
         setRecontactoConfirmacionMeta(false);
         setRecontactoError("");
         setRecontactoMetaCargando(true);
         try {
             const response = await api.post("/digitales/contacto/recontacto-ia/solicitud/", {
                 telefono: activeTel, numero_asesor: numeroAsesorActivo, plantilla: texto,
+                nombre_plantilla: nombrePlantilla,
                 objetivo: recontactoObjetivo, tema: recontactoPropuesta.tema,
                 resumen: recontactoPropuesta.resumen, mensaje: recontactoMensajeEditado,
                 autoenvio_solicitado: true,
@@ -6814,11 +6852,27 @@ export default function DigitalesContacto() {
                                                                 {tplSelected ? `Plantilla: ${tplSelected.title || tplSelected.key}` : "Plantillas"}
                                                             </span>
                                                         </div>
-                                                        <button type="button" onClick={() => { setShowTemplatesDropdown(false); setTplSelected(null); setTplDraft({}); setTemplatesError(""); }}
+                                                        <button type="button" onClick={() => { setShowTemplatesDropdown(false); setTplSelected(null); setTplDraft({}); setTplSearch(""); setTemplatesError(""); }}
                                                             className="inline-flex h-6 w-6 items-center justify-center rounded-full text-slate-400 hover:bg-neutral-100 transition">
                                                             <X className="h-3.5 w-3.5" />
                                                         </button>
                                                     </div>
+
+                                                    {!tplSelected ? (
+                                                        <div className="border-b border-black/5 px-3 py-2">
+                                                            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 transition focus-within:border-[#1746D1]/50 focus-within:ring-2 focus-within:ring-[#1746D1]/10">
+                                                                <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                                                <input value={tplSearch} onChange={(e) => setTplSearch(e.target.value)}
+                                                                    placeholder="Buscar plantilla…" aria-label="Buscar plantilla"
+                                                                    className="w-full bg-transparent text-xs font-semibold text-[#131E5C] outline-none placeholder:font-semibold placeholder:text-slate-400" />
+                                                                {tplSearch ? (
+                                                                    <button type="button" onClick={() => setTplSearch("")} aria-label="Limpiar búsqueda" className="shrink-0 text-slate-400 hover:text-slate-600">
+                                                                        <X className="h-3.5 w-3.5" />
+                                                                    </button>
+                                                                ) : null}
+                                                            </div>
+                                                        </div>
+                                                    ) : null}
 
                                                     <div className="max-h-[calc(100dvh-180px)] overflow-y-auto sm:max-h-80">
                                                         {!tplSelected ? (
@@ -6829,8 +6883,10 @@ export default function DigitalesContacto() {
                                                                 <div className="m-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{templatesError}</span></div>
                                                             ) : templatesDisponibles.length === 0 ? (
                                                                 <div className="px-4 py-6 text-center text-xs font-semibold text-slate-400">No hay plantillas disponibles.</div>
+                                                            ) : templatesFiltradas.length === 0 ? (
+                                                                <div className="px-4 py-6 text-center text-xs font-semibold text-slate-400">No hay plantillas que coincidan con "{tplSearch.trim()}".</div>
                                                             ) : (
-                                                                templatesDisponibles.map((template) => (
+                                                                templatesFiltradas.map((template) => (
                                                                     <button key={`${template.key}-${template.idioma || template.language || "x"}`} type="button" onClick={() => pickTemplate(template)}
                                                                         className="w-full border-b border-black/5 px-4 py-3 text-left last:border-0 hover:bg-neutral-50 transition">
                                                                         <div className="text-xs font-extrabold text-[#131E5C]">{template.title || template.key}</div>
@@ -7996,6 +8052,17 @@ export default function DigitalesContacto() {
                                     <p className="mt-1 text-right text-[11px] text-slate-500">{recontactoPlantillaEditada.length}/1024 caracteres</p>
                                     <p className="mt-1 text-xs text-slate-500">{'{{1}}'} = nombre; {'{{2}}'} = tema. Requiere registro y aprobación de Meta antes de enviarse.</p>
                                 </div>
+                                {!recontactoMeta ? (
+                                    <div>
+                                        <label htmlFor="recontacto-nombre-plantilla" className="mb-1 block text-xs font-extrabold uppercase text-slate-500">Nombre con el que se guardará la plantilla</label>
+                                        <input id="recontacto-nombre-plantilla" type="text" value={recontactoNombrePlantilla}
+                                            maxLength={512} placeholder="ej. recontacto_ia_seguimiento_tiguan"
+                                            onChange={(e) => { setRecontactoNombrePlantilla(sanitizarNombrePlantilla(e.target.value)); setRecontactoError(""); }}
+                                            disabled={recontactoMetaCargando}
+                                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-[#131E5C] outline-none focus:border-[#1746D1] focus:ring-2 focus:ring-[#1746D1]/10 disabled:bg-slate-100" />
+                                        <p className="mt-1 text-[11px] text-slate-500">Solo minúsculas, números y guiones bajos (sin espacios ni acentos). Así se identificará en Meta.</p>
+                                    </div>
+                                ) : null}
                                 {recontactoMeta ? (
                                     <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
                                         <p className="font-extrabold">Plantilla registrada en Meta</p>
