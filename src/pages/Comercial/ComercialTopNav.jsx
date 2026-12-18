@@ -15,6 +15,7 @@ import {
     ChartNoAxesColumn,
     ChartNoAxesCombined,
     KanbanSquare,
+    Waypoints,
 } from "lucide-react";
 
 import vwDark from "../../assets/vw_dark.png";
@@ -149,9 +150,21 @@ export default function ComercialTopNav() {
                 ])),
             },
             {
+                label: "Campañas Meta",
+                href: "/comercial/campanas_meta",
+                icon: BarChart2,
+                show: submoduloVisible(user, "comercial", "campanas_meta", comercialActivo || hasAnyPermission([
+                    "CRM_DIGITALES",
+                    "CRM_VENTAS",
+                    "USUARIOS_ADMIN",
+                    "CRM_CALIDAD",
+                    "CRM_COORDINADOR_DIGITAL",
+                ])),
+            },
+            {
                 label: "CAPI Meta",
                 href: "/comercial/capi",
-                icon: BarChart2,
+                icon: Waypoints,
                 show: submoduloVisible(user, "comercial", "campanas_meta", comercialActivo || hasAnyPermission(["USUARIOS_ADMIN"])),
             },
         ];
