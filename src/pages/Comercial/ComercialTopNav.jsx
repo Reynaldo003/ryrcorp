@@ -149,16 +149,10 @@ export default function ComercialTopNav() {
                 ])),
             },
             {
-                label: "Campañas Meta",
-                href: "/comercial/campanas_meta",
+                label: "CAPI Meta",
+                href: "/comercial/capi",
                 icon: BarChart2,
-                show: submoduloVisible(user, "comercial", "campanas_meta", comercialActivo || hasAnyPermission([
-                    "CRM_DIGITALES",
-                    "CRM_VENTAS",
-                    "USUARIOS_ADMIN",
-                    "CRM_CALIDAD",
-                    "CRM_COORDINADOR_DIGITAL",
-                ])),
+                show: submoduloVisible(user, "comercial", "campanas_meta", comercialActivo || hasAnyPermission(["USUARIOS_ADMIN"])),
             },
         ];
 
