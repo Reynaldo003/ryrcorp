@@ -187,6 +187,12 @@ function diasSinServicio(fechaUltimaOS, hoy = new Date()) {
     return inicioUTC > hoyUTC ? null : Math.round((hoyUTC - inicioUTC) / 86400000);
 }
 
+// Cada mes equivale a 30 días completos: 0-29 días = 0 meses.
+function mesesDesdeUltimaOS30(fechaUltimaOS, hoy = new Date()) {
+    const dias = diasSinServicio(fechaUltimaOS, hoy);
+    return dias === null ? null : Math.floor(dias / 30);
+}
+
 function obtenerSemana(fecha) {
     const date = parseFechaLocal(fecha);
     if (!date) return 0;
@@ -662,7 +668,10 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Última OS</div>
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5 text-right" style={{ backgroundColor: NAVY }}>
-                                <div className="flex flex-col items-center justify-center text-center text-[9px] font-bold uppercase leading-tight tracking-normal text-white"><span className="whitespace-nowrap">DÍAS DESDE EL</span><span className="whitespace-nowrap">ÚLTIMO SERVICIO</span></div>
+                                <div className="flex flex-col items-center justify-center text-center text-[9px] font-bold uppercase leading-tight tracking-normal text-white">
+                                    <span className="whitespace-nowrap">MESES DESDE EL</span>
+                                    <span className="whitespace-nowrap">ÚLTIMO SERVICIO</span>
+                                </div>
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5 text-right" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center justify-end gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Total servicio</div>
@@ -770,7 +779,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                                     <div className="text-xs text-slate-400">{formatDate(item.fecha_ultima_os)}</div>
                                 </td>
                                 <td className="border-b border-r border-slate-100 px-3 py-2.5 text-right font-semibold text-slate-600 tabular-nums">
-                                    {diasSinServicio(item.fecha_ultima_os, fechaHoy) ?? "—"}
+                                    {mesesDesdeUltimaOS30(item.fecha_ultima_os, fechaHoy) ?? "—"}
                                 </td>
                                 <td className="border-b border-r border-slate-100 px-3 py-2.5 text-right font-black text-slate-800">
                                     {moneda(item.total_ultimo_servicio)}
@@ -2966,7 +2975,7 @@ export default function RetencionNoVentas() {
                 "Última orden de servicio": item.ultima_orden_servicio || "",
                 "Fecha primera OS (alta al parque)": item.fecha_primera_os || "",
                 "Fecha última OS": item.fecha_ultima_os || "",
-                "Días sin servicio": diasSinServicio(item.fecha_ultima_os) ?? "",
+                "Meses desde el último servicio": mesesDesdeUltimaOS30(item.fecha_ultima_os) ?? "",
                 "Tipo orden": item.tipo_orden || "",
                 "Subtipo orden": item.subtipo_orden || "",
                 "Situación OS": item.situacion_os || "",
