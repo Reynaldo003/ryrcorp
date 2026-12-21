@@ -144,6 +144,23 @@ function parseFechaLocal(fecha) {
     return new Date(anio, mes - 1, dia);
 }
 
+// Días naturales transcurridos desde la última OS (sin desfases por horario de verano).
+// El backend ya proporciona fecha_ultima_os en formato AAAA-MM-DD.
+function diasDesdeUltimoServicio(fechaUltimaOS, hoy = new Date()) {
+    const fecha = String(fechaUltimaOS || "").slice(0, 10);
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fecha);
+    if (!match) return null;
+    const anio = Number(match[1]);
+    const mes = Number(match[2]);
+    const dia = Number(match[3]);
+    const validacion = new Date(anio, mes - 1, dia);
+    if (validacion.getFullYear() !== anio || validacion.getMonth() !== mes - 1 || validacion.getDate() !== dia) return null;
+    const fechaUTC = Date.UTC(anio, mes - 1, dia);
+    const hoyUTC = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    const dias = Math.round((hoyUTC - fechaUTC) / 86400000);
+    return dias >= 0 ? dias : null;
+}
+
 function obtenerSemana(fecha) {
     const date = parseFechaLocal(fecha);
     if (!date) return 0;
@@ -510,6 +527,20 @@ function PillSelect({ value, onChange, children, icon: Icon }) {
 
 // ---- Tabla ----
 function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, onCambiarPagina, onAbrirDetalle, onAbrirChat }) {
+    // Recalcular el contador al cambiar el día, sin necesidad de volver a consultar la API.
+    const [hoy, setHoy] = useState(() => new Date());
+    useEffect(() => {
+        const actualizarFecha = () => setHoy((actual) => {
+            const siguiente = new Date();
+            return actual.toDateString() === siguiente.toDateString() ? actual : siguiente;
+        });
+        const intervalo = setInterval(actualizarFecha, 60 * 1000);
+        window.addEventListener("focus", actualizarFecha);
+        return () => {
+            clearInterval(intervalo);
+            window.removeEventListener("focus", actualizarFecha);
+        };
+    }, []);
     const datosTabla = useMemo(() => {
         const ordenados = [...datos].sort((a, b) => {
             const diasA = diasParaCumpleanos(a.cumpleanos);
@@ -568,7 +599,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
             </div>
 
             <div className="max-h-[62vh] overflow-auto overscroll-contain" role="region" aria-label="Tabla de vehículos de retención" tabIndex={0}>
-                <table className="min-w-full table-fixed text-sm">                    
+                <table className="min-w-[1250px] w-full table-fixed text-sm">                    
                     <colgroup>
                         <col className="w-[8%]" />
                         <col className="w-[19%]" />
@@ -577,6 +608,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                         <col className="w-[9%]" />
                         <col className="w-[8%]" />
                         <col className="w-[6%]" />
+                        <col className="w-[9%]" />
                         <col className="w-[9%]" />
                         <col className="w-[12%]" />
                         <col className="w-[6%]" />
@@ -608,6 +640,9 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Última OS</div>
+                            </th>
+                            <th className="px-3 py-2.5 text-center" style={{ backgroundColor: NAVY }}>
+                                <div className="flex flex-col items-center justify-center text-center text-[9px] font-bold uppercase leading-tight tracking-normal text-white"><span className="whitespace-nowrap">DÍAS DESDE EL</span><span className="whitespace-nowrap">ÚLTIMO SERVICIO</span></div>
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5 text-right" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center justify-end gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Total servicio</div>
@@ -716,6 +751,9 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                                     <div className="truncate">{item.ultima_orden_servicio || "—"}</div>
                                     <div className="text-xs text-slate-400">{formatDate(item.fecha_ultima_os)}</div>
                                 </td>
+                                <td className="border-b border-r border-slate-100 px-3 py-2.5 text-center text-xs font-bold tabular-nums text-slate-700">
+                                    {diasDesdeUltimoServicio(item.fecha_ultima_os, hoy) ?? "—"}
+                                </td>
                                 <td className="border-b border-r border-slate-100 px-3 py-2.5 text-right font-black text-slate-800">
                                     {moneda(item.total_ultimo_servicio)}
                                 </td>
@@ -740,7 +778,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
 
                         {datosTabla.length === 0 ? (
                             <tr>
-                                <td colSpan={10} className="px-4 py-14 text-center text-slate-400">
+                                <td colSpan={11} className="px-4 py-14 text-center text-slate-400">
                                     Sin resultados para los filtros seleccionados.
                                 </td>
                             </tr>
@@ -2883,6 +2921,7 @@ export default function Retencion() {
                 ),
                 "Última orden de servicio": item.ultima_orden_servicio || "",
                 "Fecha última OS": item.fecha_ultima_os || "",
+                "Días sin servicio": diasDesdeUltimoServicio(item.fecha_ultima_os) ?? "",
                 "Tipo orden": item.tipo_orden || "",
                 "Subtipo orden": item.subtipo_orden || "",
                 "Situación OS": item.situacion_os || "",
@@ -2917,6 +2956,7 @@ export default function Retencion() {
                 { wch: 15 },
                 { wch: 18 },
                 { wch: 24 },
+                { wch: 19 },
                 { wch: 18 },
                 { wch: 18 },
                 { wch: 18 },
