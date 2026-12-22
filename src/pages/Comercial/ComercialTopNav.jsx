@@ -15,6 +15,7 @@ import {
     ChartNoAxesColumn,
     ChartNoAxesCombined,
     KanbanSquare,
+    Waypoints,
 } from "lucide-react";
 
 import vwDark from "../../assets/vw_dark.png";
@@ -159,6 +160,12 @@ export default function ComercialTopNav() {
                     "CRM_CALIDAD",
                     "CRM_COORDINADOR_DIGITAL",
                 ])),
+            },
+            {
+                label: "CAPI Meta",
+                href: "/comercial/capi",
+                icon: Waypoints,
+                show: submoduloVisible(user, "comercial", "campanas_meta", comercialActivo || hasAnyPermission(["USUARIOS_ADMIN"])),
             },
         ];
 

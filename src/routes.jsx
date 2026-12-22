@@ -149,6 +149,8 @@ import Gota from "./pages/Servicio/Gota";
 import OrdenesFacturadas from "./pages/Servicio/OrdenesFacturadas";
 import Comisiones from "./pages/Comisiones/Comisiones";
 
+import CAPI from "./pages/ConversionesMeta/ConversionesMeta";
+
 const basename = import.meta.env.BASE_URL.replace(/\/$/, "") || "/";
 
 function tienePermiso(permisos = [], permisosPermitidos = []) {
@@ -782,6 +784,14 @@ export const router = createBrowserRouter(
                                             ]}
                                         >
                                             <CampanasMeta />
+                                        </RequirePermission>
+                                    ),
+                                },
+                                {
+                                    path: "capi",
+                                    element: (
+                                        <RequirePermission anyOf={["USUARIOS_ADMIN",]}>
+                                            <CAPI />
                                         </RequirePermission>
                                     ),
                                 },
