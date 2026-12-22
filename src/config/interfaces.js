@@ -457,6 +457,7 @@ export const SUBMODULOS_POR_INTERFAZ = {
       label: "Experiencia de Servicio",
       to: "/calidad/enc_servicio",
     },
+    { key: "encuesta_voz", label: "Encuesta De voz", to: "/calidad/encuesta_voz" },
     { key: "jdpower", label: "Encuestas JD Power", to: "/calidad/jdpower" },
     {
       key: "jdpower-servicio",

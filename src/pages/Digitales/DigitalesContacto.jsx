@@ -179,6 +179,8 @@ const PAUTAS_ORIGEN = [
 const CHAT_FILTERS = [
     { key: "todos", label: "Todos" },
     { key: "no_leidos", label: "No leídos" },
+    { key: "requiere_asesor", label: "Requiere asesor" },
+    { key: "citas_programadas", label: "Citas programadas" },
     { key: "pendiente_cotizacion", label: "Pend. cotización", estados: ["pendiente de cotización", "pendiente de cotizacion", "pendiente cotización", "pendiente cotizacion"] },
     { key: "seguimiento", label: "Seguimiento", estados: ["seguimiento"] },
     { key: "calificado", label: "Calificado", estados: ["calificado"] },
@@ -322,6 +324,17 @@ function normalizeText(value) {
         .replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 }
 
+function nombrePlantillaRecontactoSugerido(tema) {
+    const base = normalizeText(tema).replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+    const hoy = new Date();
+    const sello = `${hoy.getFullYear()}${String(hoy.getMonth() + 1).padStart(2, "0")}${String(hoy.getDate()).padStart(2, "0")}`;
+    return `recontacto_ia_${base || "seguimiento"}_${sello}`;
+}
+
+function sanitizarNombrePlantilla(value) {
+    return String(value || "").toLowerCase().replace(/[^a-z0-9_]+/g, "_").replace(/^_+/, "").slice(0, 512);
+}
+
 // La derivación automática de bandeja/estado (VIN, folio, PDF, plazo) está
 // centralizada en "./estadosProspecto" (estadoAutomaticoBandeja).
 
@@ -428,6 +441,10 @@ function normalizarResumenChat(chat, numeroLinea) {
         numero_asesor: normalizaTelefonoMx(chat?.numero_asesor || chat?.numero_destino || chat?.phone_number || numeroLinea),
         telefono, nombre: chat?.nombre || "Prospecto", agencia: chat?.agencia || "", linea: chat?.linea || "", estado: chat?.estado || "",
         asesor_digital: chat?.asesor_digital || "", usuario_crm_asignado: chat?.usuario_crm_asignado || "", ia_estado: chat?.ia_estado || null,
+        requiere_asesor: Boolean(chat?.requiere_asesor),
+        cita_programada: Boolean(chat?.cita_programada),
+        motivo_requiere_asesor: chat?.motivo_requiere_asesor || "",
+        prioridad_chat: Number(chat?.prioridad_chat || 0),
         ia_pausada: Boolean(chat?.ia_pausada), ia_bloqueos: Array.isArray(chat?.ia_bloqueos) ? chat.ia_bloqueos : [], unread: Number(chat?.unread || 0),
         last: { text: chat?.last_text || "", time: chat?.last_time || "", timestamp: chat?.last_message_at || "" },
         whatsapp_bloqueado: Boolean(chat?.whatsapp_bloqueado), whatsapp_bloqueado_motivo: chat?.whatsapp_bloqueado_motivo || "",
@@ -2596,6 +2613,7 @@ export default function DigitalesContacto() {
     const [recontactoContexto, setRecontactoContexto] = useState("");
     const [recontactoMensajeEditado, setRecontactoMensajeEditado] = useState("");
     const [recontactoPlantillaEditada, setRecontactoPlantillaEditada] = useState("");
+    const [recontactoNombrePlantilla, setRecontactoNombrePlantilla] = useState("");
     const [recontactoConfirmacionMeta, setRecontactoConfirmacionMeta] = useState(false);
     const [recontactoMetaCargando, setRecontactoMetaCargando] = useState(false);
     const [recontactoMeta, setRecontactoMeta] = useState(null);
@@ -2627,6 +2645,7 @@ export default function DigitalesContacto() {
     // Templates state (en dropdown)
     const [tplSelected, setTplSelected] = useState(null);
     const [tplDraft, setTplDraft] = useState({});
+    const [tplSearch, setTplSearch] = useState("");
     const [templatesDisponibles, setTemplatesDisponibles] = useState([]);
     const [loadingTemplates, setLoadingTemplates] = useState(false);
     const [templatesError, setTemplatesError] = useState("");
@@ -2670,6 +2689,7 @@ export default function DigitalesContacto() {
     const chatListScrollRef = useRef(null);
     const loadingMoreChatsRef = useRef(false);
     const qRef = useRef("");
+    const chatFilterRef = useRef(chatFilter);
     const chatsRef = useRef([]);
     const prospectoRef = useRef(null);
 
@@ -2683,12 +2703,13 @@ export default function DigitalesContacto() {
         scope: "recientes",
         before: "",
         before_id: "",
-        before_prioridad: "",
         hasMore: true,
     });
     const [filterCounts, setFilterCounts] = useState({
         todos: 0,
         no_leidos: 0,
+        requiere_asesor: null,
+        citas_programadas: null,
         pendiente_cotizacion: 0,
         seguimiento: 0,
         calificado: 0,
@@ -2715,6 +2736,21 @@ export default function DigitalesContacto() {
         for (const t of templatesDisponibles || []) { if (t?.key) map.set(t.key, t); }
         return map;
     }, [templatesDisponibles]);
+
+    const templatesFiltradas = useMemo(() => {
+        const termino = normalizeText(tplSearch);
+        if (!termino) return templatesDisponibles;
+        return (templatesDisponibles || []).filter((template) => {
+            const texto = normalizeText([
+                template.title,
+                template.key,
+                template.category,
+                template.help,
+                template.idioma || template.language,
+            ].filter(Boolean).join(" "));
+            return texto.includes(termino);
+        });
+    }, [templatesDisponibles, tplSearch]);
 
     const activeChat = useMemo(() => {
         if (!activeTel) return null;
@@ -2801,6 +2837,14 @@ export default function DigitalesContacto() {
                 }
             }
 
+            if (chatFilter === "requiere_asesor" && !chat.requiere_asesor) {
+                return false;
+            }
+
+            if (chatFilter === "citas_programadas" && !chat.cita_programada) {
+                return false;
+            }
+
             if (chatFilter?.startsWith("estado:")) {
                 const estadoKey = chatFilter.slice("estado:".length);
                 const estadoKeyActual = resolverEstado(chat.estado).key;
@@ -2855,14 +2899,16 @@ export default function DigitalesContacto() {
             return true;
         })
             .sort((a, b) => {
-                const ta = new Date(a.last?.timestamp || 0).getTime();
-                const tb = new Date(b.last?.timestamp || 0).getTime();
-                return tb - ta;
+                const ta = Date.parse(a.last?.timestamp || a.manual_created_at || "") || 0;
+                const tb = Date.parse(b.last?.timestamp || b.manual_created_at || "") || 0;
+                if (ta !== tb) return tb - ta;
+                return String(b.id ?? "").localeCompare(String(a.id ?? ""), "es", { numeric: true });
             });
     }, [
         chats,
         chatFilter,
         q,
+        activeTel,
     ]);
 
     const composerHint = useMemo(() => {
@@ -2915,7 +2961,6 @@ export default function DigitalesContacto() {
             scope: "recientes",
             before: "",
             before_id: "",
-            before_prioridad: "",
             hasMore: true,
         };
         setProspecto(null);
@@ -3001,6 +3046,7 @@ export default function DigitalesContacto() {
         if (!numeroLinea) return [];
 
         const busqueda = String(query || "").trim();
+        const filtro = chatFilterRef.current;
         const actual = chatsPaginationRef.current;
         if (!reset && !actual.hasMore) return [];
 
@@ -3009,7 +3055,6 @@ export default function DigitalesContacto() {
             : (actual.scope || (busqueda ? "busqueda" : "recientes"));
         const before = reset ? "" : (actual.before || "");
         const beforeId = reset ? "" : (actual.before_id || "");
-        const beforePrioridad = reset ? "" : (actual.before_prioridad || "");
         const requestId = chatsRequestRef.current + 1;
         chatsRequestRef.current = requestId;
 
@@ -3022,18 +3067,20 @@ export default function DigitalesContacto() {
             scope,
             before,
             before_id: beforeId,
-            before_prioridad: beforePrioridad,
-            solo_no_leidos: chatFilter === "no_leidos" ? 1 : 0,
-            filtro_chat: chatFilter,
+            solo_no_leidos: filtro === "no_leidos" ? 1 : 0,
+            filtro_chat: filtro,
             incluir_conteos: 0,
         });
 
-        // ACTUALIZACIÓN DE CONTEOS REALES:
+        if (
+            requestId !== chatsRequestRef.current ||
+            numeroAsesorActivoRef.current !== numeroLinea ||
+            chatFilterRef.current !== filtro
+        ) return [];
+
         if (response?.conteos) {
             setFilterCounts(response.conteos);
         }
-
-        if (requestId !== chatsRequestRef.current || numeroAsesorActivoRef.current !== numeroLinea) return [];
         const items = Array.isArray(response?.results) ? response.results : Array.isArray(response) ? response : [];
         const normalizados = items.map((chat) => normalizarResumenChat(chat, numeroLinea)).filter((chat) => Boolean(chat.telefono));
 
@@ -3062,7 +3109,6 @@ export default function DigitalesContacto() {
             scope: siguienteScope || scope,
             before: paginacion.before || "",
             before_id: paginacion.before_id || "",
-            before_prioridad: paginacion.before_prioridad || "",
             hasMore: tieneMas,
         };
         setChatsHasMore(tieneMas);
@@ -3084,6 +3130,8 @@ export default function DigitalesContacto() {
 
         if (!numeroLinea || silentChatsRefreshRef.current) return [];
 
+        const filtro = chatFilterRef.current;
+        const requestId = chatsRequestRef.current;
         silentChatsRefreshRef.current = true;
 
         try {
@@ -3108,9 +3156,8 @@ export default function DigitalesContacto() {
                 params.set("q", busqueda);
             }
 
-            if (chatFilter && chatFilter !== "todos") {
-                params.set("filtro_chat", chatFilter);
-            }
+            params.set("filtro_chat", filtro);
+            params.set("solo_no_leidos", filtro === "no_leidos" ? "1" : "0");
 
             const usuarioCrm = String(
                 user?.usuario ||
@@ -3128,20 +3175,18 @@ export default function DigitalesContacto() {
                 `/digitales/chats/?${params.toString()}`
             );
 
-            // ACTUALIZACIÓN DE CONTEOS REALES EN BACKGROUND:
-            if (response?.conteos) {
-                setFilterCounts(response.conteos);
-            }
-
-            /*
-             * Si mientras cargábamos cambió la línea
-             * o la búsqueda, descartamos esta respuesta.
-             */
+            // Descartar respuestas de una línea, búsqueda o filtro anterior.
             if (
                 numeroAsesorActivoRef.current !== numeroLinea ||
-                String(qRef.current || "").trim() !== busqueda
+                String(qRef.current || "").trim() !== busqueda ||
+                chatFilterRef.current !== filtro ||
+                chatsRequestRef.current !== requestId
             ) {
                 return [];
+            }
+
+            if (response?.conteos) {
+                setFilterCounts(response.conteos);
             }
 
             const items = Array.isArray(response?.results)
@@ -3997,12 +4042,14 @@ export default function DigitalesContacto() {
             setShowTemplatesDropdown(false);
             setTplSelected(null);
             setTplDraft({});
+            setTplSearch("");
             setTemplatesError("");
             return;
         }
 
         setTplSelected(null);
         setTplDraft({});
+        setTplSearch("");
         setTemplatesError("");
         setOpenEmoji(false);
         setShowQuickBubblesDropdown(false);
@@ -5434,6 +5481,7 @@ export default function DigitalesContacto() {
     }, [chatMenu]);
 
     useEffect(() => { qRef.current = q; }, [q]);
+    useEffect(() => { chatFilterRef.current = chatFilter; }, [chatFilter]);
     useEffect(() => {
         let cancelado = false;
         let timer = null;
@@ -5826,6 +5874,7 @@ export default function DigitalesContacto() {
             setRecontactoPropuesta(datos);
             setRecontactoMensajeEditado(String(datos.mensaje || ""));
             setRecontactoPlantillaEditada(String(datos.plantilla || ""));
+            setRecontactoNombrePlantilla(nombrePlantillaRecontactoSugerido(datos.tema));
             setRecontactoConfirmacionMeta(false);
             setRecontactoMeta(null);
         } catch (error) {
@@ -5845,6 +5894,7 @@ export default function DigitalesContacto() {
         setRecontactoContexto("");
         setRecontactoMensajeEditado("");
         setRecontactoPlantillaEditada("");
+        setRecontactoNombrePlantilla("");
         setRecontactoConfirmacionMeta(false);
         setRecontactoMeta(null);
         setRecontactoConsentFuente("");
@@ -5865,6 +5915,7 @@ export default function DigitalesContacto() {
                     setRecontactoPropuesta({ resumen: s.resumen, tema: s.tema, objetivo: s.objetivo, mensajes_analizados: "—" });
                     setRecontactoMensajeEditado(s.mensaje || "");
                     setRecontactoPlantillaEditada(s.plantilla || "");
+                    setRecontactoNombrePlantilla(s.name || "");
                     setRecontactoMeta({
                         name: s.name, status: s.meta_estado || s.status, estado: s.estado,
                         id: s.meta_id, error: s.error, wa_message_id: s.wa_message_id
@@ -5882,12 +5933,17 @@ export default function DigitalesContacto() {
         if (!texto.includes("{{1}}") || !texto.includes("{{2}}") || texto.length > 1024) {
             setRecontactoError("La plantilla debe incluir {{1}} y {{2}}, con máximo 1024 caracteres."); return;
         }
+        const nombrePlantilla = sanitizarNombrePlantilla(recontactoNombrePlantilla).trim();
+        if (!/^[a-z0-9_]{3,512}$/.test(nombrePlantilla)) {
+            setRecontactoError("El nombre de la plantilla debe tener al menos 3 caracteres y usar solo minúsculas, números y guiones bajos."); return;
+        }
         setRecontactoConfirmacionMeta(false);
         setRecontactoError("");
         setRecontactoMetaCargando(true);
         try {
             const response = await api.post("/digitales/contacto/recontacto-ia/solicitud/", {
                 telefono: activeTel, numero_asesor: numeroAsesorActivo, plantilla: texto,
+                nombre_plantilla: nombrePlantilla,
                 objetivo: recontactoObjetivo, tema: recontactoPropuesta.tema,
                 resumen: recontactoPropuesta.resumen, mensaje: recontactoMensajeEditado,
                 autoenvio_solicitado: true,
@@ -6079,8 +6135,9 @@ export default function DigitalesContacto() {
                                     <div className="mt-2 flex gap-1.5 overflow-x-auto pb-0.5 scrollbar-hide" style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}>
                                         {CHAT_FILTERS.map((f) => {
                                             const activo = chatFilter === f.key;
-                                            const count = filterCounts[f.key] ?? 0;
+                                            const count = filterCounts[f.key] ?? null;
                                             const esNoLeidos = f.key === "no_leidos";
+                                            const esRequiereAsesor = f.key === "requiere_asesor";
 
                                             return (
                                                 <button
@@ -6102,10 +6159,12 @@ export default function DigitalesContacto() {
                                                                 ? "bg-white/20 text-white"
                                                                 : esNoLeidos && count > 0
                                                                     ? "bg-[#1746D1] text-white shadow-sm"
-                                                                    : "bg-slate-100 text-[#131E5C] group-hover:bg-[#1746D1]/10 group-hover:text-[#1746D1]"
+                                                                    : esRequiereAsesor && count > 0
+                                                                        ? "bg-orange-100 text-orange-800"
+                                                                        : "bg-slate-100 text-[#131E5C] group-hover:bg-[#1746D1]/10 group-hover:text-[#1746D1]"
                                                         )}
                                                     >
-                                                        {count}
+                                                        {count ?? "—"}
                                                     </span>
                                                 </button>
                                             );
@@ -6207,10 +6266,19 @@ export default function DigitalesContacto() {
                                                                         {chat.ia_estado?.puede_responder ? "IA lista" : "IA bloqueada"}
                                                                     </span>
                                                                 ) : null}
-                                                                {chat.ia_estado?.cita?.estado === "agendada" ? (
+                                                                {chat.requiere_asesor ? (
+                                                                    <span
+                                                                        className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-[10px] font-extrabold text-orange-800"
+                                                                        title={chat.motivo_requiere_asesor || "Atención humana requerida"}
+                                                                    >
+                                                                        <UserRound className="h-2.5 w-2.5" />
+                                                                        Requiere asesor
+                                                                    </span>
+                                                                ) : null}
+                                                                {chat.cita_programada || chat.ia_estado?.cita?.estado === "agendada" ? (
                                                                     <span
                                                                         className="inline-flex items-center justify-center text-[#1746D1]"
-                                                                        title="Cita agendada por IA"
+                                                                        title={chat.cita_programada ? "Cita programada vigente" : "Cita agendada por IA"}
                                                                     >
                                                                         <CalendarClock className="h-3.5 w-3.5" />
                                                                     </span>
@@ -6784,11 +6852,27 @@ export default function DigitalesContacto() {
                                                                 {tplSelected ? `Plantilla: ${tplSelected.title || tplSelected.key}` : "Plantillas"}
                                                             </span>
                                                         </div>
-                                                        <button type="button" onClick={() => { setShowTemplatesDropdown(false); setTplSelected(null); setTplDraft({}); setTemplatesError(""); }}
+                                                        <button type="button" onClick={() => { setShowTemplatesDropdown(false); setTplSelected(null); setTplDraft({}); setTplSearch(""); setTemplatesError(""); }}
                                                             className="inline-flex h-6 w-6 items-center justify-center rounded-full text-slate-400 hover:bg-neutral-100 transition">
                                                             <X className="h-3.5 w-3.5" />
                                                         </button>
                                                     </div>
+
+                                                    {!tplSelected ? (
+                                                        <div className="border-b border-black/5 px-3 py-2">
+                                                            <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-1.5 transition focus-within:border-[#1746D1]/50 focus-within:ring-2 focus-within:ring-[#1746D1]/10">
+                                                                <Search className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                                                                <input value={tplSearch} onChange={(e) => setTplSearch(e.target.value)}
+                                                                    placeholder="Buscar plantilla…" aria-label="Buscar plantilla"
+                                                                    className="w-full bg-transparent text-xs font-semibold text-[#131E5C] outline-none placeholder:font-semibold placeholder:text-slate-400" />
+                                                                {tplSearch ? (
+                                                                    <button type="button" onClick={() => setTplSearch("")} aria-label="Limpiar búsqueda" className="shrink-0 text-slate-400 hover:text-slate-600">
+                                                                        <X className="h-3.5 w-3.5" />
+                                                                    </button>
+                                                                ) : null}
+                                                            </div>
+                                                        </div>
+                                                    ) : null}
 
                                                     <div className="max-h-[calc(100dvh-180px)] overflow-y-auto sm:max-h-80">
                                                         {!tplSelected ? (
@@ -6799,8 +6883,10 @@ export default function DigitalesContacto() {
                                                                 <div className="m-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs font-semibold text-red-700"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{templatesError}</span></div>
                                                             ) : templatesDisponibles.length === 0 ? (
                                                                 <div className="px-4 py-6 text-center text-xs font-semibold text-slate-400">No hay plantillas disponibles.</div>
+                                                            ) : templatesFiltradas.length === 0 ? (
+                                                                <div className="px-4 py-6 text-center text-xs font-semibold text-slate-400">No hay plantillas que coincidan con "{tplSearch.trim()}".</div>
                                                             ) : (
-                                                                templatesDisponibles.map((template) => (
+                                                                templatesFiltradas.map((template) => (
                                                                     <button key={`${template.key}-${template.idioma || template.language || "x"}`} type="button" onClick={() => pickTemplate(template)}
                                                                         className="w-full border-b border-black/5 px-4 py-3 text-left last:border-0 hover:bg-neutral-50 transition">
                                                                         <div className="text-xs font-extrabold text-[#131E5C]">{template.title || template.key}</div>
@@ -7966,6 +8052,17 @@ export default function DigitalesContacto() {
                                     <p className="mt-1 text-right text-[11px] text-slate-500">{recontactoPlantillaEditada.length}/1024 caracteres</p>
                                     <p className="mt-1 text-xs text-slate-500">{'{{1}}'} = nombre; {'{{2}}'} = tema. Requiere registro y aprobación de Meta antes de enviarse.</p>
                                 </div>
+                                {!recontactoMeta ? (
+                                    <div>
+                                        <label htmlFor="recontacto-nombre-plantilla" className="mb-1 block text-xs font-extrabold uppercase text-slate-500">Nombre con el que se guardará la plantilla</label>
+                                        <input id="recontacto-nombre-plantilla" type="text" value={recontactoNombrePlantilla}
+                                            maxLength={512} placeholder="ej. recontacto_ia_seguimiento_tiguan"
+                                            onChange={(e) => { setRecontactoNombrePlantilla(sanitizarNombrePlantilla(e.target.value)); setRecontactoError(""); }}
+                                            disabled={recontactoMetaCargando}
+                                            className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-[#131E5C] outline-none focus:border-[#1746D1] focus:ring-2 focus:ring-[#1746D1]/10 disabled:bg-slate-100" />
+                                        <p className="mt-1 text-[11px] text-slate-500">Solo minúsculas, números y guiones bajos (sin espacios ni acentos). Así se identificará en Meta.</p>
+                                    </div>
+                                ) : null}
                                 {recontactoMeta ? (
                                     <div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
                                         <p className="font-extrabold">Plantilla registrada en Meta</p>

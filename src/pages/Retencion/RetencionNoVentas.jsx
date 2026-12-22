@@ -174,6 +174,25 @@ function parseFechaLocal(fecha) {
     return new Date(anio, mes - 1, dia);
 }
 
+// Días naturales completos desde la última OS hasta la fecha local actual.
+// Fechas ausentes, imposibles o futuras no se convierten en números engañosos.
+function diasSinServicio(fechaUltimaOS, hoy = new Date()) {
+    const texto = String(fechaUltimaOS || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(texto)) return null;
+    const [anio, mes, dia] = texto.split("-").map(Number);
+    const fecha = new Date(anio, mes - 1, dia);
+    if (fecha.getFullYear() !== anio || fecha.getMonth() !== mes - 1 || fecha.getDate() !== dia) return null;
+    const inicioUTC = Date.UTC(anio, mes - 1, dia);
+    const hoyUTC = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    return inicioUTC > hoyUTC ? null : Math.round((hoyUTC - inicioUTC) / 86400000);
+}
+
+// Cada mes equivale a 30 días completos: 0-29 días = 0 meses.
+function mesesDesdeUltimaOS30(fechaUltimaOS, hoy = new Date()) {
+    const dias = diasSinServicio(fechaUltimaOS, hoy);
+    return dias === null ? null : Math.floor(dias / 30);
+}
+
 function obtenerSemana(fecha) {
     const date = parseFechaLocal(fecha);
     if (!date) return 0;
@@ -543,6 +562,11 @@ function PillSelect({ value, onChange, children, icon: Icon }) {
 
 // ---- Tabla ----
 function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, onCambiarPagina, onAbrirDetalle, onAbrirChat }) {
+    const [fechaHoy, setFechaHoy] = useState(() => new Date());
+    useEffect(() => {
+        const intervalo = setInterval(() => setFechaHoy(new Date()), 60000);
+        return () => clearInterval(intervalo);
+    }, []);
     const datosTabla = useMemo(() => {
         const ordenados = [...datos].sort((a, b) => {
             const diasA = diasParaCumpleanos(a.cumpleanos);
@@ -601,7 +625,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
             </div>
 
             <div className="max-h-[62vh] overflow-auto overscroll-contain" role="region" aria-label="Tabla de vehículos de retención" tabIndex={0}>
-                <table className="min-w-full table-fixed text-sm">
+                <table className="min-w-[1450px] table-fixed text-sm">
                     <colgroup>
                         <col className="w-[8%]" />
                         <col className="w-[17%]" />
@@ -611,7 +635,8 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                         <col className="w-[7%]" />
                         <col className="w-[9%]" />
                         <col className="w-[9%]" />
-                        <col className="w-[12%]" />
+                        <col className="w-[8%]" />
+                        <col className="w-[9%]" />
                         <col className="w-[6%]" />
                     </colgroup>
                     <thead className="sticky top-0 z-10">
@@ -641,6 +666,12 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Última OS</div>
+                            </th>
+                            <th className="whitespace-nowrap px-4 py-2.5 text-right" style={{ backgroundColor: NAVY }}>
+                                <div className="flex flex-col items-center justify-center text-center text-[9px] font-bold uppercase leading-tight tracking-normal text-white">
+                                    <span className="whitespace-nowrap">MESES DESDE EL</span>
+                                    <span className="whitespace-nowrap">ÚLTIMO SERVICIO</span>
+                                </div>
                             </th>
                             <th className="whitespace-nowrap px-4 py-2.5 text-right" style={{ backgroundColor: NAVY }}>
                                 <div className="flex items-center justify-end gap-1 text-[10px] font-bold uppercase tracking-wider text-white">Total servicio</div>
@@ -747,6 +778,9 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
                                     <div className="truncate">{item.ultima_orden_servicio || "—"}</div>
                                     <div className="text-xs text-slate-400">{formatDate(item.fecha_ultima_os)}</div>
                                 </td>
+                                <td className="border-b border-r border-slate-100 px-3 py-2.5 text-right font-semibold text-slate-600 tabular-nums">
+                                    {mesesDesdeUltimaOS30(item.fecha_ultima_os, fechaHoy) ?? "—"}
+                                </td>
                                 <td className="border-b border-r border-slate-100 px-3 py-2.5 text-right font-black text-slate-800">
                                     {moneda(item.total_ultimo_servicio)}
                                 </td>
@@ -771,7 +805,7 @@ function TablaClientes({ datos, totalRegistros, pagina, totalPaginas, cargando, 
 
                         {datosTabla.length === 0 ? (
                             <tr>
-                                <td colSpan={10} className="px-4 py-14 text-center text-slate-400">
+                                <td colSpan={11} className="px-4 py-14 text-center text-slate-400">
                                     Sin resultados para los filtros seleccionados.
                                 </td>
                             </tr>
@@ -2941,6 +2975,7 @@ export default function RetencionNoVentas() {
                 "Última orden de servicio": item.ultima_orden_servicio || "",
                 "Fecha primera OS (alta al parque)": item.fecha_primera_os || "",
                 "Fecha última OS": item.fecha_ultima_os || "",
+                "Meses desde el último servicio": mesesDesdeUltimaOS30(item.fecha_ultima_os) ?? "",
                 "Tipo orden": item.tipo_orden || "",
                 "Subtipo orden": item.subtipo_orden || "",
                 "Situación OS": item.situacion_os || "",
@@ -2975,6 +3010,7 @@ export default function RetencionNoVentas() {
                 { wch: 15 },
                 { wch: 18 },
                 { wch: 24 },
+                { wch: 18 },
                 { wch: 20 },
                 { wch: 18 },
                 { wch: 18 },

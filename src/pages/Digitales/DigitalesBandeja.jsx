@@ -493,6 +493,14 @@ function ChatCard({ chat, onOpen, onChangeEtapa, selected = false }) {
                             <span className="truncate text-[13px] font-extrabold text-[#131E5C]">
                                 {chat.nombre}
                             </span>
+                            {chat.requiere_asesor ? (
+                                <span
+                                    className="inline-flex shrink-0 items-center rounded-full border border-orange-200 bg-orange-50 px-2 py-0.5 text-[9px] font-extrabold text-orange-800"
+                                    title={chat.motivo_requiere_asesor || "Atención humana requerida"}
+                                >
+                                    Requiere asesor
+                                </span>
+                            ) : null}
                             {quiereSeminuevos ? (
                                 <span
                                     className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F97316]/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-wide text-[#F97316] ring-1 ring-[#F97316]/30"
@@ -3195,6 +3203,9 @@ export default function DigitalesBandeja() {
                     agencia: chat?.agencia || "",
                     estado: chat?.estado || "",
                     unread: Number(chat?.unread || 0),
+                    requiere_asesor: Boolean(chat?.requiere_asesor),
+                    motivo_requiere_asesor: chat?.motivo_requiere_asesor || "",
+                    prioridad_chat: Number(chat?.prioridad_chat || 0),
                     asignadoA: firstNonEmpty(
                         chat?.asesor_digital,
                         chat?.asesor_ventas,
@@ -3299,6 +3310,8 @@ export default function DigitalesBandeja() {
             return {
                 ...chat,
                 estado: prospecto?.estado || chat.estado,
+                requiere_asesor: Boolean(chat.requiere_asesor || prospecto?.requiere_asesor),
+                motivo_requiere_asesor: chat.motivo_requiere_asesor || prospecto?.motivo_requiere_asesor || "",
                 asignadoA,
                 esMio: Boolean(chat.esMio || coincideUsuario),
                 prospectoId: prospecto?.id || "",
@@ -3430,6 +3443,10 @@ export default function DigitalesBandeja() {
             const tb = new Date(b.last?.timestamp || 0).getTime();
 
             if (orden === "antiguo") return ta - tb;
+            // En el orden habitual, no perder la prioridad calculada por Django.
+            const prioridadA = Number(a.prioridad_chat || 0);
+            const prioridadB = Number(b.prioridad_chat || 0);
+            if (prioridadA !== prioridadB) return prioridadB - prioridadA;
             return tb - ta;
         });
     }, [filteredChats, filtroActivo, nuevosHoySet, orden]);

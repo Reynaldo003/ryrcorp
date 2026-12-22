@@ -55,6 +55,7 @@ import RegistroEntregas from "./pages/Entregas/RegistroEntregas";
 
 import CalidadLayout from "./pages/Calidad/CalidadLayout";
 import CalidadIndex from "./pages/Calidad/CalidadIndex";
+import EncuestasVoz from "./pages/Calidad/EncuestasVoz";
 
 import ComercialLayout from "./pages/Comercial/ComercialLayout";
 import ComercialIndex from "./pages/Comercial/ComercialIndex";
@@ -148,6 +149,8 @@ import Presupuestos from "./pages/Presupuestos/Presupuestos";
 import Gota from "./pages/Servicio/Gota";
 import OrdenesFacturadas from "./pages/Servicio/OrdenesFacturadas";
 import Comisiones from "./pages/Comisiones/Comisiones";
+
+import CAPI from "./pages/ConversionesMeta/ConversionesMeta";
 
 const basename = import.meta.env.BASE_URL.replace(/\/$/, "") || "/";
 
@@ -494,6 +497,14 @@ export const router = createBrowserRouter(
                                     ),
                                 },
                                 {
+                                    path: "encuesta_voz",
+                                    element: (
+                                        <RequirePermission anyOf={["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_POSTVENTA"]}>
+                                            <EncuestasVoz />
+                                        </RequirePermission>
+                                    ),
+                                },
+                                {
                                     path: "enc_satisfaccion",
                                     element: (
                                         <RequirePermission
@@ -793,10 +804,24 @@ export const router = createBrowserRouter(
                                     path: "pautaje",
                                     element: (
                                         <SoloAdministradores>
-                                            <React.Suspense fallback={<div className="flex items-center justify-center p-12"><Loader2 className="h-6 w-6 animate-spin text-[#131E5C]" /></div>}>
+                                            <React.Suspense
+                                                fallback={
+                                                    <div className="flex items-center justify-center p-12">
+                                                        <Loader2 className="h-6 w-6 animate-spin text-[#131E5C]" />
+                                                    </div>
+                                                }
+                                            >
                                                 <Pautaje />
                                             </React.Suspense>
                                         </SoloAdministradores>
+                                    ),
+                                },
+                                {
+                                    path: "capi",
+                                    element: (
+                                        <RequirePermission anyOf={["USUARIOS_ADMIN"]}>
+                                            <CAPI />
+                                        </RequirePermission>
                                     ),
                                 },
                                 {
