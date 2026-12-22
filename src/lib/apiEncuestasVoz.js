@@ -6,7 +6,8 @@ const privateRequest = { retryWithoutAuth: false };
 export const apiEncuestasVoz = {
   listar: () => http(base, privateRequest),
   detalle: (id) => http(`${base}${id}/`, privateRequest),
-  eliminarAudio: (id) => http(`${base}${id}/audio/`, { ...privateRequest, method: "DELETE" }),
+  eliminar: (id) => http(`${base}${id}/`, { ...privateRequest, method: "DELETE" }),
+  regenerar: (id) => http(`${base}${id}/regenerar-analisis/`, { ...privateRequest, method: "POST" }),
   async audio(id, signal) {
     const token = getAccessToken();
     if (!token) throw new Error("Tu sesión no está disponible. Inicia sesión nuevamente.");

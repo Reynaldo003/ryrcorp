@@ -42,7 +42,7 @@ function AnalisisIA({ analisis }) {
     <div className="mt-3 space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className={`rounded-full px-2 py-1 font-semibold ${tonos[datos.clasificacion]}`}>{datos.clasificacion}</span>
-        {datos.puntuacion != null && <span>{datos.puntuacion}/100 · Estimación de IA</span>}
+        {datos.puntuacion != null && <span>{puntuacionSobreCinco(datos.puntuacion)}/5 · Estimación de IA</span>}
         {datos.requiere_seguimiento && <span className="font-semibold text-amber-800">Requiere seguimiento</span>}
       </div>
       <p className="break-words">{datos.resumen}</p>
@@ -52,7 +52,7 @@ function AnalisisIA({ analisis }) {
           return (
             <div key={clave} className="space-y-1 py-2">
               <dt className="font-semibold">{titulo}</dt>
-              <dd>{aspecto.clasificacion}{aspecto.puntuacion != null && ` · ${aspecto.puntuacion}/100`}</dd>
+              <dd>{aspecto.clasificacion}{aspecto.puntuacion != null && ` · ${puntuacionSobreCinco(aspecto.puntuacion)}/5`}</dd>
               {aspecto.justificacion && <dd>{aspecto.justificacion}</dd>}
               {aspecto.evidencia && <dd className="break-words italic">«{aspecto.evidencia}»</dd>}
             </div>
@@ -69,6 +69,12 @@ function AnalisisIA({ analisis }) {
       ))}
     </div>
   );
+}
+
+const formatoPuntuacion = new Intl.NumberFormat("es-MX", { maximumFractionDigits: 2 });
+
+function puntuacionSobreCinco(valor) {
+  return valor == null ? "—" : formatoPuntuacion.format(valor / 20);
 }
 
 function duracionTexto(valor) {
@@ -151,11 +157,10 @@ function AudioPrivado({ id, duracion }) {
   );
 }
 
-function Detalle({ id, revision, estado, actualizado, onEliminar }) {
+function Detalle({ id, revision, estado, actualizado, onCambio }) {
   const [resultado, setResultado] = useState(null);
-  const [eliminando, setEliminando] = useState(false);
-  const [audioEliminado, setAudioEliminado] = useState(false);
-  const [errorEliminar, setErrorEliminar] = useState("");
+  const [accion, setAccion] = useState("");
+  const [errorAccion, setErrorAccion] = useState("");
   const { hasAnyPermission } = useAuth();
 
   useEffect(() => {
@@ -173,20 +178,25 @@ function Detalle({ id, revision, estado, actualizado, onEliminar }) {
 
   const { encuesta } = resultado;
   const { analisis } = encuesta;
-  const tieneAudio = Boolean(encuesta.audio_url) && !audioEliminado;
-
-  async function eliminarAudio() {
-    if (!window.confirm("¿Eliminar esta grabación? Se conservarán la respuesta y su transcripción.")) return;
-    setEliminando(true);
-    setErrorEliminar("");
+  async function ejecutarAccion(tipo) {
+    const eliminar = tipo === "eliminar";
+    if (eliminar && !window.confirm("¿Eliminar la encuesta completa? Se borrarán el registro, el audio, la transcripción y el análisis. Esta acción no se puede deshacer.")) return;
+    setAccion(tipo);
+    setErrorAccion("");
     try {
-      await apiEncuestasVoz.eliminarAudio(id);
-      setAudioEliminado(true);
-      onEliminar(id);
-    } catch {
-      setErrorEliminar("No se pudo eliminar la grabación. Intenta nuevamente.");
+      await apiEncuestasVoz[tipo](id);
+      onCambio();
+    } catch (error) {
+      const mensajes = {
+        403: "No tienes permiso para realizar esta acción.",
+        404: "La encuesta o la acción no está disponible en el servidor.",
+        405: "La acción todavía no está habilitada en el servidor.",
+        409: "El análisis está en curso. Espera a que termine.",
+      };
+      setErrorAccion(mensajes[error.status] ||
+        (eliminar ? "No se pudo eliminar la encuesta." : "No se pudo volver a programar el análisis."));
     } finally {
-      setEliminando(false);
+      setAccion("");
     }
   }
 
@@ -200,19 +210,20 @@ function Detalle({ id, revision, estado, actualizado, onEliminar }) {
           {encuesta.agencia && <span>{encuesta.agencia}</span>}
         </div>
       </header>
-      {tieneAudio ? (
-        <div>
-          <AudioPrivado id={id} duracion={encuesta.duracion_segundos} />
-          {hasAnyPermission(["USUARIOS_ADMIN"]) && (
-            <button type="button" onClick={eliminarAudio} disabled={eliminando}
-              className={`${boton} mt-2 text-red-700`}>
-              <Trash2 size={16} aria-hidden="true" />
-              {eliminando ? "Eliminando…" : "Eliminar grabación"}
-            </button>
-          )}
-          {errorEliminar && <p role="alert" className="mt-2 text-sm text-red-700">{errorEliminar}</p>}
-        </div>
+      {encuesta.audio_url ? (
+        <AudioPrivado id={id} duracion={encuesta.duracion_segundos} />
       ) : <p role="status" className="text-sm text-slate-600">Esta respuesta no tiene grabación.</p>}
+      {hasAnyPermission(["USUARIOS_ADMIN"]) && (
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={boton} onClick={() => ejecutarAccion("regenerar")} disabled={Boolean(accion)}>
+            <RefreshCw size={16} aria-hidden="true" /> {accion === "regenerar" ? "Programando…" : "Regenerar análisis"}
+          </button>
+          <button type="button" className={`${boton} text-red-700`} onClick={() => ejecutarAccion("eliminar")} disabled={Boolean(accion)}>
+            <Trash2 size={16} aria-hidden="true" /> {accion === "eliminar" ? "Eliminando…" : "Eliminar encuesta"}
+          </button>
+          {errorAccion && <p role="alert" className="w-full text-sm text-red-700">{errorAccion}</p>}
+        </div>
+      )}
       <BloqueDetalle icon={FileText} titulo="Transcripción">
         <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-700">
           {encuesta.transcripcion || "Esta respuesta aún no tiene transcripción."}
@@ -305,13 +316,6 @@ export default function EncuestasVoz() {
     ? `${Math.round(evaluadas.filter(({ analisis }) => analisis.clasificacion === "Satisfecho").length * 100 / evaluadas.length)} %`
     : "—";
 
-  function marcarAudioEliminado(idEliminado) {
-    setResultado((anterior) => ({
-      ...anterior,
-      filas: anterior.filas.map((fila) => fila.id_encuesta_voz === idEliminado ? { ...fila, audio_url: null } : fila),
-    }));
-  }
-
   return (
     <main className="mx-auto max-w-[1440px] rounded-2xl bg-[#f7f9fc] px-4 py-5 text-slate-950 md:px-6">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
@@ -369,7 +373,7 @@ export default function EncuestasVoz() {
               {!filtradas.length ? <p className="py-5 text-sm text-slate-600">No hay respuestas que coincidan con los filtros.</p> : (
                 <div className="overflow-x-auto">
                   <table className="w-full min-w-[410px] text-left text-sm">
-                    <thead className="text-xs text-slate-600"><tr>{["Fecha y hora", "Sucursal", "Duración", "Satisfacción", "Estado", "IA /100", "Acciones"].map((texto) => <th key={texto} scope="col" className="px-2 py-3">{texto}</th>)}</tr></thead>
+                    <thead className="text-xs text-slate-600"><tr>{["Fecha y hora", "Sucursal", "Duración", "Satisfacción", "Estado", "IA /5", "Acciones"].map((texto) => <th key={texto} scope="col" className="px-2 py-3">{texto}</th>)}</tr></thead>
                     <tbody className="divide-y divide-slate-100">
                       {visibles.map((fila) => {
                         const clase = fila.analisis?.clasificacion;
@@ -385,7 +389,7 @@ export default function EncuestasVoz() {
                             <td className="px-2 py-2 tabular-nums">{fila.audio_url ? duracionTexto(fila.duracion_segundos) : "—"}</td>
                             <td className="px-2 py-2"><span className={`whitespace-nowrap rounded-full px-2 py-1 text-xs font-semibold ${tonos[clase] || tonos["Sin evaluar"]}`}>{clase || "—"}</span></td>
                             <td className="px-2 py-2 text-xs text-slate-600">{estados[fila.estado_analisis] || "Sin estado"}</td>
-                            <td className="px-2 py-2 tabular-nums">{fila.analisis?.puntuacion_porcentual ?? "—"}</td>
+                            <td className="px-2 py-2 tabular-nums">{puntuacionSobreCinco(fila.analisis?.puntuacion_porcentual)}</td>
                             <td className="px-2 py-2"><button className={boton} type="button" onClick={() => setSeleccion(fila.id_encuesta_voz)}>Ver</button></td>
                           </tr>
                         );
@@ -400,7 +404,7 @@ export default function EncuestasVoz() {
                 <h2 className="text-lg font-bold">Detalle de la respuesta</h2>
                 <button type="button" className={boton} aria-label="Cerrar detalle" onClick={() => setSeleccion(false)}><X size={16} aria-hidden="true" /></button>
               </div>
-              <Detalle key={id} id={id} revision={revision} estado={seleccionada.estado_analisis} actualizado={seleccionada.analisis?.actualizado} onEliminar={marcarAudioEliminado} />
+              <Detalle key={id} id={id} revision={revision} estado={seleccionada.estado_analisis} actualizado={seleccionada.analisis?.actualizado} onCambio={() => setRevision((valor) => valor + 1)} />
             </aside>}
           </div>
         </>
