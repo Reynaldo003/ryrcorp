@@ -54,6 +54,7 @@ import RegistroEntregas from "./pages/Entregas/RegistroEntregas";
 
 import CalidadLayout from "./pages/Calidad/CalidadLayout";
 import CalidadIndex from "./pages/Calidad/CalidadIndex";
+import EncuestasVoz from "./pages/Calidad/EncuestasVoz";
 
 import ComercialLayout from "./pages/Comercial/ComercialLayout";
 import ComercialIndex from "./pages/Comercial/ComercialIndex";
@@ -477,6 +478,14 @@ export const router = createBrowserRouter(
                                             ]}
                                         >
                                             <RegistroServicio />
+                                        </RequirePermission>
+                                    ),
+                                },
+                                {
+                                    path: "encuesta_voz",
+                                    element: (
+                                        <RequirePermission anyOf={["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_POSTVENTA"]}>
+                                            <EncuestasVoz />
                                         </RequirePermission>
                                     ),
                                 },

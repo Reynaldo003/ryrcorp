@@ -4,7 +4,7 @@ import { Link, useLocation } from "react-router-dom";
 import vwDark from "../../assets/vw_dark.png";
 import { useAuth } from "../../auth/AuthContext";
 import { interfazActivada, submoduloVisible } from "../../config/interfaces";
-import { BadgeCheck, Check, ShieldCheck, Cog, ThumbsUp, UndoDot, ClipboardPenLine, Wrench, Store, ClipboardX, Send } from "lucide-react";
+import { BadgeCheck, Check, ShieldCheck, Cog, ThumbsUp, UndoDot, ClipboardPenLine, Wrench, Store, ClipboardX, Send, Mic } from "lucide-react";
 
 const BRAND_BLUE = "#131E5C";
 
@@ -39,6 +39,12 @@ export default function CalidadTopNav() {
                 href: "/calidad/enc_servicio",
                 icon: Cog,
                 show: submoduloVisible(user, "calidad", "enc_servicio", calidadActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_POSTVENTA", "CRM_CALIDAD"])),
+            },
+            {
+                label: "Encuesta De voz",
+                href: "/calidad/encuesta_voz",
+                icon: Mic,
+                show: submoduloVisible(user, "calidad", "encuesta_voz", hasAnyPermission(["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_POSTVENTA"])),
             },
             {
                 label: "Encuestas JD Power",
