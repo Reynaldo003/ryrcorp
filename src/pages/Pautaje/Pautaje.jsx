@@ -27,12 +27,12 @@ import PautajeEdicionDialog from "./PautajeEdicionDialog";
 import PautajeEstadoDialog from "./PautajeEstadoDialog";
 import PautajeAdministracionDialog from "./PautajeAdministracionDialog";
 import { ESTADOS, estadoLabel, estadoVista, estadoConfigurado, estadoEfectivo,
-  estadoEsActivo, estadoEsPausado, coincideFiltroEstado, contarEstados,
+  estadoEsActivo, estadoEsPausado, esEliminado, coincideFiltroEstado, contarEstados,
   enlaceAdsManager, priorizarRegistro } from "./utilidades";
 import { destinoDelConjunto, canalesInformados, enlaceWhatsappInformado } from "./utilidades";
 const API = "/pautaje/api";
 function agenciaLabel(cuenta) {
-  return cuenta?.agencias?.[0] || cuenta?.alias || cuenta?.nombre || "Agencia";
+  return cuenta?.agencias?.join(" / ") || cuenta?.alias || cuenta?.nombre || "Agencia";
 }
 function integrarRegistro(rows, cuenta, data) {
   const index = rows.findIndex((row) => String(row.cuenta_id) === String(cuenta.id)
@@ -625,6 +625,7 @@ export default function Pautaje() {
   const [anuncioReciente, setAnuncioReciente] = useState(null);
   const [busqueda, setBusqueda] = useState("");
   const [filtroEstado, setFiltroEstado] = useState("todos");
+  const incluirEliminados = filtroEstado === "eliminados";
   const [vista, setVista] = useState("campanas");
   const [cargando, setCargando] = useState(true);
   const [origen, setOrigen] = useState(null);
@@ -650,7 +651,7 @@ export default function Pautaje() {
     setCuentas(Array.isArray(accounts) ? accounts : []);
     return Array.isArray(accounts) ? accounts : [];
   }, []);
-  const cargarCampanas = useCallback(async (accountsArg = []) => {
+  const cargarCampanas = useCallback(async (accountsArg = [], vigente = () => true) => {
     if (!accountsArg.length) {
       setCampanas([]);
       return [];
@@ -659,7 +660,7 @@ export default function Pautaje() {
     // muestren el total real por agencia, independientemente del selector.
     const targets = accountsArg;
     const responses = await Promise.allSettled(
-      targets.map((account) => http(`${API}/cuentas/${account.id}/campanas/`)),
+      targets.map((account) => http(`${API}/cuentas/${account.id}/campanas/${incluirEliminados ? "?incluir_eliminados=1" : ""}`)),
     );
     const rows = [];
     const failures = [];
@@ -678,12 +679,13 @@ export default function Pautaje() {
         failures.push(`${agenciaLabel(account)}: ${result.reason?.message || "Error de consulta"}`);
       }
     });
+    if (!vigente()) return;
     setCampanas(rows);
     if (failures.length) setError(failures.join(" · "));
     else setError("");
     return rows;
-  }, []);
-  const cargarConjuntos = useCallback(async (accountsArg = []) => {
+  }, [incluirEliminados]);
+  const cargarConjuntos = useCallback(async (accountsArg = [], vigente = () => true) => {
     // La consulta local incluye también agencias fuera de la fase activa;
     // solo sus operaciones de sincronización permanecen bloqueadas.
     const targets = accountsArg;
@@ -692,7 +694,7 @@ export default function Pautaje() {
       return [];
     }
     const responses = await Promise.allSettled(
-      targets.map((account) => http(`${API}/cuentas/${account.id}/conjuntos/`)),
+      targets.map((account) => http(`${API}/cuentas/${account.id}/conjuntos/${incluirEliminados ? "?incluir_eliminados=1" : ""}`)),
     );
     const rows = [];
     const failures = [];
@@ -711,10 +713,11 @@ export default function Pautaje() {
         failures.push(`${agenciaLabel(account)}: ${result.reason?.message || "Error de consulta de conjuntos"}`);
       }
     });
+    if (!vigente()) return;
     setConjuntos(rows);
     if (failures.length) setError(failures.join(" · "));
     return rows;
-  }, []);
+  }, [incluirEliminados]);
   const cargarAnuncios = useCallback(async (accountsArg, vigente) => {
     // Los anuncios históricos siguen siendo consultables aunque la agencia
     // todavía no esté habilitada para sincronizarse desde Meta.
@@ -724,7 +727,7 @@ export default function Pautaje() {
       return [];
     }
     const responses = await Promise.allSettled(
-      targets.map((account) => http(`${API}/cuentas/${account.id}/anuncios/`)),
+      targets.map((account) => http(`${API}/cuentas/${account.id}/anuncios/${incluirEliminados ? "?incluir_eliminados=1" : ""}`)),
     );
     const rows = [];
     const failures = [];
@@ -747,7 +750,7 @@ export default function Pautaje() {
     setAnuncios(rows);
     setErrorAds(failures.join(" · "));
     return rows;
-  }, []);
+  }, [incluirEliminados]);
   const cargarTodo = useCallback(async () => {
     setCargando(true);
     setError("");
@@ -767,8 +770,8 @@ export default function Pautaje() {
     let vigente = true;
     setCargando(true);
     Promise.all([
-      cargarCampanas(cuentas),
-      cargarConjuntos(cuentas),
+      cargarCampanas(cuentas, () => vigente),
+      cargarConjuntos(cuentas, () => vigente),
     ]).finally(() => {
       if (vigente) {
         setUltimaActualizacion(new Date());
@@ -791,7 +794,7 @@ export default function Pautaje() {
       .then(rows => {
         if (!vigente) return;
         setUltimaActualizacion(new Date());
-        if (anuncioReciente && targets.some(a => String(a.id) === anuncioReciente.cuenta)
+        if (!incluirEliminados && anuncioReciente && targets.some(a => String(a.id) === anuncioReciente.cuenta)
             && !rows?.some(r => String(r.cuenta_id) === anuncioReciente.cuenta && String(r.meta_id) === anuncioReciente.id)) {
           setErrorAds(prev => [prev, "Anuncio confirmado en Meta, pero aún no aparece en la consulta local. No lo crees otra vez."].filter(Boolean).join(" · "));
         }
@@ -799,7 +802,7 @@ export default function Pautaje() {
       .catch(() => { if (vigente) setErrorAds("No se pudieron consultar los anuncios."); })
       .finally(() => { if (vigente) setCargandoAds(false); });
     return () => { vigente = false; };
-  }, [cuentas, seleccion, vista, cargarAnuncios, revisionAnunciosV14, anuncioReciente]);
+  }, [cuentas, seleccion, vista, cargarAnuncios, revisionAnunciosV14, anuncioReciente, incluirEliminados]);
   const abrirCrearCampana = () => {
     if (seleccion === "todas") {
       setError("Selecciona una cuenta publicitaria específica para crear una campaña.");
@@ -815,6 +818,7 @@ export default function Pautaje() {
     setCampaignDialog({ mode: "create", account, campaign: null });
   };
   function editarEnPausa(item, nivel) {
+    if (esEliminado(item) || !puedeEscribir(item)) return;
     const account = cuentas.find(c => String(c.id) === String(item.cuenta_id));
     if (!config?.estados_operativos?.[account?.alias]?.revisar) return setError("Revisión no disponible para esta agencia.");
     setError("");
@@ -829,9 +833,7 @@ export default function Pautaje() {
       setError("Esta campaña no admite conjuntos de mensajería en el flujo actual. Usa Interacción o Clientes potenciales.");
       return;
     }
-    if (campaign && ["DELETED", "ARCHIVED"].includes(
-      String(campaign.estado_efectivo || campaign.estado || "").toUpperCase(),
-    )) {
+    if (campaign && (esEliminado(campaign) || estadoVista(campaign) === "ARCHIVED")) {
       setError("No se pueden crear conjuntos dentro de una campaña eliminada o archivada.");
       return;
     }
@@ -848,9 +850,7 @@ export default function Pautaje() {
     const campaignsForAccount = campanas.filter((item) => (
       String(item.cuenta_id) === String(account.id)
       && ["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS"].includes(item.objetivo)
-      && !["DELETED", "ARCHIVED"].includes(
-        String(item.estado_efectivo || item.estado || "").toUpperCase(),
-      )
+      && !(esEliminado(item) || estadoVista(item) === "ARCHIVED")
     ));
     if (!campaign && campaignsForAccount.length === 0) {
       setError("Primero crea una campaña para esta cuenta.");
@@ -879,17 +879,13 @@ export default function Pautaje() {
     }
     const adSetsForAccount = conjuntos.filter((item) => (
       String(item.cuenta_id) === String(account.id)
-      && !["DELETED", "ARCHIVED"].includes(
-        String(item.estado_efectivo || item.estado || "").toUpperCase(),
-      )
+      && !(esEliminado(item) || estadoVista(item) === "ARCHIVED")
     ));
     if (!adSet && !adSetsForAccount.length) {
       setError("Primero crea un conjunto de anuncios disponible para esta cuenta.");
       return;
     }
-    if (adSet && ["DELETED", "ARCHIVED"].includes(
-      String(adSet.estado_efectivo || adSet.estado || "").toUpperCase(),
-    )) {
+    if (adSet && (esEliminado(adSet) || estadoVista(adSet) === "ARCHIVED")) {
       setError("No se pueden crear anuncios dentro de un conjunto eliminado o archivado.");
       return;
     }
@@ -987,11 +983,12 @@ export default function Pautaje() {
   const { paginas, actual, inicio, visibles } = paginar(vista === "anuncios" ? priorizarRegistro(filas, anuncioReciente) : filas, pagina, limite);
   const base = vista === "campanas" ? campanasDeAgencia
     : vista === "conjuntos" ? conjuntosDeAgencia : anunciosDeAgencia;
-  const registrosActuales = base.length;
+  const registrosActuales = base.filter(item => !esEliminado(item)).length;
   const { activas: activosActuales, pausadas: pausadosActuales, otras: otrosEstadosActuales } = contarEstados(base);
   const esperando = cargando || (vista === "anuncios" && cargandoAds);
   const conFiltros = Boolean(origen || busqueda.trim() || filtroEstado !== "todos");
   const botonEstado = (item, nivel) => {
+    if (esEliminado(item)) return null;
     const account = cuentas.find(c => String(c.id) === String(item.cuenta_id));
     if (!account?.conjuntos_habilitados) return null;
     const operativo = config?.estados_operativos?.[account.alias]?.revisar;
@@ -1010,6 +1007,7 @@ export default function Pautaje() {
       {admin?.eliminar && cfg==="PAUSED" && <button type="button" onClick={()=>setAdminDialog({item,nivel,account,operacion:"eliminar"})} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700">Eliminar</button>}
     </>;
   };
+  const puedeEscribir = item => cuentas.some(c => String(c.id) === String(item.cuenta_id) && c.conjuntos_habilitados);
   const seleccionActual = cuentas.find((item) => String(item.id) === String(seleccion));
   const cuentaHabilitada = seleccion === "todas" || seleccionActual?.conjuntos_habilitados;
   return (
@@ -1042,7 +1040,7 @@ export default function Pautaje() {
               disabled={!cuentas.length || !cuentaHabilitada || (origen && !padreActual) || !campanas.some((item) => (
                 (!origen || String(item.meta_id) === String(origen.id)) &&
                 (seleccion === "todas" || String(item.cuenta_id) === String(seleccion))
-                && !["DELETED", "ARCHIVED"].includes(String(item.estado_efectivo || item.estado || "").toUpperCase())
+                && puedeEscribir(item) && !(esEliminado(item) || estadoVista(item) === "ARCHIVED")
               ))}
               title={seleccion === "todas" ? "Selecciona una campaña de cualquier agencia habilitada." : "Crear un conjunto dentro de una campaña existente."}
               className="inline-flex items-center gap-2 rounded-xl border border-[#131E5C] px-4 py-2.5 text-sm font-bold text-[#131E5C] transition hover:bg-[#131E5C]/5 disabled:cursor-not-allowed disabled:opacity-45"
@@ -1057,7 +1055,7 @@ export default function Pautaje() {
               disabled={!cuentaHabilitada || (origen && !padreActual) || !conjuntos.some((item) => (
                 (!origen || String(item.meta_id) === String(origen.id)) &&
                 (seleccion === "todas" || String(item.cuenta_id) === String(seleccion))
-                && !["DELETED", "ARCHIVED"].includes(String(item.estado_efectivo || item.estado || "").toUpperCase())
+                && puedeEscribir(item) && !(esEliminado(item) || estadoVista(item) === "ARCHIVED")
               ))}
               title={seleccion === "todas" ? "Selecciona un conjunto de cualquier agencia habilitada." : "Crear un anuncio dentro de un conjunto existente."}
               className="inline-flex items-center gap-2 rounded-xl border border-[#131E5C] px-4 py-2.5 text-sm font-bold text-[#131E5C] transition hover:bg-[#131E5C]/5 disabled:cursor-not-allowed disabled:opacity-45"
@@ -1094,7 +1092,7 @@ export default function Pautaje() {
           {[null, ...cuentas].map((account) => {
             const id = account ? String(account.id) : "todas";
             const selected = String(seleccion) === id;
-            const pertenece = (item) => !account || String(item.cuenta_id) === id;
+            const pertenece = (item) => !esEliminado(item) && (!account || String(item.cuenta_id) === id);
             const cantidad = campanas.filter(pertenece).length;
             const grupos = conjuntos.filter(pertenece).length;
             return (
@@ -1114,7 +1112,7 @@ export default function Pautaje() {
                   {cantidad} {cantidad === 1 ? "campaña" : "campañas"} · {grupos} {grupos === 1 ? "conjunto" : "conjuntos"}
                 </span>
                 {account && !account.conjuntos_habilitados && (
-                  <span className="mt-1 block text-xs">Solo consulta histórica</span>
+                  <span className="mt-1 block text-xs">{account.sincronizacion_habilitada ? "Solo consulta · página pendiente" : "Solo consulta histórica"}</span>
                 )}
               </button>
             );
@@ -1162,7 +1160,8 @@ export default function Pautaje() {
                 onChange={(event) => { setFiltroEstado(event.target.value); setPagina(1); }}
                 className="rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-8 text-sm outline-none focus:border-[#131E5C]"
               >
-                <option value="todos">Todos los estados</option>
+                <option value="todos">Todos excepto eliminados</option>
+                <option value="eliminados">Eliminados (historial)</option>
                 <option value="activas">Activas</option>
                 <option value="pausadas">Todas las pausadas</option>
                 <option value="otras">Otros estados</option>
@@ -1172,7 +1171,7 @@ export default function Pautaje() {
                   ))}
                 </optgroup>
                 <optgroup label="Entrega informada por Meta">
-                  {Object.keys(ESTADOS).filter(code => code !== "DISCREPANCIA").map(code => (
+                  {Object.keys(ESTADOS).filter(code => !["DISCREPANCIA", "DELETED"].includes(code)).map(code => (
                     <option key={code} value={"entrega:" + code}>{estadoLabel(code)}</option>
                   ))}
                   <option value="sin_estado">Entrega sin informar</option>
@@ -1289,9 +1288,7 @@ export default function Pautaje() {
                     <td className="px-4 py-3 text-slate-500">{fecha(item.actualizada_en_meta || item.ultima_sincronizacion)}</td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        {!["DELETED", "ARCHIVED"].includes(
-                          String(item.estado_efectivo || item.estado || "").toUpperCase(),
-                        ) && (
+                        {puedeEscribir(item) && !(esEliminado(item) || estadoVista(item) === "ARCHIVED") && (
                           <button
                             type="button"
                             onClick={() => abrirCrearConjunto(item)}
@@ -1301,14 +1298,14 @@ export default function Pautaje() {
                             <Plus className="h-3.5 w-3.5" /> Conjunto
                           </button>
                         )}
-                        {botonEstado(item, "campana")}
-                        <button
+                        {esEliminado(item) ? <span className="text-xs text-slate-500">Solo historial</span> : botonEstado(item, "campana")}
+                        {puedeEscribir(item) && !esEliminado(item) && (<button
                           type="button"
                           onClick={() => editarEnPausa(item, "campana")}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#131E5C] hover:text-[#131E5C]"
                         >
                           <Pencil className="h-3.5 w-3.5" /> Editar
-                        </button>
+                        </button>)}
                       </div>
                     </td>
                   </tr>
@@ -1388,22 +1385,22 @@ export default function Pautaje() {
                       <td className="rr-extra px-4 py-3 text-slate-500">{fecha(item.metricas_actualizadas_en || item.actualizado_en_meta || item.ultima_sincronizacion)}</td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          <button
+                          {puedeEscribir(item) && !(esEliminado(item) || estadoVista(item) === "ARCHIVED") && (<button
                             type="button"
                             onClick={() => abrirCrearAnuncio(item)}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-[#131E5C]/30 px-2.5 py-1.5 text-xs font-bold text-[#131E5C] hover:bg-[#131E5C]/5"
                             title="Crear un anuncio dentro de este conjunto"
                           >
                             <Plus className="h-3.5 w-3.5" /> Anuncio
-                          </button>
-                          {botonEstado(item, "conjunto")}
-                        <button
+                          </button>)}
+                          {esEliminado(item) ? <span className="text-xs text-slate-500">Solo historial</span> : botonEstado(item, "conjunto")}
+                        {puedeEscribir(item) && !esEliminado(item) && (<button
                             type="button"
                             onClick={() => editarEnPausa(item, "conjunto")}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#131E5C] hover:text-[#131E5C]"
                           >
                             <Pencil className="h-3.5 w-3.5" /> Editar
-                          </button>
+                          </button>)}
                         </div>
                       </td>
                     </tr>
@@ -1512,14 +1509,14 @@ export default function Pautaje() {
                       <td className="px-4 py-3 text-right tabular-nums text-slate-700">{money(metrics.cpc, item.moneda)}</td>
                       <td className="rr-extra px-4 py-3 text-right tabular-nums text-slate-700">{money(metrics.cpm, item.moneda)}</td>
                       <td className="px-4 py-3 text-right">
-                        {botonEstado(item, "anuncio")}
-                        <button
+                        {esEliminado(item) ? <span className="text-xs text-slate-500">Solo historial</span> : botonEstado(item, "anuncio")}
+                        {puedeEscribir(item) && !esEliminado(item) && (<button
                           type="button"
                           onClick={() => editarEnPausa(item, "anuncio")}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#131E5C] hover:text-[#131E5C]"
                         >
                           <Pencil className="h-3.5 w-3.5" /> Editar
-                        </button>
+                        </button>)}
                       </td>
                     </tr>
                   );
@@ -1560,6 +1557,7 @@ export default function Pautaje() {
           const row={...res.registro};
           for(const k of ["metricas","periodo_metricas","metricas_actualizadas_en"]) delete row[k];
           setter(rows=>integrarRegistro(rows,account,row));
+          if (nivel === "anuncio") setAnuncioReciente(prev => prev && String(prev.cuenta) === String(account.id) && String(prev.id) === String(row.meta_id) ? null : prev);
           setMensaje("Eliminación confirmada · Solicitud #"+res.solicitud);
         } else if(operacion==="duplicar") {
           if(res.registro && String(res.registro.meta_id)===String(res.meta_id) && String(res.registro.cuenta_id)===String(account.id)) {
@@ -1586,7 +1584,7 @@ export default function Pautaje() {
           <header className="flex items-center justify-between bg-[#131E5C] p-5 text-white"><h2 className="text-lg font-bold">{selectorPadre === "campana" ? "Seleccionar campaña existente" : "Seleccionar conjunto existente"}</h2><button type="button" onClick={() => setSelectorPadre(null)} className="rounded-lg border border-white/30 px-3 py-2">Cerrar</button></header>
           <div className="p-4"><input autoFocus type="search" aria-label="Buscar registro" placeholder="Buscar nombre, agencia o ID" value={busquedaPadre} onChange={e => setBusquedaPadre(e.target.value)} className="w-full rounded-xl border border-slate-300 p-3" /></div>
           <div className="min-h-0 overflow-y-auto px-4 pb-4 space-y-2">
-            {(selectorPadre === "campana" ? campanas : conjuntos).filter(item => cuentas.some(c => String(c.id) === String(item.cuenta_id) && c.conjuntos_habilitados) && !["DELETED", "ARCHIVED"].includes(String(item.estado_efectivo || item.estado || "").toUpperCase()) && (selectorPadre !== "campana" || ["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS"].includes(item.objetivo)) && [item.nombre, item.agencia_label, item.meta_id, item.campana_nombre].some(v => String(v || "").toLowerCase().includes(busquedaPadre.toLowerCase()))).map(item => <button key={`${item.cuenta_id}:${item.meta_id}`} type="button" onClick={() => { setSelectorPadre(null); selectorPadre === "campana" ? abrirCrearConjunto(item) : abrirCrearAnuncio(item); }} className="block w-full rounded-xl border border-slate-200 p-3 text-left hover:border-[#131E5C] hover:bg-blue-50"><strong className="block text-slate-900">{item.nombre}</strong><span className="text-xs text-slate-600">{cuentas.find(c => String(c.id) === String(item.cuenta_id))?.nombre} · {item.estado_configurado || item.estado} · {item.meta_id}</span></button>)}
+            {(selectorPadre === "campana" ? campanas : conjuntos).filter(item => cuentas.some(c => String(c.id) === String(item.cuenta_id) && c.conjuntos_habilitados) && !(esEliminado(item) || estadoVista(item) === "ARCHIVED") && (selectorPadre !== "campana" || ["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS"].includes(item.objetivo)) && [item.nombre, item.agencia_label, item.meta_id, item.campana_nombre].some(v => String(v || "").toLowerCase().includes(busquedaPadre.toLowerCase()))).map(item => <button key={`${item.cuenta_id}:${item.meta_id}`} type="button" onClick={() => { setSelectorPadre(null); selectorPadre === "campana" ? abrirCrearConjunto(item) : abrirCrearAnuncio(item); }} className="block w-full rounded-xl border border-slate-200 p-3 text-left hover:border-[#131E5C] hover:bg-blue-50"><strong className="block text-slate-900">{item.nombre}</strong><span className="text-xs text-slate-600">{cuentas.find(c => String(c.id) === String(item.cuenta_id))?.nombre} · {item.estado_configurado || item.estado} · {item.meta_id}</span></button>)}
           </div>
         </section>
       </div>}

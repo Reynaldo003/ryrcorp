@@ -38,7 +38,7 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
   const lock = useRef(false);
   const attempted = useRef(false);
   const endpoint = `/pautaje/api/cuentas/${account.id}/campanas/`;
-  const agencia = account.agencias?.[0] || account.nombre || account.alias;
+  const agencia = account.agencias?.join(" / ") || account.nombre || account.alias;
 
   function revisar(e) {
     e.preventDefault();
