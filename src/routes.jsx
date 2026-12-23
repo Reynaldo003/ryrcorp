@@ -39,6 +39,7 @@ const CitasLayout = React.lazy(() => import("./pages/Citas/CitasLayout"));
 const CitasOverView = React.lazy(() => import("./pages/Citas/CitasOverView"));
 const RegistroCitas = React.lazy(() => import("./pages/Citas/RegistroCitas"));
 const LogsUsuario = React.lazy(() => import("./pages/LogsUsuario/LogsUsuario"));
+const Pautaje = React.lazy(() => import("./pages/Pautaje/Pautaje"));
 
 import CitasPisoLayout from "./pages/CitasPiso/CitasPisoLayout";
 import CitasPisoOverView from "./pages/CitasPiso/CitasPisoOverView";
@@ -156,6 +157,18 @@ const basename = import.meta.env.BASE_URL.replace(/\/$/, "") || "/";
 function tienePermiso(permisos = [], permisosPermitidos = []) {
     if (permisos.includes("ALL")) return true;
     return permisosPermitidos.some((permiso) => permisos.includes(permiso));
+}
+
+function SoloAdministradores({ children }) {
+    const { user, ready } = useAuth();
+    if (ready === false) return null;
+    const rol = typeof user?.rol === "object"
+        ? user?.rol?.nombre
+        : (user?.rol || user?.role?.nombre || user?.role || user?.tipo_usuario || "");
+    if (String(rol).trim().toLowerCase() !== "administrador") {
+        return <Navigate to="/comercial" replace />;
+    }
+    return children;
 }
 
 function obtenerRutaInicialPorUsuario(user) {
@@ -788,9 +801,25 @@ export const router = createBrowserRouter(
                                     ),
                                 },
                                 {
+                                    path: "pautaje",
+                                    element: (
+                                        <SoloAdministradores>
+                                            <React.Suspense
+                                                fallback={
+                                                    <div className="flex items-center justify-center p-12">
+                                                        <Loader2 className="h-6 w-6 animate-spin text-[#131E5C]" />
+                                                    </div>
+                                                }
+                                            >
+                                                <Pautaje />
+                                            </React.Suspense>
+                                        </SoloAdministradores>
+                                    ),
+                                },
+                                {
                                     path: "capi",
                                     element: (
-                                        <RequirePermission anyOf={["USUARIOS_ADMIN",]}>
+                                        <RequirePermission anyOf={["USUARIOS_ADMIN"]}>
                                             <CAPI />
                                         </RequirePermission>
                                     ),

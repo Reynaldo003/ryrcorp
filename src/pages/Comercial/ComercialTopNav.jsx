@@ -9,6 +9,7 @@ import {
     MessageCircle,
     PackageCheck,
     BarChart2,
+    Megaphone,
     UsersRound,
     LayoutPanelTop,
     Car,
@@ -48,6 +49,10 @@ export default function ComercialTopNav() {
     const comercialActivo = interfazActivada(user, "comercial");
 
     const inProspectos = location.pathname.startsWith("/comercial/prospectos");
+    const rolUsuario = typeof user?.rol === "object"
+        ? user?.rol?.nombre
+        : (user?.rol || user?.role?.nombre || user?.role || user?.tipo_usuario || "");
+    const esAdministrador = String(rolUsuario).trim().toLowerCase() === "administrador";
 
     const canSeeContacto = hasAnyPermission([
         "CRM_DIGITALES",
@@ -162,15 +167,26 @@ export default function ComercialTopNav() {
                 ])),
             },
             {
+                label: "Pautaje",
+                href: "/comercial/pautaje",
+                icon: Megaphone,
+                show: esAdministrador,
+            },
+            {
                 label: "CAPI Meta",
                 href: "/comercial/capi",
                 icon: Waypoints,
-                show: submoduloVisible(user, "comercial", "campanas_meta", comercialActivo || hasAnyPermission(["USUARIOS_ADMIN"])),
+                show: submoduloVisible(
+                    user,
+                    "comercial",
+                    "campanas_meta",
+                    comercialActivo || hasAnyPermission(["USUARIOS_ADMIN"])
+                ),
             },
         ];
 
         return items.filter((item) => item.show);
-    }, [hasAnyPermission, canSeeContacto, canSeeRendimiento, inProspectos, comercialActivo, user]);
+    }, [hasAnyPermission, canSeeContacto, canSeeRendimiento, inProspectos, comercialActivo, esAdministrador, user]);
 
     const isActive = (href) => {
         /**
