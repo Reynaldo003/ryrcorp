@@ -15,7 +15,7 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
   const [destino, setDestino] = useState(estadoConfigurado(item) === "PAUSED" && permisos?.activar ? "ACTIVE" : "PAUSED");
   const [resultado, setResultado] = useState(null);
   const [ticket, setTicket] = useState(null);
-  const [confirmado, setConfirmado] = useState(false);
+  
   const [frase, setFrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [terminal, setTerminal] = useState(false);
@@ -32,7 +32,7 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
 
   function elegir(value) {
     if (lock.current || terminal) return;
-    setDestino(value); setResultado(null); setTicket(null); setConfirmado(false); setFrase(""); setError("");
+    setDestino(value); setResultado(null); setTicket(null); setFrase(""); setError("");
   }
 
   async function cargarHistorial() {
@@ -48,16 +48,16 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
 
   async function ejecutar(escritura) {
     if (lock.current || terminal || intentado.current || !permisos?.revisar) return;
-    if (escritura && (!ticket || !confirmado || !escribe || (gasto && frase !== fraseGasto))) return;
+    if (escritura && (!ticket || !escribe || (gasto && frase !== fraseGasto))) return;
     if (escritura && Date.now() >= ticket.vence) {
-      setTicket(null); setConfirmado(false); setFrase(""); setError("La revisión venció. Repite la comprobación."); return;
+      setTicket(null); setFrase(""); setError("La revisión venció. Repite la comprobación."); return;
     }
     lock.current = true; setBusy(true); setError("");
     if (escritura) intentado.current = true;
-    else { setTicket(null); setResultado(null); setConfirmado(false); setFrase(""); }
+    else { setTicket(null); setResultado(null); setFrase(""); }
     try {
       const res = await http(endpoint + (escritura ? "confirmar/" : "revisar/"), {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", retryWithoutAuth:false, headers: { "Content-Type": "application/json" },
         body: JSON.stringify(escritura ? { destino, autorizacion: ticket.token,
           confirmacion: destino === "ACTIVE" ? ((frase)) : "PAUSAR" } : { destino }),
       });
@@ -68,7 +68,7 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
         setTicket({ token: res.autorizacion, vence: Date.now() + res.vigencia * 1000 });
       }
       if (escritura) {
-        setTicket(null); setConfirmado(false); setFrase(""); setHistorial(null);
+        setTicket(null); setFrase(""); setHistorial(null);
         if (res?.estado === "bloqueado") { intentado.current = false; return; }
         setTerminal(true);
         if (res?.estado === "confirmado" && res.modo === modo && String(res.registro?.meta_id) === String(item.meta_id) &&
@@ -80,7 +80,7 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
       }
     } catch (err) {
       if (escritura) {
-        setTerminal(true); setTicket(null); setConfirmado(false); setFrase("");
+        setTerminal(true); setTicket(null); setFrase("");
         setError("No se confirmó el resultado. Comprueba Meta ahora; si hubiera entrega no deseada, pausa allí. No repitas el cambio.");
       } else setError(err?.message || "No se pudo comprobar Meta.");
     } finally {
@@ -114,7 +114,7 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
         </label>
         {(!escribe) && <p className="text-amber-800">Solo revisión para esta acción: la escritura no está habilitada en la cuenta.</p>}
         {destino === "PAUSED" && nivel !== "anuncio" && <p className="text-slate-500">Pausar un padre puede detener la entrega heredada, sin cambiar el estado configurado de sus hijos.</p>}
-        <button type="button" className={boton} disabled={busy || terminal || !permisos?.revisar} onClick={() => ejecutar(false)}>Comprobar estado en Meta</button>
+        {!ticket && !terminal && <button type="button" className={boton} disabled={busy || !permisos?.revisar} onClick={() => ejecutar(false)}>Validar con Meta</button>}
         {obj && <dl className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 p-3">
           <dt>Configuración en Meta</dt><dd className="font-semibold">{estadoLabel(obj.configurado)} · {obj.configurado}</dd>
           <dt>Entrega informada por Meta</dt><dd>{estadoLabel(obj.efectivo)} · {obj.efectivo}</dd>
@@ -143,10 +143,7 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
         </div>}
         {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-800">{error}</p>}
         {ticket && !terminal && <div className="space-y-2 rounded-xl border p-3">
-          <label className="flex items-start gap-2">
-            <input type="checkbox" checked={confirmado} disabled={busy} onChange={e => setConfirmado(e.target.checked)} className="mt-1" />
-            <span>Confirmo {destino === "ACTIVE" ? (("activar solamente este objeto en Meta y aceptar el riesgo de gasto")) : "pausar este objeto en Meta"}. No modificaré la jerarquía simultáneamente desde Ads Manager. La revisión vence en 3 minutos.</span>
-          </label>
+          <p>La revisión vence en 3 minutos. Confirma únicamente este objeto.</p>
           {gasto && <label className="block font-semibold">Escribe {fraseGasto} para confirmar
             <input value={frase} onChange={e => setFrase(e.target.value)} disabled={busy} autoComplete="off"
               className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal"/>
@@ -158,12 +155,13 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
         </div>
         {historialError && <p role="alert" className="text-rose-700">{historialError}</p>}
         {historial && <section className="rounded-xl border border-slate-200 p-3">
-          <h3 className="font-bold">Últimas 50 operaciones de estado y edición</h3>
+          <h3 className="font-bold">Últimas 50 operaciones publicitarias</h3>
           {!historial.length && <p className="mt-2 text-slate-500">Sin solicitudes registradas.</p>}
           <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto">
             {historial.map(r => <li key={r.solicitud} className="border-b border-slate-100 pb-2">
-              <p className="font-semibold">#{r.solicitud} · {r.nombre || r.meta_id} · {r.modo === "edicion" ? "Edición en pausa" : r.modo === "operativo" ? "Operativo" : "Prueba"}</p>
+              <p className="font-semibold">#{r.solicitud} · {r.nombre || r.meta_id} · {({edicion:"Edición en pausa",operativo:"Estado",duplicacion:"Duplicación",eliminacion:"Eliminación"})[r.modo] || r.modo}</p>
               <p>{r.modo==="edicion" ? (r.campos_editados?.join(", ") || "Revisión") : estadoLabel(r.origen)+" → "+estadoLabel(r.destino)} · {r.estado}</p>
+              {r.id_copia && <p>ID copia: {r.id_copia}</p>}
               <p className="text-xs text-slate-500">Administrador ID {r.usuario} · {fecha(r.creada_en)}{r.presupuesto ? " · " + labelPresupuesto(r.presupuesto) : ""}</p>
             </li>)}
           </ul>
@@ -173,7 +171,7 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
         <span className="flex items-center gap-1 text-xs text-slate-500"><LockKeyhole className="h-4 w-4" /> Revisión y confirmación separadas</span>
         <div className="flex gap-2">
           <button type="button" className={boton} disabled={busy} onClick={onClose}>{terminal ? "Cerrar" : "Cancelar"}</button>
-          {!terminal && <button type="button" className={principal} disabled={busy || !ticket || !confirmado || !escribe || (gasto && frase !== fraseGasto)} onClick={() => ejecutar(true)}>{busy ? "Comprobando…" : destino === "ACTIVE" ? (("Confirmar activación real")) : "Confirmar pausa"}</button>}
+          {!terminal && <button type="button" className={principal} disabled={busy || !ticket || !escribe || (gasto && frase !== fraseGasto)} onClick={() => ejecutar(true)}>{busy ? "Comprobando…" : destino === "ACTIVE" ? (("Confirmar activación real")) : "Confirmar pausa"}</button>}
         </div>
       </footer>
     </div>

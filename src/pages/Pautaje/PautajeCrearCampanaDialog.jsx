@@ -34,7 +34,6 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
   const [resultado, setResultado] = useState(null);
   const [error, setError] = useState("");
   const [ticket, setTicket] = useState(null);
-  const [confirmar, setConfirmar] = useState(false);
   const [terminal, setTerminal] = useState(false);
   const lock = useRef(false);
   const attempted = useRef(false);
@@ -50,27 +49,28 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
       setError("Completa el nombre, el monto si corresponde y la confirmación de categoría especial.");
       return;
     }
-    setBorrador({ name: name.trim(), objective, budget_type: tipo, budget_minor: amount, sin_categoria_especial: true });
-    setResultado(null); setTicket(null); setConfirmar(false);
+    const datos = { name: name.trim(), objective, budget_type: tipo, budget_minor: amount, sin_categoria_especial: true };
+    setBorrador(datos);
+    enviar(true, datos);
   }
 
-  async function enviar(validar) {
-    if (lock.current || attempted.current || !borrador || (validar ? !permisos?.validar : !permisos?.crear || !ticket || !confirmar)) return;
+  async function enviar(validar, datos = borrador) {
+    if (lock.current || attempted.current || !datos || (validar ? !permisos?.validar : !permisos?.crear || !ticket)) return;
     if (!validar && Date.now() >= ticket.vence) {
-      setTicket(null); setConfirmar(false); setError("La validación venció. Valida nuevamente."); return;
+      setTicket(null); setError("La validación venció. Valida nuevamente."); return;
     }
     lock.current = true;
     if (!validar) attempted.current = true;
-    setBusy(validar ? "validar" : "crear"); setError(""); setResultado(null); setConfirmar(false);
+    setBusy(validar ? "validar" : "crear"); setError(""); setResultado(null);
     if (validar) setTicket(null);
     try {
       const res = await http(endpoint + (validar ? "validar-pausada/" : "crear-pausada/"), {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(validar ? borrador : { borrador, autorizacion: ticket.token }),
+        method: "POST", retryWithoutAuth:false, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(validar ? datos : { borrador:datos, autorizacion: ticket.token }),
       });
       setResultado(res);
       if (validar && res?.estado === "validado" && typeof res.autorizacion === "string" && Number.isFinite(res.vigencia)) {
-        if (res.crear_habilitado) setTicket({ token: res.autorizacion, vence: Date.now() + res.vigencia * 1000 });
+        if (res.crear_habilitado && res.vigencia > 0) setTicket({ token: res.autorizacion, vence: Date.now() + res.vigencia * 1000 });
         return;
       }
       if (!validar) {
@@ -95,7 +95,7 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
 
   function volver() {
     if (lock.current || attempted.current) return;
-    setBorrador(null); setTicket(null); setResultado(null); setConfirmar(false); setError("");
+    setBorrador(null); setTicket(null); setResultado(null); setError("");
   }
 
   return (
@@ -114,7 +114,7 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
           <div className={`p-3 ${borrador ? "border-b-2 border-[#131E5C] bg-blue-50 font-semibold" : ""}`}>2. Revisión</div>
         </div>
         <div className="overflow-y-auto bg-slate-50 p-5">
-          {!permisos?.validar && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Validación de campañas deshabilitada en Django. Puedes revisar el borrador local.</div>}
+          {!permisos?.validar && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Validación de campañas deshabilitada en Django.</div>}
           {!borrador ? (
             <form id="pautaje-campana-form" onSubmit={revisar} className="space-y-5 rounded-2xl border bg-white p-5">
               <label className="block text-sm font-semibold">Nombre de la campaña<input className={campo} value={name} onChange={e => setName(e.target.value)} required maxLength={500} placeholder="Ej. VENTAS ENE TAIGUN" /></label>
@@ -129,7 +129,7 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
                 {tipo !== "none" && <label className="block text-sm font-semibold">Importe MXN<input className={campo} required inputMode="decimal" value={monto} onChange={e => setMonto(e.target.value)} placeholder="1500.00" /></label>}
               </div>
               <p className="text-xs text-slate-500">{tipo === "none" ? "Define presupuesto diario o total al crear cada conjunto." : "Puja: mayor volumen, sin límite de coste."}</p>
-              <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-3 text-sm"><input className="mt-1" type="checkbox" checked={categoria} onChange={e => setCategoria(e.target.checked)} required /><span>Confirmo que esta campaña no requiere una categoría especial de anuncios. Las campañas que la requieran quedan fuera de esta fase.</span></label>
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-3 text-sm"><input className="mt-1" type="checkbox" checked={categoria} onChange={e => setCategoria(e.target.checked)} required /><span>Confirmo que esta campaña no requiere una categoría especial de anuncios. Las campañas que la requieran no se admiten en este formulario.</span></label>
               <p className="rounded-lg bg-slate-100 p-3 text-sm">Tipo de compra: Subasta · Estado: <b>Pausada</b></p>
             </form>
           ) : (
@@ -141,17 +141,14 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
               </dl>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3"><h4 className="font-semibold text-[#131E5C]">Validación con Meta</h4>
-                  <button type="button" className={principal} onClick={() => enviar(true)} disabled={!!busy || terminal || !permisos?.validar}>{busy === "validar" ? "Validando…" : ticket ? "Repetir validación" : "Validar con Meta"}</button>
+                  <button type="button" className={principal} onClick={() => enviar(true)} disabled={!!busy || terminal || !permisos?.validar || !!ticket}>{busy === "validar" ? "Validando…" : ticket ? "Validado" : "Validar con Meta"}</button>
                 </div>
                 <p className="mt-2 text-xs text-slate-600">Se comprueba la cuenta, el permiso, el nombre y el borrador sin crear una campaña.</p>
                 {resultado && <div role="status" className={`mt-3 rounded-lg p-3 text-sm ${["validado", "creado"].includes(resultado.estado) ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>{resultado.detail || "Resultado no confirmado."}{resultado.meta_id && <div className="mt-1">ID Meta: {resultado.meta_id}</div>}</div>}
-                {ticket && !terminal && <p className="mt-2 text-xs text-emerald-800">Validación vigente por 10 minutos desde la respuesta. Se comprobará otra vez antes de crear.</p>}
+                {ticket && !terminal && <p className="mt-2 text-xs text-emerald-800">Validación autorizada temporalmente. Se comprobará otra vez antes de crear.</p>}
                 {resultado?.estado === "validado" && !ticket && <p className="mt-2 text-xs text-slate-600">La creación está deshabilitada en Django.</p>}
               </div>
-              {confirmar && <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-                <p><b>Confirmar creación en Meta:</b> {borrador.name}. La campaña quedará en pausa, sin conjuntos ni anuncios.</p>
-                <div className="mt-3 flex flex-wrap justify-end gap-2"><button className={boton} type="button" onClick={() => setConfirmar(false)}>Volver</button><button className={principal} type="button" onClick={() => enviar(false)}>Confirmar creación pausada</button></div>
-              </div>}
+
             </div>
           )}
           {error && <div role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
@@ -160,9 +157,9 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
           <div className="flex items-center gap-2 text-xs text-slate-500"><LockKeyhole className="h-4 w-4" /> Solo creación en pausa</div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={boton} disabled={!!busy} onClick={onClose}>{terminal ? "Cerrar" : "Cancelar"}</button>
-            {!borrador && <button form="pautaje-campana-form" type="submit" className={principal}>Revisar borrador</button>}
+            {!borrador && <button form="pautaje-campana-form" type="submit" className={principal} disabled={!!busy || !permisos?.validar}>Validar con Meta</button>}
             {borrador && !terminal && <><button type="button" className={boton} onClick={volver} disabled={!!busy}>Editar borrador</button>
-              <button type="button" className={principal} disabled={!!busy || !ticket || !permisos?.crear || confirmar} onClick={() => setConfirmar(true)}>{busy === "crear" ? "Creando…" : "Crear campaña pausada"}</button></>}
+              <button type="button" className={principal} disabled={!!busy || !ticket || !permisos?.crear} onClick={() => enviar(false)}>{busy === "crear" ? "Creando…" : "Crear campaña pausada"}</button></>}
           </div>
         </footer>
       </section>

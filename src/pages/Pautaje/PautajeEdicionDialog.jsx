@@ -34,6 +34,7 @@ const boton = "rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-bold text-white di
 export default function PautajeEdicionDialog({ account, item, nivel, onClose, onSaved }) {
   const modal = useRef(null);
   const lock = useRef(false);
+  const consultado = useRef(false);
   const [extra,setExtra]=useState({});
   const [etiquetas,setEtiquetas]=useState({});
   const resumen=(k,v)=> Array.isArray(v) ? v.map(x=>(etiquetas[x]||x)+" ("+x+")").join(", ") || "Sin filtro"
@@ -42,12 +43,12 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
   const [base, setBase] = useState(null);
   const [form, setForm] = useState({});
   const [review, setReview] = useState(null);
-  const [accept, setAccept] = useState(false);
   const [message, setMessage] = useState("");
   const [stop, setStop] = useState(false);
   useEffect(() => {
     const el = modal.current;
     el.showModal();
+    if (!consultado.current) { consultado.current = true; enviar("consultar"); }
     return () => el.close();
   }, []);
   const url = `/pautaje/api/cuentas/${account.id}/edicion/${nivel}/${item.meta_id}/`;
@@ -71,12 +72,11 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
         if (!Object.keys(cambios).length) throw new Error("Modifica algún campo para revisar.");
         body = { base:base.base, cambios };
       } else if (confirma) {
-        if (!accept || !review?.autorizacion) return;
+        if (!review?.autorizacion) return;
         body = { cambios:review.cambios, autorizacion:review.autorizacion, confirmacion:"EDITAR EN PAUSA" };
       }
       const r = await http(url+accion+"/", {method:"POST", headers:{"Content-Type":"application/json"},
         body:JSON.stringify(body), retryWithoutAuth:false});
-      setAccept(false);
       if (accion === "consultar" && r?.estado === "consultado") {
         setBase(r);
         setExtra(r.opciones||{});
@@ -104,10 +104,17 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
   }
   return <dialog ref={modal} onCancel={e=>{e.preventDefault(); if(!busy) onClose();}}
     aria-labelledby="titulo-edicion" className="m-auto max-h-[94dvh] w-[95vw] max-w-3xl rounded-2xl p-0 text-slate-800 backdrop:bg-slate-950/65 backdrop:backdrop-blur-sm">
+    <header className="bg-[#131E5C] p-5 text-white">
+      <p className="text-xs opacity-80">{account.nombre}</p>
+      <h2 id="titulo-edicion" className="mt-1 text-xl font-bold">Editar {nivel==="campana"?"campaña":nivel} en pausa</h2>
+      <p className="mt-1 break-words text-sm">{item.nombre} · ID {item.meta_id}</p>
+    </header>
     <div className="space-y-4 p-5 text-sm">
-      <h2 id="titulo-edicion" className="text-lg font-bold text-[#131E5C]">Editar {nivel} en pausa</h2>
-      <p className="break-words">{account.nombre} · {item.nombre} · ID {item.meta_id}</p>
-      <p className="rounded-xl bg-slate-50 p-3">Consulta los valores vigentes en Meta. El estado se gestiona por separado. Las fechas se muestran en {zona}.</p>
+      <p className="rounded-xl bg-slate-50 p-3">Valores vigentes consultados en Meta. El estado y la activación se gestionan por separado.{nivel==="conjunto"?" Fechas en "+zona+".":""}</p>
+      {nivel==="anuncio" && (item.destino?.imagen_url || item.creative?.thumbnail_url || item.creative?.body) && <section className="flex gap-3 rounded-xl border border-slate-200 p-3">
+        {(item.destino?.imagen_url || item.creative?.thumbnail_url) && <img src={item.destino?.imagen_url || item.creative?.thumbnail_url} alt="Creativo actual" className="h-20 w-20 rounded-lg object-cover"/>}
+        <div><strong>Creativo actual</strong><p className="text-xs text-slate-500">Vista del CRM · no editable directamente</p><p>{item.creative?.body || item.destino?.texto || ""}</p></div>
+      </section>}
       {base && !stop && <>
         {!base.politica.editar && <p className="text-amber-800">Solo revisión. Django no autoriza guardar ediciones en esta agencia.</p>}
         <fieldset disabled={busy || Boolean(review)} className="grid gap-3 sm:grid-cols-2">
@@ -142,16 +149,16 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
             <p>{review.detalle_creativo.body}</p><small>{review.detalle_creativo.call_to_action_type}</small>
           </article>}
           {!review.autorizacion && <p>Solo revisión. La agencia no autoriza guardar esta combinación.</p>}
-          {review.autorizacion && <label className="block"><input type="checkbox" checked={accept} onChange={e=>setAccept(e.target.checked)}/> Confirmo estos cambios en pausa. La revisión vence en 3 minutos.</label>}
+          {review.autorizacion && <p>La revisión vence en 3 minutos. Guarda en pausa únicamente si estás de acuerdo con estos cambios.</p>}
         </div>}
       </>}
       {message && <p role="alert" className="text-rose-700">{message}</p>}
-      <div className="flex flex-wrap justify-end gap-3">
-        <button disabled={busy} onClick={onClose}>Cerrar</button>
-        {!stop && !review && <button disabled={busy} className={boton} onClick={()=>enviar("consultar")}>{base?"Recargar y descartar":"Consultar Meta"}</button>}
+      <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4">
+        <button disabled={busy} onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2">Cerrar</button>
+        {!stop && !review && <button disabled={busy} className={boton} onClick={()=>enviar("consultar")}>{base?"Recargar valores":"Reintentar consulta"}</button>}
         {!stop && base && !review && <button disabled={busy} className={boton} onClick={()=>enviar("revisar")}>Revisar cambios</button>}
-        {!stop && review && <button disabled={busy} onClick={()=>{setReview(null);setAccept(false);}}>Volver</button>}
-        {!stop && review?.autorizacion && <button disabled={!accept || busy} className={boton} onClick={()=>enviar("confirmar")}>Guardar en pausa</button>}
+        {!stop && review && <button disabled={busy} onClick={()=>{setReview(null);}}>Volver</button>}
+        {!stop && review?.autorizacion && <button disabled={busy} className={boton} onClick={()=>enviar("confirmar")}>Guardar en pausa</button>}
       </div>
       {busy && <p role="status">Comprobando la operación…</p>}
     </div>

@@ -319,59 +319,73 @@ function ValidacionDjango({ cuenta, borrador, alAutorizar = () => {} }) {
   const [consultando, setConsultando] = useState(false);
   const [error, setError] = useState("");
   const [limites, setLimites] = useState(null);
-  const [modo, setModo] = useState("lectura");
+  const modo = "validate_only";
+  const vigente = useRef(false);
+  const consultaLock = useRef(false);
   const [permisoCreacion, setPermisoCreacion] = useState(null);
-  const validar = async (meta = true) => {
-    if (consultando) return;
+  const [autorizado, setAutorizado] = useState(false);
+  const validar = async () => {
+    if (consultaLock.current || !vigente.current) return;
+    consultaLock.current = true;
     alAutorizar(null);
-    setModo(meta ? "validate_only" : "lectura");
+    setAutorizado(false);
     setLimites(null);
     setPermisoCreacion(null);
     setConsultando(true);
     setError("");
     setResultado(null);
     try {
-      const url = `${API}/cuentas/${cuenta}/campanas/${borrador.campaign_id}/${meta ? "validar-con-meta" : "validar-borrador"}/`;
+      const url = `${API}/cuentas/${cuenta}/campanas/${borrador.campaign_id}/validar-con-meta/`;
       const datos = await http(url, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(borrador),
       });
-      if (datos?.solo_lectura !== !meta || datos.modo !== (meta ? "validate_only" : "lectura") || datos.cuenta !== String(cuenta) ||
+      if (datos?.solo_lectura !== false || datos.modo !== "validate_only" || datos.cuenta !== String(cuenta) ||
           datos.campana !== String(borrador.campaign_id) || !Array.isArray(datos.comprobaciones) ||
           !datos.comprobaciones.length || !datos.comprobaciones.every(x =>
             ["ok", "aviso", "error"].includes(x?.estado) && typeof x.titulo === "string" && typeof x.mensaje === "string")) {
         throw new Error();
       }
+      if (!vigente.current) return;
       const filas = datos.comprobaciones;
-      if (meta && !filas.some(x => x.estado === "error" || (x.titulo === "Validación de Meta" && x.estado === "ok"))) {
+      if (!filas.some(x => x.estado === "error" || (x.titulo === "Validación de Meta" && x.estado === "ok"))) {
         throw new Error();
       }
       setLimites(datos.limites);
       setPermisoCreacion(datos.creacion_habilitada === true);
       setResultado(filas);
-      if (meta && datos.creacion_habilitada === true && typeof datos.autorizacion_creacion === "string" &&
+      if (datos.creacion_habilitada === true && typeof datos.autorizacion_creacion === "string" &&
           !filas.some(x => x.estado === "error") &&
           filas.some(x => x.titulo === "Validación de Meta" && x.estado === "ok")) {
+        setAutorizado(true);
         alAutorizar({ ticket: datos.autorizacion_creacion, clave: JSON.stringify([cuenta, borrador]), vence: Date.now() + 600000 });
       }
     } catch (e) {
+      if (!vigente.current) return;
       const estado = Number(e?.status || e?.response?.status);
       setError([401, 403].includes(estado) ? "Comprueba tu sesión y el rol de administrador." :
         estado === 404 ? "Verifica las rutas de Pautaje y sincroniza la campaña de esta cuenta." :
         estado === 409 ? "Comprueba el modo compartido de Pautaje en Django." :
         "No se pudo validar. Comprueba el servidor de Django y vuelve a intentarlo.");
     } finally {
-      setConsultando(false);
+      consultaLock.current = false;
+      if (vigente.current) setConsultando(false);
     }
   };
+  // Solo al entrar explícitamente en el resumen final, no en cada paso del formulario.
+  useEffect(() => {
+    vigente.current = true;
+    const id = setTimeout(validar, 0);
+    return () => { vigente.current = false; clearTimeout(id); };
+  }, []);
   const errores = resultado?.filter(x => x.estado === "error").length;
   const avisos = resultado?.filter(x => x.estado === "aviso").length;
   return (
     <section aria-busy={consultando} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-bold text-[#131E5C]">Comprobación en Django</h3>
-        <button type="button" data-consulta="borrador" disabled={consultando} onClick={() => validar(true)}
+        <button type="button" data-consulta="borrador" disabled={consultando} onClick={validar}
           className="rounded-xl bg-[#131E5C] px-4 py-2 font-semibold text-white disabled:opacity-60">
-          {consultando ? "Validando…" : resultado ? "Volver a validar con Meta" : "Validar con Meta"}
+          {consultando ? "Validando…" : autorizado ? "Renovar validación" : "Validar con Meta"}
         </button>
       </div>
       <p className="text-xs text-slate-600">Django comprueba los activos y solicita a Meta una validación sin crear ni activar conjuntos.</p>
@@ -435,6 +449,7 @@ export default function PautajeAdSetDialog({
   const [creando, setCreando] = useState(false);
   const [confirmado, setConfirmado] = useState(null);
   const [confirmacion, setConfirmacion] = useState(null);
+  const [incierto, setIncierto] = useState(false);
   const [errorCreacion, setErrorCreacion] = useState("");
   const bloqueoCreacion = useRef(false);
   const [targetingBase, setTargetingBase] = useState({});
@@ -547,6 +562,7 @@ export default function PautajeAdSetDialog({
     setRevision(null);
     setAutorizacion(null);
     setConfirmado(null);
+    setIncierto(false);
     setConfirmacion(null);
     setErrorCreacion("");
     setPanel(0);
@@ -941,7 +957,7 @@ export default function PautajeAdSetDialog({
   const paso = panel === 3 && !revision ? 2 : panel;
 
   const claveCreacion = vistaCreacion && JSON.stringify([account?.id, vistaCreacion]);
-  const puedeCrear = (paso === 3) && !pendientes.length && !creando && !confirmado &&
+  const puedeCrear = (paso === 3) && !pendientes.length && !creando && !confirmado && !incierto &&
     autorizacion?.clave === claveCreacion && autorizacion?.vence > Date.now() && Boolean(autorizacion?.ticket);
   const solicitarConfirmacion = () => {
     if (!puedeCrear || bloqueoCreacion.current) return;
@@ -960,7 +976,7 @@ export default function PautajeAdSetDialog({
     setAutorizacion(null);
     try {
       const datos = await http(`${API}/cuentas/${account.id}/campanas/${vistaCreacion.campaign_id}/crear-pausado/`, {
-        method: "POST", headers: {"Content-Type":"application/json"},
+        method: "POST", retryWithoutAuth:false, headers: {"Content-Type":"application/json"},
         body: JSON.stringify({borrador:vistaCreacion, autorizacion:ticket}),
       });
       if (!["creado","creado_pendiente"].includes(datos?.estado) || !/^\d{1,32}$/.test(datos?.meta_id || ""))
@@ -970,6 +986,7 @@ export default function PautajeAdSetDialog({
         try { await onCreated(datos); } catch { setErrorCreacion("Creado en Meta. No fue posible consultar el registro local. No lo crees otra vez."); }
       }
     } catch (e) {
+      setIncierto(true);
       setErrorCreacion("No se confirmó la operación. Comprueba Ads Manager antes de volver a intentarlo. La reserva impide reenviar el mismo nombre.");
     } finally {
       bloqueoCreacion.current = false;
@@ -1012,7 +1029,7 @@ export default function PautajeAdSetDialog({
         <nav aria-label="Secciones del conjunto" className="grid grid-cols-4 gap-1 border-b border-slate-200 bg-white px-1 sm:px-5">
           {["General", "Audiencia", "Entrega", "Revisión"].map((titulo, i) => (
             <button type="button" key={titulo} aria-current={paso === i ? "step" : undefined}
-              onClick={() => setPanel(i)} disabled={saving || creando || Boolean(confirmado) || (i === 3 && !revision)}
+              onClick={() => setPanel(i)} disabled={saving || creando || Boolean(confirmado) || incierto || (i === 3 && !revision)}
               className={`border-b-2 py-3 text-xs font-semibold disabled:opacity-50 sm:text-sm ${paso === i ? "border-[#131E5C] bg-blue-50 text-[#131E5C]" : "border-transparent text-slate-600 hover:bg-slate-50"}`}>
               <span className="hidden sm:inline">{i + 1}. </span>{titulo}
             </button>
@@ -1028,7 +1045,7 @@ export default function PautajeAdSetDialog({
           }}
           className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-50 p-3 sm:p-5"
-            ref={node => { if (node) node.inert = saving || creando || Boolean(confirmado) || Boolean(confirmacion); if (node && node.dataset.actual !== String(paso)) { node.dataset.actual = String(paso); node.scrollTop = 0; } }}>
+            ref={node => { if (node) node.inert = saving || creando || Boolean(confirmado) || incierto || Boolean(confirmacion); if (node && node.dataset.actual !== String(paso)) { node.dataset.actual = String(paso); node.scrollTop = 0; } }}>
           <div data-panel="0" hidden={paso !== 0}>
           <div className="space-y-3">
           {(<div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
@@ -1108,18 +1125,15 @@ export default function PautajeAdSetDialog({
 
             <div>
               <label htmlFor="pautaje-adset-optimization" className="mb-1.5 block text-sm font-semibold text-slate-700">Objetivo de optimización</label>
-              <select id="pautaje-adset-optimization" value={optimizationGoal} onChange={(event) => setOptimizationGoal(event.target.value)} className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#131E5C]">
+              {objectiveOptions.length === 1 && objectiveOptions[0][0] === optimizationGoal ? <input id="pautaje-adset-optimization" readOnly value={objectiveOptions[0][1]} className="min-w-0 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm"/> : <select id="pautaje-adset-optimization" value={optimizationGoal} onChange={(event) => setOptimizationGoal(event.target.value)} className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#131E5C]">
                 {objectiveOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 {!objectiveOptions.some(([value]) => value === optimizationGoal) && <option value={optimizationGoal}>{optimizationGoal}</option>}
-              </select>
+              </select>}
             </div>
 
             <div>
               <label htmlFor="pautaje-adset-billing" className="mb-1.5 block text-sm font-semibold text-slate-700">Evento de facturación</label>
-              <select id="pautaje-adset-billing" value={billingEvent} onChange={(event) => setBillingEvent(event.target.value)} className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#131E5C]">
-                {BILLING_EVENTS.filter(([value]) => value === "IMPRESSIONS").map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                {!BILLING_EVENTS.some(([value]) => value === billingEvent) && <option value={billingEvent}>{billingEvent}</option>}
-              </select>
+              <input id="pautaje-adset-billing" readOnly value={BILLING_EVENTS.find(([value]) => value === billingEvent)?.[1] || billingEvent} className="min-w-0 w-full rounded-lg border border-slate-300 bg-slate-50 px-3 py-2 text-sm"/>
             </div>
 
             <h3 className="border-t border-slate-100 pt-3 text-sm font-bold text-[#131E5C] sm:col-span-2">Presupuesto y calendario</h3>
@@ -1190,13 +1204,7 @@ export default function PautajeAdSetDialog({
             )}
 
             <div className="sm:col-span-2">
-              <label htmlFor="pautaje-adset-destination" className="mb-1.5 block text-sm font-semibold text-slate-700">Destino de mensajería</label>
-              <select id="pautaje-adset-destination" value={destinationType} onChange={(event) => cambiarDestino(event.target.value)} className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#131E5C]">
-                <option value="">Seleccionar destino</option>
-                {DESTINATION_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                {!DESTINATION_TYPES.some(([value]) => value === destinationType) && destinationType && <option value={destinationType}>{destinationType}</option>}
-              </select>
-              <fieldset className="mt-3">
+              <fieldset>
                 <legend className="text-sm font-semibold text-slate-700">Destinos de los mensajes</legend>
                 <p className="mt-1 text-xs text-slate-500">Elige una o varias aplicaciones para recibir mensajes. Las ubicaciones del anuncio se configuran en Entrega.</p>
                 <div className="mt-2 grid gap-2 sm:grid-cols-3">
@@ -1360,12 +1368,12 @@ export default function PautajeAdSetDialog({
               <select aria-label="Línea de WhatsApp" disabled={!lineas.length} value={prevista ? seleccionLocal : ""} onChange={e => setSeleccionLocal(e.target.value)}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
                 <option value="">{!datosCanal ? "Cargando líneas…" : lineas.length ? (("Selecciona una línea para el borrador")) : "Sin líneas confirmadas"}</option>
-                {lineas.map(x => <option key={x.origen+"|"+x.fin} value={x.origen+"|"+x.fin}>•••• {x.fin} · {x.nombre || x.origen}</option>)}
+                {lineas.map(x => <option key={x.origen+"|"+x.fin} value={x.origen+"|"+x.fin}>•••• {x.fin} · {x.nombre || x.origen}{x.origen!=="Directorio de Meta" ? " · "+x.origen : ""}</option>)}
               </select>
               {!datosCanal && <p role="status" className="text-xs">Consultando Meta…</p>}
               {datosCanal?.avisos?.map(aviso => <p key={aviso} className="text-xs text-slate-600">{aviso}</p>)}
               {diferente && <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Elegiste •••• {prevista.fin} para revisar. El conjunto sigue usando •••• {actual}.</p>}
-              <p className="text-xs text-slate-500">Líneas de la agencia confirmadas en el directorio. Meta validará la compatibilidad con la página elegida en Revisión.</p>
+              <p className="text-xs text-slate-500">Líneas de cuentas WhatsApp, número principal de la página y referencias de conjuntos sincronizados de esta cuenta. El origen no garantiza vínculo vigente; Meta lo comprobará en Revisión.</p>
             </>}
           </section>}
           <UbicacionesEntrega base={targetingBase} valor={ubicaciones} editar={false}
@@ -1424,8 +1432,8 @@ export default function PautajeAdSetDialog({
                         className="block py-1 text-left underline underline-offset-2">{aviso}</button>
                     ))}
                   </section>
-                ) : <p className="rounded-xl bg-blue-50 p-3 text-[#131E5C]">Revisión local terminada. Valida con Meta para habilitar la creación pausada si el servidor lo permite.</p>}
-                {!pendientes.length && (mensajes ? (
+                ) : <p className="rounded-xl bg-blue-50 p-3 text-[#131E5C]">Django solicita una validación final de Meta. No se crea el conjunto hasta que confirmes.</p>}
+                {!pendientes.length && !incierto && !confirmado && (mensajes ? (
                   <ValidacionDjango key={JSON.stringify([account?.id, vistaCreacion])}
                     cuenta={account?.id} borrador={vistaCreacion} alAutorizar={setAutorizacion} />
                 ) : <p className="text-sm text-slate-600">La validación en Django está disponible para destinos de mensajería.</p>)}
@@ -1483,10 +1491,11 @@ export default function PautajeAdSetDialog({
               {("Solo creación pausada")}
             </span>
             <button type="button" onClick={onClose} disabled={saving || creando} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{confirmado ? "Finalizar" : "Cancelar"}</button>
-            <button type="submit" value="revisar" disabled={saving || creando || Boolean(confirmado)} className="rounded-xl border border-[#131E5C] px-4 py-2.5 text-sm font-semibold text-[#131E5C] hover:bg-slate-50">Revisar conjunto</button>
-            <button type={("button")} data-consulta="crear-pausado" value="enviar" onClick={(solicitarConfirmacion)} disabled={(!puedeCrear || saving)} className="col-span-2 rounded-xl bg-[#131E5C] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#1D2D80] disabled:cursor-not-allowed disabled:opacity-50">
+            {paso < 2 && <button type="button" onClick={() => setPanel(paso + 1)} disabled={saving || creando || Boolean(confirmado) || incierto} className="rounded-xl bg-[#131E5C] px-4 py-2.5 text-sm font-semibold text-white">Siguiente</button>}
+            {paso === 2 && <button type="submit" value="revisar" disabled={saving || creando || Boolean(confirmado) || incierto} className="rounded-xl border border-[#131E5C] px-4 py-2.5 text-sm font-semibold text-[#131E5C] hover:bg-slate-50">Revisar conjunto</button>}
+            {paso === 3 && <button type={("button")} data-consulta="crear-pausado" value="enviar" onClick={(solicitarConfirmacion)} disabled={(!puedeCrear || saving)} className="col-span-2 rounded-xl bg-[#131E5C] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#1D2D80] disabled:cursor-not-allowed disabled:opacity-50">
               {creando && confirmado ? "Consultando listado..." : saving || creando ? "Guardando..." : confirmado ? (confirmado.estado === "creado" ? "Creado en pausa" : "ID recibido") : ("Crear conjunto pausado")}
-            </button>
+            </button>}
           </footer>
         </form>
         {confirmacion && <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-4" onKeyDown={e=>{if(e.key==="Escape")setConfirmacion(null);if(e.key==="Tab"){const botones=e.currentTarget.querySelectorAll("button");if(e.shiftKey&&document.activeElement===botones[0]){e.preventDefault();botones[1].focus();}else if(!e.shiftKey&&document.activeElement===botones[1]){e.preventDefault();botones[0].focus();}}}}>

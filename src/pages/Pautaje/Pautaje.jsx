@@ -25,6 +25,7 @@ import PautajeAdSetDialog from "./PautajeAdSetDialog";
 import PautajeAdDialog from "./PautajeAdDialog";
 import PautajeEdicionDialog from "./PautajeEdicionDialog";
 import PautajeEstadoDialog from "./PautajeEstadoDialog";
+import PautajeAdministracionDialog from "./PautajeAdministracionDialog";
 import { ESTADOS, estadoLabel, estadoVista, estadoConfigurado, estadoEfectivo,
   estadoEsActivo, estadoEsPausado, coincideFiltroEstado, contarEstados,
   enlaceAdsManager, priorizarRegistro } from "./utilidades";
@@ -614,6 +615,7 @@ export default function Pautaje() {
   const [config, setConfig] = useState(null);
   const [edicion, setEdicion] = useState(null);
   const [estadoDialog, setEstadoDialog] = useState(null);
+  const [adminDialog, setAdminDialog] = useState(null);
   const [cuentas, setCuentas] = useState([]);
   const [seleccion, setSeleccion] = useState("todas");
   const [campanas, setCampanas] = useState([]);
@@ -993,14 +995,19 @@ export default function Pautaje() {
     const account = cuentas.find(c => String(c.id) === String(item.cuenta_id));
     if (!account?.conjuntos_habilitados) return null;
     const operativo = config?.estados_operativos?.[account.alias]?.revisar;
-    if (!operativo) return null;
+    const admin = config?.administracion?.[account.alias];
+    const cfg = estadoConfigurado(item);
+    if (!["ACTIVE","PAUSED"].includes(cfg)) return null;
+    if (!operativo && !admin) return null;
     return <>
       {operativo && <button type="button"
         onClick={() => setEstadoDialog({item, nivel, account, modo: "operativo"})}
-        title="Administrar estado real con revisión y confirmación"
+        title="Pausar o activar en Meta"
         className="inline-flex items-center gap-1 rounded-lg border border-[#131E5C]/30 px-2.5 py-1.5 text-xs font-bold text-[#131E5C] hover:bg-[#131E5C]/5">
         <Activity className="h-3.5 w-3.5" /> Estado
       </button>}
+      {admin?.duplicar && <button type="button" onClick={()=>setAdminDialog({item,nivel,account,operacion:"duplicar"})} className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold text-[#131E5C]">Duplicar</button>}
+      {admin?.eliminar && cfg==="PAUSED" && <button type="button" onClick={()=>setAdminDialog({item,nivel,account,operacion:"eliminar"})} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700">Eliminar</button>}
     </>;
   };
   const seleccionActual = cuentas.find((item) => String(item.id) === String(seleccion));
@@ -1022,7 +1029,7 @@ export default function Pautaje() {
               type="button"
               onClick={abrirCrearCampana}
               disabled={!cuentas.length || seleccion === "todas" || !cuentaHabilitada}
-              title={seleccion === "todas" ? "Selecciona una cuenta específica para crear una campaña." : !cuentaHabilitada ? "Esta cuenta está fuera del alcance de la primera fase." : "Preparar una nueva campaña en Meta."}
+              title={seleccion === "todas" ? "Selecciona una cuenta específica para crear una campaña." : !cuentaHabilitada ? "Esta cuenta no tiene configuración de escritura disponible." : "Preparar una nueva campaña en Meta."}
               className="inline-flex items-center gap-2 rounded-xl border border-[#131E5C] px-4 py-2.5 text-sm font-bold text-[#131E5C] transition hover:bg-[#131E5C]/5 disabled:cursor-not-allowed disabled:opacity-45"
             >
               <Plus className="h-4 w-4" /> Crear campaña
@@ -1121,7 +1128,7 @@ export default function Pautaje() {
           value={registrosActuales.toLocaleString("es-MX")}
           hint={origen ? "Según el filtro de origen" : "Según la agencia seleccionada"}
         />
-        <Kpi icon={Activity} label={vista === "campanas" ? "Activas" : "Activos"} value={activosActuales.toLocaleString("es-MX")} hint="Entrega activa confirmada por Meta" tone="green" />
+        <Kpi icon={Activity} label={vista === "campanas" ? "Activas" : "Activos"} value={activosActuales.toLocaleString("es-MX")} hint="Estado activo en Meta; no implica entrega reciente" tone="green" />
         <Kpi icon={Clock3} label={vista === "campanas" ? "Pausadas" : "Pausados"} value={pausadosActuales.toLocaleString("es-MX")} hint="Configuración en pausa o pausa heredada" tone="amber" />
         <Kpi icon={AlertCircle} label="Otros estados" value={otrosEstadosActuales.toLocaleString("es-MX")} hint="Revisión, incidencias, archivadas y discrepancias" tone="violet" />
         <Kpi icon={Building2} label="Cuentas configuradas" value={cuentas.length.toLocaleString("es-MX")} hint="Agencias registradas" tone="violet" />
@@ -1546,6 +1553,22 @@ export default function Pautaje() {
           setEdicion(null);
           setMensaje("Edición confirmada en pausa · Solicitud #"+solicitud);
         }} />}
+      {adminDialog && <PautajeAdministracionDialog {...adminDialog} onClose={()=>setAdminDialog(null)} onChanged={res=>{
+        const {account,nivel,operacion}=adminDialog;
+        if(operacion==="eliminar" && res.registro) {
+          const setter=nivel==="campana"?setCampanas:nivel==="conjunto"?setConjuntos:setAnuncios;
+          const row={...res.registro};
+          for(const k of ["metricas","periodo_metricas","metricas_actualizadas_en"]) delete row[k];
+          setter(rows=>integrarRegistro(rows,account,row));
+          setMensaje("Eliminación confirmada · Solicitud #"+res.solicitud);
+        } else if(operacion==="duplicar") {
+          if(res.registro && String(res.registro.meta_id)===String(res.meta_id) && String(res.registro.cuenta_id)===String(account.id)) {
+            const setter=nivel==="campana"?setCampanas:nivel==="conjunto"?setConjuntos:setAnuncios;
+            setter(rows=>integrarRegistro(rows,account,res.registro));
+            setMensaje("Copia confirmada en pausa y guardada · ID "+res.meta_id);
+          } else setMensaje("Copia confirmada en pausa · ID "+res.meta_id+" · Pendiente de sincronización");
+        }
+      }}/>}
       {estadoDialog && <PautajeEstadoDialog
         {...estadoDialog}
         permisos={config?.estados_operativos?.[estadoDialog.account.alias]}

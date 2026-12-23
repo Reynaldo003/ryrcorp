@@ -76,12 +76,28 @@ function extractoTarjeta(lineas) {
 }
 
 function paginaDeCreativo(item) {
+  if (item?.identidad_conflictiva) return "";
+  if (item?.pagina_verificada) return String(item.pagina_verificada);
   const id = String(item?.object_story_id || "");
   return /^\d+_\d+$/.test(id) ? id.split("_")[0] : String(item?.pagina_verificada || "");
 }
 function correspondePagina(item, pagina, incluirDesconocidos) {
+  if (item?.identidad_conflictiva) return false;
   const origen = paginaDeCreativo(item);
   return Boolean(pagina && (origen ? origen === String(pagina) : incluirDesconocidos));
+}
+
+function publicacionDelCreativo(item, pagina) {
+  if (paginaDeCreativo(item) !== pagina || item?.identidad_conflictiva) return "";
+  return [item?.object_story_id, item?.effective_object_story_id].find(id => /^\d+_\d+$/.test(id || "") && id.split("_")[0] === pagina) || "";
+}
+
+function creativoIncompatible(item, destino) {
+  if (!destino.startsWith("MESSAGING_")) return false;
+  if (item?.revision_destinos === "sin_especificacion" || item?.revision_destinos === "distintos") return true;
+  const declarados = item?.destinos_declarados || [];
+  const esperados = ["WHATSAPP","INSTAGRAM_DIRECT","MESSENGER"].filter(app => destino.includes(app));
+  return declarados.length > 0 && (declarados.length !== esperados.length || esperados.some(app => !declarados.includes(app)));
 }
 
 function errorMedio(file, modo) {
@@ -120,6 +136,7 @@ export default function PautajeAdDialog({
   const [adSetId, setAdSetId] = useState("");
   const [diagnostico, setDiagnostico] = useState(null);
   const turnoConsulta = useRef(0);
+  const consultaEnCurso = useRef(null);
   const [step, setStep] = useState(0);
   const [adSetSearch, setAdSetSearch] = useState("");
   const [name, setName] = useState("");
@@ -138,9 +155,12 @@ export default function PautajeAdDialog({
   const [loadingMoreCreatives, setLoadingMoreCreatives] = useState(false);
   const [creativesError, setCreativesError] = useState("");
   const [incluirDesconocidos, setIncluirDesconocidos] = useState(false);
+  const [incluirIncompatibles, setIncluirIncompatibles] = useState(false);
   const [creativeSearch, setCreativeSearch] = useState("");
   const [creativeId, setCreativeId] = useState("");
   const preparadoPendiente = useRef(null);
+  const publicacionPendiente = useRef(null);
+  const [origenPreparado, setOrigenPreparado] = useState(null);
   const [formError, setFormError] = useState("");
 
   const [identities, setIdentities] = useState({ pages: [], instagram_accounts: [], advertencia_instagram: "", advertencia_paginas: "", fuente_paginas: "" });
@@ -206,13 +226,14 @@ export default function PautajeAdDialog({
   }, [posts, postSearch]);
   const creativesFiltrados = useMemo(() => {
     const needle = creativeSearch.trim().toLocaleLowerCase("es-MX");
-    const visibles = creatives.filter(item=>correspondePagina(item,pageId,incluirDesconocidos));
+    const visibles = creatives.filter(item=>correspondePagina(item,pageId,incluirDesconocidos) && (incluirIncompatibles || !creativoIncompatible(item,destinoHeredado)));
     if (!needle) return visibles;
     return visibles.filter((item) => [item.nombre, item.texto, item.titulo, item.object_type, item.id]
       .some((value) => String(value || "").toLocaleLowerCase("es-MX").includes(needle)));
-  }, [creatives, creativeSearch, pageId, incluirDesconocidos]);
+  }, [creatives, creativeSearch, pageId, incluirDesconocidos, incluirIncompatibles, destinoHeredado]);
   useEffect(()=>{
     setIncluirDesconocidos(false);
+    setIncluirIncompatibles(false);
     setCreativeId("");
   },[pageId, account?.id, open, adSetId]);
   useEffect(() => {
@@ -233,6 +254,8 @@ export default function PautajeAdDialog({
     setCreativesError("");
     setCreativeSearch("");
     preparadoPendiente.current = null;
+    publicacionPendiente.current = null;
+    setOrigenPreparado(null);
     setCreativeId("");
     setFormError("");
     setIdentities({ pages: [], instagram_accounts: [], advertencia_instagram: "", advertencia_paginas: "", fuente_paginas: "" });
@@ -341,7 +364,13 @@ export default function PautajeAdDialog({
     http(`${API}/cuentas/${account.id}/publicaciones/?page_id=${encodeURIComponent(pageId)}`)
       .then((result) => {
         if (!active) return;
-        setPosts(Array.isArray(result?.publicaciones) ? result.publicaciones : []);
+        const filas = Array.isArray(result?.publicaciones) ? result.publicaciones : [];
+        const candidato = publicacionPendiente.current;
+        publicacionPendiente.current = null;
+        if (candidato && candidato.pagina === pageId && candidato.cuenta === String(account.id)) {
+          setPosts(filas.some(x => String(x.promotable_id) === candidato.promotable_id) ? filas : [candidato, ...filas]);
+          setSelectedPostId(candidato.promotable_id);
+        } else setPosts(filas);
         setPostsCursor(result?.next_cursor || "");
       })
       .catch((error) => {
@@ -439,6 +468,7 @@ export default function PautajeAdDialog({
       const item = r.creativo;
       if (item?.id !== idBuscado || r.pagina !== pageId || paginaDeCreativo(item) !== pageId) throw new Error();
       setCreatives(actual => [item, ...actual.filter(x => String(x.id) !== idBuscado)]);
+      if (creativoIncompatible(item,destinoHeredado)) setIncluirIncompatibles(true);
       setCreativeId(idBuscado);
       setBusquedaId({ok:true});
     } catch {
@@ -482,9 +512,11 @@ export default function PautajeAdDialog({
     if (!page || pageId !== paginaHeredada || loadingIdentities) return "No se confirmó la página heredada. Sincroniza el conjunto y revisa las identidades.";
     if (creativeMode === "post" && (!selectedPost || loadingPosts)) return "Selecciona una publicación de la página heredada.";
     if (creativeMode === "creative" && (!selectedCreative || loadingCreatives)) return "Selecciona un creativo de esta cuenta.";
+    if (creativeMode === "creative" && creativoIncompatible(selectedCreative, destinoHeredado)) return "Este creativo no confirma todos los destinos. Elige una publicación o un creativo compatible.";
     if (creativeMode === "creative" && paginaDeCreativo(selectedCreative) && paginaDeCreativo(selectedCreative)!==pageId) return "El creativo corresponde a una página diferente.";
     if (requiereVinculo) {
       if (errorMedio(mediaFile,creativeMode)) return errorMedio(mediaFile,creativeMode);
+      if (creativeMode==="video" && errorMedio(portadaVideo,"image")) return "Selecciona una portada JPG o PNG válida para el video.";
       if (!admiteImagen && !admiteVideo) return creativeMode==="video"
         ? "El video requiere un conjunto de Instagram Direct + WhatsApp. Puedes elegir un creativo existente."
         : "La imagen requiere WhatsApp o Instagram Direct + WhatsApp.";
@@ -496,26 +528,27 @@ export default function PautajeAdDialog({
     }
     return "";
   };
-  const revisarMeta = async (validar = false) => {
+  const revisarMeta = async () => {
     const error = errorBorrador();
     if (error) { setFormError(error); return; }
-    if ((informe?.cargando)) return;
+    if (informe?.cargando || consultaEnCurso.current === claveConsulta) return;
+    consultaEnCurso.current = claveConsulta;
     const turno = ++turnoConsulta.current;
     const clave = claveConsulta;
     setFormError("");
     setDiagnostico({clave,cargando:true});
     try {
       const result = await http(`${API}/cuentas/${account.id}/conjuntos/${encodeURIComponent(adSetId)}/revisar-creativo/`,{
-        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(validar ? {borrador,validar:true} : borrador),
+        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({borrador,validar:true}),
       });
       if (turno !== turnoConsulta.current) return;
-      if (result?.modo!==(validar?"validate_only":"lectura") || String(result?.cuenta)!==String(account.id) || result?.conjunto!==adSetId ||
+      if (result?.modo!=="validate_only" || String(result?.cuenta)!==String(account.id) || result?.conjunto!==adSetId ||
           !Array.isArray(result?.comprobaciones) || !result.comprobaciones.length ||
           !result.comprobaciones.every(x=>["ok","aviso","error"].includes(x?.estado)&&typeof x.titulo==="string"&&typeof x.mensaje==="string")) throw new Error();
-      setDiagnostico({clave,filas:result.comprobaciones,validar,ticket:result.ticket,bloqueo:result.bloqueo,plantillaInfo:result.plantilla_info});
+      setDiagnostico({clave,filas:result.comprobaciones,validar:true,ticket:result.ticket,bloqueo:result.bloqueo,plantillaInfo:result.plantilla_info});
     } catch {
       if (turno===turnoConsulta.current) setDiagnostico({clave,error:"No se completó la consulta. Revisa la instalación o los permisos y vuelve a intentar."});
-    }
+    } finally { if (consultaEnCurso.current===clave) consultaEnCurso.current=null; }
   };
   const go = next => {
     setFormError("");
@@ -527,6 +560,7 @@ export default function PautajeAdDialog({
       if (error) {setStep(1);setFormError(error);return;}
     }
     setStep(next);
+    if (next===2 && ["post","creative"].includes(creativeMode) && !informe?.ticket && !informe?.cargando) revisarMeta();
   };
 
   const continuarLista = async (publicaciones, reiniciar = false) => {
@@ -564,7 +598,16 @@ export default function PautajeAdDialog({
     }
   };
 
+  const probarPublicacionOriginal = item => {
+    const id = publicacionDelCreativo(item, pageId);
+    if (!id) return;
+    cambiarModoCreativo("post");
+    publicacionPendiente.current = {promotable_id:id, pagina:pageId, cuenta:String(account.id), mensaje:item.texto || "Referencia de publicación por confirmar", imagen_url:item.thumbnail_url || "", elegible:null, por_confirmar:true};
+    setPostSearch("");
+  };
   const cambiarModoCreativo = (value) => {
+    setOrigenPreparado(null);
+    publicacionPendiente.current = null;
     if(["image","video"].includes(value) && destinoHeredado.includes("WHATSAPP")) setCallToAction("WHATSAPP_MESSAGE");
     setCreativeMode(value);
     setPortadaVideo(null);
@@ -589,9 +632,7 @@ export default function PautajeAdDialog({
   };
 
   const admiteImagen = creativeMode==="image" && ["WHATSAPP","MESSAGING_INSTAGRAM_DIRECT_WHATSAPP"].includes(destinoHeredado);
-  const listaImagen = admiteImagen && Boolean(headline.trim()) && (!usarPlantilla || admitePlantilla) && callToAction==="WHATSAPP_MESSAGE" &&
-    informe?.filas?.length && !informe.filas.some(x=>x.estado==="error") &&
-    informe.filas.some(x=>x.titulo==="WhatsApp" && x.estado==="ok");
+  const listaImagen = admiteImagen && Boolean(headline.trim()) && (!usarPlantilla || admitePlantilla) && callToAction==="WHATSAPP_MESSAGE";
   async function prepararImagenMeta() {
     if (!listaImagen || !autorizaImagen || cargaImagen.current || resultadoImagen || errorBorrador()) return;
     cargaImagen.current=true;
@@ -603,11 +644,12 @@ export default function PautajeAdDialog({
       form.append("preparar_imagen","true");
       form.append("borrador",JSON.stringify(borrador));
       form.append("archivo",mediaFile);
-      const r=await http(`${API}/cuentas/${account.id}/conjuntos/${encodeURIComponent(adSetId)}/revisar-creativo/`,{method:"POST",body:form});
+      const r=await http(`${API}/cuentas/${account.id}/conjuntos/${encodeURIComponent(adSetId)}/revisar-creativo/`,{method:"POST",retryWithoutAuth:false,body:form});
       if (r?.modo!=="preparar_imagen" || r.cuenta!==String(account.id) || r.conjunto!==String(adSetId) ||
           !["bloqueado","preparado","incierto"].includes(r.estado) ||
           (r.estado==="preparado" && !/^\d+$/.test(r.creativo_id))) throw new Error();
       setResultadoImagen(r);
+      if (r.estado==="preparado") usarCreativoPreparado(r.creativo_id);
     } catch {
       setResultadoImagen({estado:"incierto",mensaje:"No se recibió confirmación. Revisa la biblioteca de creativos antes de repetir. No se solicitó crear el anuncio."});
     } finally {
@@ -616,9 +658,7 @@ export default function PautajeAdDialog({
     }
   }
   const admiteVideo = creativeMode==="video" && destinoHeredado==="MESSAGING_INSTAGRAM_DIRECT_WHATSAPP";
-  const listaVideo = admiteVideo && Boolean(headline.trim()) && (!usarPlantilla || admitePlantilla) && callToAction==="WHATSAPP_MESSAGE" &&
-    informe?.filas?.length && !informe.filas.some(x=>x.estado==="error") &&
-    informe.filas.some(x=>x.titulo==="WhatsApp" && x.estado==="ok");
+  const listaVideo = admiteVideo && Boolean(headline.trim()) && (!usarPlantilla || admitePlantilla) && callToAction==="WHATSAPP_MESSAGE";
   async function operarVideo(accion) {
     if (!listaVideo || errorBorrador() || cargaImagen.current) return;
     if (accion==="preparar_video" && (!autorizaVideo || !portadaVideo || !mediaFile)) return;
@@ -627,21 +667,45 @@ export default function PautajeAdDialog({
     setUploadingMedia(true);
     setAutorizaVideo(false);
     setFormError("");
+    let reciboSeguro=resultadoVideo?.recibo || "";
     try {
-      let opt={method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({[accion]:true,borrador,recibo:resultadoVideo?.recibo || ""})};
+      let opt={method:"POST",retryWithoutAuth:false,headers:{"Content-Type":"application/json"},body:JSON.stringify({[accion]:true,borrador,recibo:resultadoVideo?.recibo || ""})};
       if(accion==="preparar_video") {
         const form=new FormData();
         form.append(accion,"true");form.append("borrador",JSON.stringify(borrador));
         form.append("archivo",mediaFile);form.append("portada",portadaVideo);
-        opt={method:"POST",body:form};
+        opt={method:"POST",retryWithoutAuth:false,body:form};
       }
-      const r=await http(`${API}/cuentas/${account.id}/conjuntos/${encodeURIComponent(adSetId)}/revisar-creativo/`,opt);
-      if (r?.modo!==accion || r.cuenta!==String(account.id) || r.conjunto!==String(adSetId) ||
-        !["bloqueado","sin_reserva","incierto","procesando","listo","preparado"].includes(r.estado) ||
-        (r.estado==="preparado" && !/^\d+$/.test(r.creativo_id))) throw new Error();
+      const url=`${API}/cuentas/${account.id}/conjuntos/${encodeURIComponent(adSetId)}/revisar-creativo/`;
+      const comprobar=(r, modo)=>{
+        if (r?.modo!==modo || r.cuenta!==String(account.id) || r.conjunto!==String(adSetId) ||
+          !["bloqueado","sin_reserva","incierto","procesando","listo","preparado"].includes(r.estado) ||
+          (r.estado==="preparado" && !/^\d+$/.test(r.creativo_id))) throw new Error();
+        return r;
+      };
+      let r=comprobar(await http(url,opt),accion);
+      reciboSeguro=r.recibo || reciboSeguro;
       setResultadoVideo(r);
+      // Consultar solo seis veces como máximo; si tarda, queda disponible Continuar.
+      if (accion==="preparar_video" || (accion==="consultar_video" && resultadoVideo?.estado==="procesando")) {
+        for (let i=0; i<6 && r.estado==="procesando" && /^[a-f0-9]{64}$/.test(r.recibo || ""); i++) {
+          await new Promise(resolve=>setTimeout(resolve,4000));
+          r=comprobar(await http(url,{method:"POST",retryWithoutAuth:false,headers:{"Content-Type":"application/json"},
+            body:JSON.stringify({consultar_video:true,borrador,recibo:r.recibo})}),"consultar_video");
+          reciboSeguro=r.recibo || reciboSeguro;
+          setResultadoVideo(r);
+        }
+      }
+      // La preparación autorizada incluye finalizar el creativo, pero nunca crear el anuncio.
+      // Si Meta sigue procesando, se espera una petición explícita de continuar.
+      if ((accion==="preparar_video" || (accion==="consultar_video" && resultadoVideo?.estado==="procesando")) && r.estado==="listo" && /^[a-f0-9]{64}$/.test(r.recibo || "")) {
+        r=comprobar(await http(url,{method:"POST",retryWithoutAuth:false,headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({finalizar_video:true,borrador,recibo:r.recibo})}),"finalizar_video");
+        setResultadoVideo(r);
+      }
+      if (r.estado==="preparado") usarCreativoPreparado(r.creativo_id);
     } catch {
-      setResultadoVideo({estado:"incierto",recibo:resultadoVideo?.recibo || "",mensaje:"Sin confirmación. Consulta el estado antes de repetir. No se solicitó crear el anuncio."});
+      setResultadoVideo({estado:"incierto",recibo:reciboSeguro,mensaje:"Sin confirmación. Consulta el estado antes de repetir. No se solicitó crear el anuncio."});
     } finally {
       cargaImagen.current=false;setUploadingMedia(false);
     }
@@ -649,10 +713,12 @@ export default function PautajeAdDialog({
 
   const usarCreativoPreparado = id => {
     preparadoPendiente.current = {id:String(id), cuenta:String(account.id), conjunto:adSetId, pagina:pageId};
+    setOrigenPreparado({id:String(id), modo:creativeMode, archivo:mediaFile?.name, portada:portadaVideo?.name, cuenta:String(account.id), conjunto:adSetId, pagina:pageId});
     setCreativeSearch(String(id));
     setCreativeMode("creative");
     setStep(1);
   };
+  const origenConfirmado = origenPreparado && origenPreparado.id===creativeId && origenPreparado.cuenta===String(account.id) && origenPreparado.conjunto===adSetId && origenPreparado.pagina===pageId ? origenPreparado : null;
   const avisoLinea = creativeMode==="creative" ? advertirLinea(selectedCreative?.texto,informe?.filas) : "";
   const permitido = (step===2) && ["creative","post"].includes(creativeMode) && informe?.validar &&
     informe.ticket && !informe.filas.some(f=>f.estado==="error") && !operacion;
@@ -667,7 +733,7 @@ export default function PautajeAdDialog({
     try {
       const r = await http(`${API}/cuentas/${account.id}/conjuntos/${encodeURIComponent(adSetId)}/revisar-creativo/`,{
         method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({crear_pausado:true,borrador,ticket:informe.ticket}),
+        retryWithoutAuth:false,body:JSON.stringify({crear_pausado:true,borrador,ticket:informe.ticket}),
       });
       if (r?.modo!=="crear_pausado" || r.cuenta!==String(account.id) || r.conjunto!==String(adSetId) ||
           !["confirmado","bloqueado","incierto"].includes(r.estado) ||
@@ -838,7 +904,7 @@ export default function PautajeAdDialog({
                           <span className="min-w-0 flex-1" style={{minWidth:0}}>
                             <span style={estiloLinea} className="text-slate-500">{fechaPublicacion(post.fecha)}</span>
                             <span style={extractoTarjeta(3)} className="font-semibold text-slate-800">{post.mensaje||"Publicación sin texto"}</span>
-                            <span style={estiloLinea} className="text-slate-600">{post.elegible===true?"Elegibilidad indicada":"Elegibilidad pendiente"}</span>
+                            <span style={estiloLinea} className="text-slate-600">{post.elegible===true?"Elegibilidad indicada":post.por_confirmar?"Referencia de origen · por verificar":"Elegibilidad pendiente"}</span>
                           </span>
                         </button>)}
                       </div>
@@ -849,7 +915,7 @@ export default function PautajeAdDialog({
                           <div className="min-w-0 flex-1">
                             <p className="text-xs font-semibold text-slate-500"><CalendarDays className="mr-1 inline h-3.5 w-3.5" />{fechaPublicacion(selectedPost.fecha)}</p>
                             <p style={extractoTarjeta(3)} className="mt-1 text-slate-800">{selectedPost.mensaje || "Publicación sin texto"}</p>
-                            <p className="mt-2 text-xs text-slate-600">{selectedPost.elegible === true ? "Elegibilidad indicada por Meta; compatibilidad del anuncio pendiente." : "Publicación visible; elegibilidad publicitaria pendiente."}</p>
+                            <p className="mt-2 text-xs text-slate-600">{selectedPost.elegible === true ? "Elegibilidad indicada por Meta; compatibilidad del anuncio pendiente." : "Referencia seleccionada; elegibilidad publicitaria pendiente."}</p>
                             {selectedPost.url && <a href={selectedPost.url} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:underline">Ver publicación <ExternalLink className="h-3 w-3" /></a>}
                           </div>
                         </div>
@@ -880,7 +946,8 @@ export default function PautajeAdDialog({
                     <>
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
                         <strong>{page?.name || "Página del conjunto"} · {creativesFiltrados.length} visibles</strong>
-                        <label className="flex items-center gap-2"><input type="checkbox" checked={incluirDesconocidos} onChange={e=>{setIncluirDesconocidos(e.target.checked);setCreativeId("");setFormError("");}}/>Incluir página por confirmar ({creatives.filter(x=>!paginaDeCreativo(x)).length})</label>
+                        <label className="flex items-center gap-2"><input type="checkbox" checked={incluirDesconocidos} onChange={e=>{setIncluirDesconocidos(e.target.checked);setCreativeId("");setFormError("");}}/>Incluir página por confirmar ({creatives.filter(x=>!x.identidad_conflictiva&&!paginaDeCreativo(x)).length})</label>
+                        <label className="flex items-center gap-2"><input type="checkbox" checked={incluirIncompatibles} onChange={e=>{setIncluirIncompatibles(e.target.checked);setCreativeId("");setFormError("");}}/>Mostrar incompatibles ({creatives.filter(x=>correspondePagina(x,pageId,incluirDesconocidos)&&creativoIncompatible(x,destinoHeredado)).length})</label>
                       </div>
                       <div className="relative">
                         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -899,6 +966,7 @@ export default function PautajeAdDialog({
                         {[...creativesFiltrados].sort((a,b)=>Number(paginaDeCreativo(b)===pageId)-Number(paginaDeCreativo(a)===pageId)).map(item=>{
                           const origen=paginaDeCreativo(item);
                           const ajeno=Boolean(origen && origen!==pageId);
+                          const incompatible=creativoIncompatible(item,destinoHeredado);
                           const seleccionado=String(item.id)===String(creativeId);
                           return <button type="button" style={estiloTarjeta} key={item.id} disabled={ajeno || Boolean(busquedaId?.cargando)} aria-pressed={seleccionado} onClick={()=>{setCreativeId(String(item.id));setFormError("");}} className={`flex min-w-0 gap-3 rounded-xl border p-2 text-left disabled:opacity-50 ${seleccionado?"border-[#131E5C] bg-blue-50":"border-slate-200 hover:bg-slate-50"}`}>
                             {(item.thumbnail_url||item.image_url)?<img loading="lazy" src={item.thumbnail_url||item.image_url} alt="" style={estiloMiniatura} className="rounded-lg"/>:<span style={estiloMiniatura} className="flex items-center justify-center rounded-lg bg-slate-100 text-slate-400"><ImageIcon size={22}/></span>}
@@ -906,7 +974,7 @@ export default function PautajeAdDialog({
                               <span style={estiloLinea} className="text-slate-500">{creativeTypeLabel(item.object_type)}</span>
                               <span style={{...estiloLinea,fontSize:13,lineHeight:"17px"}} className="font-semibold text-slate-800" title={item.nombre}>{item.titulo||item.nombre}</span>
                               {item.texto&&<span style={extractoTarjeta(2)} className="text-slate-600">{item.texto}</span>}
-                              <span style={estiloLinea} className={ajeno?"text-rose-700":"text-slate-600"}>{ajeno?"Otra página":origen?"Página del conjunto":"Página por confirmar"}</span>
+                              <span style={estiloLinea} className={ajeno||incompatible?"text-rose-700":"text-slate-600"}>{ajeno?"Otra página":incompatible?"No compatible como creativo":origen?(destinoHeredado.startsWith("MESSAGING_")?(item.revision_destinos==="coinciden"?"Multidestino coincidente":"Compatibilidad por confirmar"):"Página del conjunto"):"Página por confirmar"}</span>
                             </span>
                           </button>;
                         })}
@@ -922,7 +990,11 @@ export default function PautajeAdDialog({
                           </div>
                         </div>
                       )}
-                      {!esId && creativesFiltrados.length === 0 && <p className="text-xs text-amber-700">Sin coincidencias. Revisa la búsqueda, incluye los de página por confirmar o carga más.</p>}
+                      {selectedCreative && creativoIncompatible(selectedCreative,destinoHeredado) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+                        <p>Este creativo no es reutilizable directamente para todos los destinos. No se modificará el original.</p>
+                        {publicacionDelCreativo(selectedCreative,pageId) ? <button type="button" onClick={()=>probarPublicacionOriginal(selectedCreative)} className="mt-2 rounded-lg bg-[#131E5C] px-4 py-2 font-semibold text-white">Probar publicación de origen</button> : <p className="mt-2">No hay una publicación de origen de esta página confirmable. Elige otro creativo o un archivo nuevo.</p>}
+                      </div>}
+                      {!esId && creativesFiltrados.length === 0 && <p className="text-xs text-amber-700">Sin coincidencias visibles. Ajusta los filtros o carga más creativos.</p>}
                       {creatives.length > 0 && <p className="text-xs text-slate-600">{creatives.length} creativos cargados de la cuenta</p>}
                       {creativesCursor && <button type="button" onClick={() => continuarLista(false)} disabled={loadingMoreCreatives || Boolean(busquedaId?.cargando)} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{loadingMoreCreatives ? "Cargando..." : "Cargar más creativos"}</button>}
                     </>
@@ -1010,13 +1082,58 @@ export default function PautajeAdDialog({
                         {creativeMode === "image" ? (
                           <img src={mediaPreview} alt="Vista previa del creativo" className="mx-auto max-h-72 max-w-full object-contain" />
                         ) : (
-                          <video src={mediaPreview} controls className="mx-auto max-h-72 max-w-full" />
+                          <video src={mediaPreview} poster={vistaPortada || undefined} controls className="mx-auto max-h-72 max-w-full" />
                         )}
                       </div>
                     )}
-                    <p className="mt-2 text-xs text-slate-600">{creativeMode==="image" ? "Archivo local. Podrás cargarlo después de comprobar los activos y confirmar." : "Archivo local. En Revisión podrás añadir la portada y autorizar la carga."}</p>
+                    <p className="mt-2 text-xs text-slate-600">{creativeMode==="image" ? "Archivo local. Django comprobará los activos antes de subirlo." : "Archivo local. Selecciona la portada aquí; en Revisión podrás autorizar la carga."}</p>
                   </div>
 
+                  {creativeMode === "video" && (
+                      <div className="space-y-2">
+                        <p className="text-sm font-semibold text-slate-700">Portada del video</p>
+                        {vistaPortada && <img src={vistaPortada} alt="Portada seleccionada" className="mx-auto max-h-48 rounded-lg object-contain"/>}
+
+                        <label className={`block rounded-xl border border-slate-300 bg-slate-50 p-4 focus-within:ring-2 focus-within:ring-[#131E5C] ${uploadingMedia ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-[#131E5C]"}`}>
+
+                          <input
+                            type="file"
+                            accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                            disabled={uploadingMedia}
+                            onChange={e=>{
+                              const file=e.target.files?.[0]||null;
+                              const error=file ? errorMedio(file,"image") : "";
+                              setFormError(error);
+                              setPortadaVideo(error ? null : file);
+                              setResultadoVideo(null);
+                              setAutorizaVideo(false);
+                            }}
+                            className="sr-only"
+                          />
+
+                          <span className="flex items-center gap-3">
+                            <span className="rounded-xl bg-slate-200 p-3 text-[#131E5C]">
+                              <ImageIcon size={24}/>
+                            </span>
+
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate font-semibold text-slate-800">
+                                {portadaVideo?.name || "Seleccionar una portada"}
+                              </span>
+                              <span className="block text-xs text-slate-500">
+                                JPG o PNG - Mas de 500 px de ancho
+                              </span>
+                            </span>
+                          </span>
+
+                          <span className="mt-3 flex items-center justify-center gap-2 rounded-xl bg-[#131E5C] px-4 py-3 text-sm font-bold text-white">
+                            <ImageIcon size={18}/>
+                            {portadaVideo ? "Cambiar imagen" : "Seleccionar imagen"}
+                          </span>
+
+                        </label>
+                      </div>
+                  )}
                   <div className="border-t border-slate-100 pt-4">
                     <h3 className="text-sm font-bold text-slate-900">Contenido publicitario</h3>
                     <div className="mt-3 space-y-3">
@@ -1081,7 +1198,8 @@ export default function PautajeAdDialog({
                   ["Conjunto", selectedAdSet?.nombre],
                   ["ID del conjunto", adSetId],
                   ["Anuncio", name.trim()],
-                  ["Origen", CREATIVE_MODES.find(item=>item.value===creativeMode)?.label],
+                  ["Origen", origenConfirmado ? (origenConfirmado.modo==="video"?"Video nuevo · creativo preparado":"Imagen nueva · creativo preparado") : CREATIVE_MODES.find(item=>item.value===creativeMode)?.label],
+                  ...(origenConfirmado ? [["Archivo original",origenConfirmado.archivo],...(origenConfirmado.portada?[["Portada",origenConfirmado.portada]]:[])] : []),
                   ...(creativeMode === "post" || requiereVinculo ? [["Página",page?.name]] : [["Página heredada",page?.name]]),
                   ...(creativeMode === "post" ? [["ID de publicación",selectedPost?.promotable_id]] : []),
                   ...(creativeMode === "creative" ? [["Creativo",selectedCreative?.nombre],["ID del creativo",selectedCreative?.id],["Botón",selectedCreative?.cta || "Sin confirmar"]] : []),
@@ -1093,81 +1211,43 @@ export default function PautajeAdDialog({
               </dl>
               <section hidden={Boolean(operacion)} aria-busy={Boolean(informe?.cargando)} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h4 className="font-bold text-[#131E5C]">{operacion?"Comprobaciones previas":informe?.validar?"Validación del anuncio · Sin creación":"Comprobación de activos · Solo lectura"}</h4>
-                  <button type="button" disabled={Boolean(informe?.cargando || operacion || uploadingMedia)} onClick={()=>revisarMeta(false)} className="rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{informe?.cargando?"Consultando…":informe?"Repetir comprobación":"Comprobar en Meta"}</button>
+                  <h4 className="font-bold text-[#131E5C]">Revisión final</h4>
+                  {["post","creative"].includes(creativeMode) && (!informe?.ticket || informe?.filas?.some(f=>f.estado==="error")) && <button type="button" disabled={Boolean(informe?.cargando || operacion || uploadingMedia)} onClick={revisarMeta} className="rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{informe?.cargando?"Validando…":"Validar anuncio con Meta"}</button>}
+                  {informe?.ticket && !informe.filas.some(f=>f.estado==="error") && <p className="text-sm text-emerald-800">Validación completada. Confirma la creación en pausa. <button type="button" className="underline" disabled={ocupado} onClick={()=>setDiagnostico(null)}>Descartar validación</button></p>}
                 </div>
-                {(creativeMode==="post"||creativeMode==="creative") && informe?.filas && !informe.filas.some(x=>x.estado==="error"&&x.titulo!=="Validación de Meta"&&x.titulo!=="Validación del anuncio") && <button type="button" disabled={Boolean(informe?.cargando || operacion || uploadingMedia)} onClick={()=>revisarMeta(true)} className="rounded-xl border border-[#131E5C] px-4 py-2 text-sm font-semibold text-[#131E5C]">Validar anuncio con Meta</button>}
                 {creativeMode==="image" && <div className="space-y-3 rounded-xl border bg-white p-4">
                   <h4 className="font-bold text-[#131E5C]">Preparar creativo con imagen</h4>
                   <p className="text-xs text-slate-600">Carga la imagen a la cuenta y crea un creativo en Meta. Todavía no se crea el anuncio.</p>
                   {destinoHeredado==="MESSAGING_INSTAGRAM_DIRECT_WHATSAPP" && <p className="text-xs text-slate-600">Se verificara el Instagram vinculado a la pagina antes de cargar y se configuraran ambos destinos.</p>}
-                  {!listaImagen && <p className="text-xs text-amber-800">Comprueba los activos. Se requiere título, botón Enviar WhatsApp, línea verificada y una plantilla válida, si se personaliza.</p>}
+                  {!listaImagen && <p className="text-xs text-amber-800">Completa el título, el botón Enviar WhatsApp y la plantilla si se personaliza. Django comprobará los activos al preparar la imagen.</p>}
                   {listaImagen && !resultadoImagen && <><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={autorizaImagen} disabled={uploadingMedia} onChange={e=>setAutorizaImagen(e.target.checked)}/> Autorizo cargar esta imagen y crear el creativo en esta cuenta.</label>
                   <button type="button" onClick={prepararImagenMeta} disabled={!autorizaImagen || uploadingMedia} className="rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-bold text-white disabled:opacity-45">{uploadingMedia?"Preparando en Meta…":"Cargar imagen y preparar creativo"}</button></>}
                   {resultadoImagen && <div role="status" className="space-y-2 text-sm"><p>{resultadoImagen.mensaje}</p>
                     {resultadoImagen.creativo_id && <><p className="font-bold">ID {resultadoImagen.creativo_id}</p>
                     {resultadoImagen.estado==="preparado" && <button type="button" className="rounded-xl bg-[#131E5C] px-4 py-2 text-white" onClick={()=>{usarCreativoPreparado(resultadoImagen.creativo_id);}}>Usar este creativo</button>}</>}
-                    {["bloqueado","incierto"].includes(resultadoImagen.estado) && <button type="button" className="underline" onClick={()=>setResultadoImagen(null)}>Volver a consultar la reserva</button>}
+                    {resultadoImagen.estado==="bloqueado" && <button type="button" className="underline" onClick={()=>setResultadoImagen(null)}>Corregir preparación</button>}
                   </div>}
                 </div>}
                 {creativeMode==="video" && <div className="rounded-xl border border-slate-300 p-4 space-y-3">
                   <h4 className="font-bold text-[#131E5C]">Preparar creativo con video</h4>
                   <p className="text-xs text-slate-600">Multidestino · MP4/MOV/M4V hasta 30 MB y portada JPG/PNG. Ambos deben superar 500 px de ancho. No se crea el anuncio en este paso.</p>
-                  {!listaVideo && <p className="text-xs text-amber-800">Comprueba los activos. Se requiere Instagram Direct + WhatsApp, título, botón Enviar WhatsApp y una plantilla válida, si se personaliza.</p>}
+                  {!listaVideo && <p className="text-xs text-amber-800">Se requiere Instagram Direct + WhatsApp, título y botón Enviar WhatsApp. Django comprobará los activos al preparar el video.</p>}
                   {listaVideo && <>
                     {(!resultadoVideo || ["sin_reserva","bloqueado"].includes(resultadoVideo.estado)) && <>
-                      <div className="space-y-2">
-                        <p className="text-sm font-semibold text-slate-700">Portada del video</p>
-                        {vistaPortada && <img src={vistaPortada} alt="Portada seleccionada" className="mx-auto max-h-48 rounded-lg object-contain"/>}
-
-                        <label className={`block rounded-xl border border-slate-300 bg-slate-50 p-4 focus-within:ring-2 focus-within:ring-[#131E5C] ${uploadingMedia ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-[#131E5C]"}`}>
-
-                          <input
-                            type="file"
-                            accept=".jpg,.jpeg,.png,image/jpeg,image/png"
-                            disabled={uploadingMedia}
-                            onChange={e=>{
-                              const file=e.target.files?.[0]||null;
-                              const error=file ? errorMedio(file,"image") : "";
-                              setFormError(error);
-                              setPortadaVideo(error ? null : file);
-                              setResultadoVideo(null);
-                              setAutorizaVideo(false);
-                            }}
-                            className="sr-only"
-                          />
-
-                          <span className="flex items-center gap-3">
-                            <span className="rounded-xl bg-slate-200 p-3 text-[#131E5C]">
-                              <ImageIcon size={24}/>
-                            </span>
-
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate font-semibold text-slate-800">
-                                {portadaVideo?.name || "Seleccionar una portada"}
-                              </span>
-                              <span className="block text-xs text-slate-500">
-                                JPG o PNG - Mas de 500 px de ancho
-                              </span>
-                            </span>
-                          </span>
-
-                          <span className="mt-3 flex items-center justify-center gap-2 rounded-xl bg-[#131E5C] px-4 py-3 text-sm font-bold text-white">
-                            <ImageIcon size={18}/>
-                            {portadaVideo ? "Cambiar imagen" : "Seleccionar imagen"}
-                          </span>
-
-                        </label>
+                      <div className="flex items-center gap-3 text-sm">
+                        {vistaPortada && <img src={vistaPortada} alt="Portada seleccionada" className="h-16 w-24 rounded-lg object-contain"/>}
+                        <span>Portada: {portadaVideo?.name || "Sin seleccionar"}</span>
+                        <button type="button" disabled={uploadingMedia} className="ml-auto underline text-[#131E5C]" onClick={()=>go(1)}>Editar en Creativo</button>
                       </div>
-                      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={autorizaVideo} disabled={uploadingMedia} onChange={e=>setAutorizaVideo(e.target.checked)}/> Autorizo cargar video y portada en esta cuenta. Una reserva previa solo puede reutilizar los mismos archivos.</label>
+                      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={autorizaVideo} disabled={uploadingMedia} onChange={e=>setAutorizaVideo(e.target.checked)}/> Autorizo cargar video y portada y preparar el creativo en esta cuenta. Una reserva previa solo puede reutilizar los mismos archivos.</label>
                       <button type="button" disabled={!autorizaVideo||!portadaVideo||uploadingMedia} onClick={()=>operarVideo("preparar_video")} className="rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-bold text-white disabled:opacity-45">Cargar video y portada</button>
                     </>}
                     {resultadoVideo && <div role="status" className="space-y-2 text-sm"><p>{resultadoVideo.mensaje}</p>
                       {resultadoVideo.video_id && <p>Video ID {resultadoVideo.video_id}</p>}
                       {resultadoVideo.creativo_id && <p className="font-bold">Creativo ID {resultadoVideo.creativo_id}</p>}
                     </div>}
-                    {resultadoVideo?.estado!=="preparado" && <button type="button" disabled={uploadingMedia} onClick={()=>operarVideo("consultar_video")} className="rounded-xl border border-[#131E5C] px-4 py-2 text-sm">Consultar procesamiento</button>}
-                    {resultadoVideo?.estado==="listo" && <button type="button" disabled={uploadingMedia} onClick={()=>operarVideo("finalizar_video")} className="rounded-xl bg-[#131E5C] px-4 py-2 text-white">Crear solo el creativo</button>}
+                    {resultadoVideo && ["procesando","incierto"].includes(resultadoVideo.estado) && <button type="button" disabled={uploadingMedia} onClick={()=>operarVideo("consultar_video")} className="rounded-xl border border-[#131E5C] px-4 py-2 text-sm">{resultadoVideo.estado==="procesando"?"Continuar preparación":"Consultar estado del video"}</button>}
+                    {resultadoVideo?.estado==="listo" && <button type="button" disabled={uploadingMedia} onClick={()=>operarVideo("finalizar_video")} className="rounded-xl bg-[#131E5C] px-4 py-2 text-white">{uploadingMedia?"Finalizando preparación…":"Finalizar preparación del video"}</button>}
                     {resultadoVideo?.estado==="preparado" && <button type="button" disabled={uploadingMedia} className="rounded-xl bg-[#131E5C] px-4 py-2 text-white" onClick={()=>{usarCreativoPreparado(resultadoVideo.creativo_id);}}>Usar este creativo</button>}
                     {uploadingMedia && <p role="status" className="text-sm">Consultando o preparando en Meta…</p>}
                   </>}
@@ -1191,7 +1271,7 @@ export default function PautajeAdDialog({
               {creativeMode==="creative" && selectedCreative && <article className="rounded-xl border border-slate-200 p-3">
                 <h4 className="font-semibold text-sm">{selectedCreative.nombre}</h4>
                 <p className="mt-2 text-sm break-words">{selectedCreative.texto||"Sin texto disponible"}</p>
-                {(selectedCreative.image_url||selectedCreative.thumbnail_url) && <img alt="Vista del creativo existente" className="mx-auto mt-2 max-h-64 rounded-lg object-contain" src={selectedCreative.image_url||selectedCreative.thumbnail_url}/>}
+                {origenConfirmado?.modo==="video" && mediaPreview ? <video src={mediaPreview} poster={vistaPortada || undefined} controls className="mx-auto mt-2 max-h-72 w-full rounded-lg bg-slate-950"/> : (selectedCreative.image_url||selectedCreative.thumbnail_url) && <img alt="Vista del creativo existente" className="mx-auto mt-2 max-h-64 rounded-lg object-contain" src={selectedCreative.image_url||selectedCreative.thumbnail_url}/>}
                 {plantillaHeredada?.estado==="confirmada" && <div className="mt-3 rounded-xl border bg-slate-50 p-3 text-sm">
                   <p className="font-semibold text-[#131E5C]">Conversación heredada · confirmada en Meta</p>
                   <p className="mt-2 whitespace-pre-wrap break-words">{plantillaHeredada.saludo}</p>
@@ -1205,7 +1285,7 @@ export default function PautajeAdDialog({
                 {usarPlantilla&&<div className="border-t p-3 text-sm"><p className="font-semibold">Conversación · Borrador</p><p className="mt-2 whitespace-pre-wrap break-words">{saludo}</p>{preguntas.filter(x=>x.trim()).map((x,i)=><p key={i} className="mt-2 rounded-lg border p-2 text-xs break-words">{x}</p>)}</div>}
               </article>}
               <details className="rounded-xl border p-3"><summary className="text-sm font-semibold cursor-pointer">Ver datos del borrador local</summary><pre className="mt-2 max-h-64 overflow-auto text-xs">{JSON.stringify(borrador,null,2)}</pre></details>
-              {!operacion && !informe?.validar && <p className="rounded-xl bg-blue-50 p-3 text-xs leading-5 text-blue-950">La comprobación inicial solo consulta los activos.</p>}
+              
             </section>
           )}
           </div>
@@ -1224,10 +1304,10 @@ export default function PautajeAdDialog({
             {operacion.estado==="bloqueado" && <button type="button" className="ml-3 underline" onClick={()=>{setOperacion(null);setDiagnostico(null);}}>Volver a comprobar</button>}
           </div>}
           <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 p-3">
-            {(<span className="mr-auto hidden items-center gap-2 text-xs text-slate-600 sm:flex"><LockKeyhole size={14}/> {uploadingMedia ? "Cargando activos" : (resultadoImagen || resultadoVideo) ? "Preparación de activos" : operacion ? "Creación en pausa" : permitido ? "Se solicitará confirmación" : "Sin cargas ni cambios en Meta"}</span>)}
+            {(<span className="mr-auto hidden items-center gap-2 text-xs text-slate-600 sm:flex"><LockKeyhole size={14}/> {uploadingMedia ? "Cargando activos" : (resultadoImagen || resultadoVideo) ? "Preparación de activos" : operacion ? "Creación en pausa" : permitido ? "Validado · listo para confirmar" : "Sin cargas ni cambios en Meta"}</span>)}
             <button type="button" onClick={onClose} disabled={saving || uploadingMedia || ocupado} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{operacion?"Cerrar":"Cancelar"}</button>
-            {(step < 2) ? <button type="button" key="next" onClick={() => go(step+1)} disabled={saving || uploadingMedia || ocupado} className="rounded-xl bg-[#131E5C] px-4 py-2.5 text-sm font-semibold text-white">{step ? "Revisar anuncio" : "Continuar"}</button> :
-            (<button key="crear" type="button" onClick={()=>confirmacion.current?.showModal()} disabled={!permitido}
+            {(step < 2) ? <button type="button" key="next" onClick={() => go(step+1)} disabled={saving || uploadingMedia || ocupado} className="rounded-xl bg-[#131E5C] px-4 py-2.5 text-sm font-semibold text-white">{step ? (["post","creative"].includes(creativeMode) ? "Validar anuncio con Meta" : "Revisar contenido") : "Continuar"}</button> :
+            (["post","creative"].includes(creativeMode) && <button key="crear" type="button" onClick={()=>confirmacion.current?.showModal()} disabled={!permitido}
               className="rounded-xl bg-[#131E5C] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-45">
               {ocupado?"Procesando…":operacion?.estado==="confirmado"?"Creado en pausa":["creative","post"].includes(creativeMode)?"Crear en pausa":"Preparar creativo"}
             </button>)}
