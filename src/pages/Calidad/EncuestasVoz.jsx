@@ -13,6 +13,13 @@ const estados = {
   error: "Error de procesamiento",
 };
 const enCola = ["pendiente", "procesando", "transcribiendo", "analizando", "error_temporal"];
+const mensajesProceso = {
+  pendiente: ["Respuesta guardada", "En breve comenzará el procesamiento. No necesitas hacer nada."],
+  transcribiendo: ["Transcribiendo la grabación…", "Estamos convirtiendo la voz del cliente en texto."],
+  procesando: ["Procesando la respuesta…", "El resultado aparecerá aquí automáticamente."],
+  analizando: ["Analizando los comentarios…", "Estamos revisando la experiencia del cliente. El resultado aparecerá aquí automáticamente."],
+  error_temporal: ["Reintentaremos automáticamente", "La respuesta está guardada; no necesitas volver a enviarla."],
+};
 const aspectos = ["atencion", "seguimiento", "citas", "calidad", "precio"];
 const etiquetas = { atencion: "Atención", seguimiento: "Seguimiento", citas: "Citas", calidad: "Calidad", precio: "Precio" };
 const fecha = new Intl.DateTimeFormat("es-MX", { dateStyle: "medium", timeStyle: "short" });
@@ -63,7 +70,11 @@ function AnalisisIA({ analisis }) {
         <div key={clave}>
           <h4 className="font-semibold">{titulo}</h4>
           <ul className="list-disc space-y-1 break-words pl-5">
-            {datos[clave].map((texto, indice) => <li key={indice}>{texto}</li>)}
+            {datos[clave].map((texto, indice) => {
+              const aspecto = clave === "motivos_inconformidad" && Object.hasOwn(etiquetasAspectos, texto)
+                ? datos.aspectos[texto] : null;
+              return <li key={indice}>{aspecto?.justificacion || (Object.hasOwn(etiquetasAspectos, texto) ? etiquetasAspectos[texto] : texto)}</li>;
+            })}
           </ul>
         </div>
       ))}
@@ -161,6 +172,7 @@ function Detalle({ id, revision, estado, actualizado, onCambio }) {
   const [resultado, setResultado] = useState(null);
   const [accion, setAccion] = useState("");
   const [errorAccion, setErrorAccion] = useState("");
+  const [avisoAccion, setAvisoAccion] = useState("");
   const { hasAnyPermission } = useAuth();
 
   useEffect(() => {
@@ -183,9 +195,14 @@ function Detalle({ id, revision, estado, actualizado, onCambio }) {
     if (eliminar && !window.confirm("¿Eliminar la encuesta completa? Se borrarán el registro, el audio, la transcripción y el análisis. Esta acción no se puede deshacer.")) return;
     setAccion(tipo);
     setErrorAccion("");
+    setAvisoAccion("");
     try {
       await apiEncuestasVoz[tipo](id);
-      onCambio();
+      if (!eliminar) {
+        setResultado({ revision, encuesta: { ...encuesta, estado_analisis: "pendiente", analisis: null } });
+        setAvisoAccion("Análisis en cola. El resultado aparecerá aquí cuando termine.");
+      }
+      onCambio(id, tipo);
     } catch (error) {
       const mensajes = {
         403: "No tienes permiso para realizar esta acción.",
@@ -215,13 +232,14 @@ function Detalle({ id, revision, estado, actualizado, onCambio }) {
       ) : <p role="status" className="text-sm text-slate-600">Esta respuesta no tiene grabación.</p>}
       {hasAnyPermission(["USUARIOS_ADMIN"]) && (
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={boton} onClick={() => ejecutarAccion("regenerar")} disabled={Boolean(accion)}>
+          {estado === "error" && <button type="button" className={boton} onClick={() => ejecutarAccion("regenerar")} disabled={Boolean(accion)}>
             <RefreshCw size={16} aria-hidden="true" /> {accion === "regenerar" ? "Programando…" : "Regenerar análisis"}
-          </button>
+          </button>}
           <button type="button" className={`${boton} text-red-700`} onClick={() => ejecutarAccion("eliminar")} disabled={Boolean(accion)}>
             <Trash2 size={16} aria-hidden="true" /> {accion === "eliminar" ? "Eliminando…" : "Eliminar encuesta"}
           </button>
           {errorAccion && <p role="alert" className="w-full text-sm text-red-700">{errorAccion}</p>}
+          {avisoAccion && estado === "pendiente" && <p role="status" className="w-full text-sm text-slate-600">{avisoAccion}</p>}
         </div>
       )}
       <BloqueDetalle icon={FileText} titulo="Transcripción">
@@ -230,7 +248,20 @@ function Detalle({ id, revision, estado, actualizado, onCambio }) {
         </p>
       </BloqueDetalle>
       <BloqueDetalle icon={BarChart3} titulo="Análisis de satisfacción">
-        <p className="mt-1 text-sm text-slate-600">{estados[encuesta.estado_analisis] || "Sin estado"}</p>
+        {mensajesProceso[estado] ? (
+          <div role="status" className="flex gap-3 rounded-lg border border-slate-200 bg-white p-3">
+            <RefreshCw size={17} aria-hidden="true" className={`mt-0.5 shrink-0 text-[#131E5C] ${estado === "error_temporal" ? "" : "motion-safe:animate-spin"}`} />
+            <div>
+              <p className="font-semibold text-[#131E5C]">{mensajesProceso[estado][0]}</p>
+              <p className="mt-1 text-sm text-slate-600">{mensajesProceso[estado][1]}</p>
+            </div>
+          </div>
+        ) : (
+          <p className="mt-1 text-sm text-slate-600">{estados[estado] || "Sin estado"}</p>
+        )}
+        {hasAnyPermission(["USUARIOS_ADMIN"]) && encuesta.error_analisis && ["error", "error_temporal"].includes(encuesta.estado_analisis) && (
+          <p className="mt-1 text-sm text-slate-600">Código del worker: {encuesta.error_analisis}</p>
+        )}
         {analisis?.resultado?.clasificacion ? <AnalisisIA analisis={analisis} /> : analisis?.sentimiento && (
           <div className="mt-3 space-y-3 text-sm">
             <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -279,9 +310,10 @@ export default function EncuestasVoz() {
     return () => { vigente = false; };
   }, [revision]);
 
-  const hayPendientes = resultado?.filas?.some((fila) => enCola.includes(fila.estado_analisis));
+  const consultaLista = resultado?.revision === revision && Boolean(resultado.filas);
+  const hayPendientes = Boolean(resultado?.filas?.some((fila) => enCola.includes(fila.estado_analisis)));
   useEffect(() => {
-    if (!hayPendientes) return;
+    if (!consultaLista) return;
     let vigente = true;
     let enCurso = false;
     const intervalo = setInterval(async () => {
@@ -295,9 +327,9 @@ export default function EncuestasVoz() {
       } finally {
         enCurso = false;
       }
-    }, 8000);
+    }, hayPendientes ? 5000 : 20000);
     return () => { vigente = false; clearInterval(intervalo); };
-  }, [hayPendientes, revision]);
+  }, [consultaLista, hayPendientes, revision]);
 
   const cargando = resultado?.revision !== revision;
   const desde = new Date();
@@ -310,6 +342,16 @@ export default function EncuestasVoz() {
   const visibles = verTodas ? filtradas : filtradas.slice(0, 5);
   const seleccionada = seleccion !== false && (filas.find((fila) => fila.id_encuesta_voz === seleccion) || filtradas[0]);
   const id = seleccionada?.id_encuesta_voz;
+  function actualizarRespuesta(idActualizado, tipo) {
+    setResultado((actual) => ({
+      ...actual,
+      filas: tipo === "eliminar"
+        ? actual.filas.filter((fila) => fila.id_encuesta_voz !== idActualizado)
+        : actual.filas.map((fila) => fila.id_encuesta_voz === idActualizado
+          ? { ...fila, estado_analisis: "pendiente", analisis: null }
+          : fila),
+    }));
+  }
   const analizadas = filas.filter((fila) => fila.estado_analisis === "completado");
   const evaluadas = analizadas.filter(({ analisis }) => analisis?.clasificacion && analisis.clasificacion !== "Sin evaluar");
   const porcentaje = evaluadas.length
@@ -404,7 +446,7 @@ export default function EncuestasVoz() {
                 <h2 className="text-lg font-bold">Detalle de la respuesta</h2>
                 <button type="button" className={boton} aria-label="Cerrar detalle" onClick={() => setSeleccion(false)}><X size={16} aria-hidden="true" /></button>
               </div>
-              <Detalle key={id} id={id} revision={revision} estado={seleccionada.estado_analisis} actualizado={seleccionada.analisis?.actualizado} onCambio={() => setRevision((valor) => valor + 1)} />
+              <Detalle key={id} id={id} revision={revision} estado={seleccionada.estado_analisis} actualizado={seleccionada.analisis?.actualizado} onCambio={actualizarRespuesta} />
             </aside>}
           </div>
         </>
