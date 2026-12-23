@@ -495,10 +495,6 @@ export default function PautajeAdSetDialog({
   const requiereImporte = PUJAS_CON_IMPORTE.includes(estrategiaVigente);
   const objectiveOptions = OPTIMIZATION_BY_OBJECTIVE[selectedCampaign?.objetivo] || [];
   const currency = account?.moneda || "MXN";
-  const hasExistingAdSetBudget = Boolean(
-    (adSet?.presupuesto_diario !== null && adSet?.presupuesto_diario !== undefined)
-    || (adSet?.presupuesto_total !== null && adSet?.presupuesto_total !== undefined)
-  );
   const budgetLocked = (hasCampaignBudget);
   const hasUnlistedGeo = Boolean(
     targetingBase?.geo_locations?.zips?.length || targetingBase?.geo_locations?.custom_locations?.length,
@@ -1355,7 +1351,7 @@ export default function PautajeAdSetDialog({
               {promotedPageId && !pages.some((page) => String(page.id) === promotedPageId) && <option value={promotedPageId}>Página configurada anteriormente (no disponible en la consulta)</option>}
               {pagesFiltered.map((page) => <option key={page.id} value={page.id}>{page.name}</option>)}
             </select>
-            {pagesSource && pagesSource !== "cuenta" && <p className="text-[11px] text-slate-500">Origen de las páginas: {pagesSource === "negocio" ? "activos del negocio asociado" : pagesSource === "usuario" ? "páginas promocionables del usuario" : "páginas asignadas al usuario comercial"}.</p>}
+            {pagesSource && !["cuenta", "ninguna"].includes(pagesSource) && <p className="text-[11px] text-slate-500">Origen de las páginas: {pagesSource === "mixta" ? "páginas promocionadas y otros activos autorizados" : pagesSource === "negocio" ? "activos del negocio asociado" : pagesSource === "usuario" ? "páginas promocionables del usuario" : "páginas asignadas al usuario comercial"}.</p>}
             {pagesWarning && <p role="status" className="rounded-lg bg-amber-50 p-2.5 text-xs leading-5 text-amber-800">{pagesWarning}</p>}
             {!pagesLoading && pages.length === 0 && !pagesError && !pagesWarning && <p className="text-xs text-amber-700">No se encontraron páginas disponibles en Meta para esta cuenta.</p>}
           </section>

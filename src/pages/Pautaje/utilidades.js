@@ -35,7 +35,11 @@ export function estadoEsPausado(value) {
 
 // Meta puede devolver IN_PROCESS después de crear un activo confirmado PAUSED.
 // No perdemos el estado efectivo ni hacemos pasar ACTIVE configurado por entrega activa.
+export function esEliminado(item = {}) {
+  return [item.estado, item.estado_configurado, item.estado_efectivo].some(value => codigo(value) === "DELETED");
+}
 export function estadoVista(item = {}) {
+  if (esEliminado(item)) return "DELETED";
   const cfg = estadoConfigurado(item);
   const eff = estadoEfectivo(item);
   if (["DELETED", "ARCHIVED"].includes(eff)) return eff;
@@ -45,6 +49,8 @@ export function estadoVista(item = {}) {
 }
 
 export function coincideFiltroEstado(item, filtro) {
+  if (["eliminados", "DELETED", "entrega:DELETED"].includes(filtro)) return esEliminado(item);
+  if (esEliminado(item)) return false;
   const value = estadoVista(item);
   if (filtro === "todos") return true;
   if (filtro === "activas") return estadoEsActivo(value);
@@ -57,6 +63,7 @@ export function coincideFiltroEstado(item, filtro) {
 export function contarEstados(rows) {
   const counts = { activas: 0, pausadas: 0, otras: 0 };
   for (const row of rows) {
+    if (esEliminado(row)) continue;
     const value = estadoVista(row);
     counts[estadoEsActivo(value) ? "activas" : estadoEsPausado(value) ? "pausadas" : "otras"]++;
   }

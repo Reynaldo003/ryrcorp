@@ -30,6 +30,7 @@ import {
   BarChart3,
   Cloud,
   BadgeDollarSign,
+  Cctv,
 } from "lucide-react";
 
 // Orden de las secciones tal como aparecen en el menú.
@@ -240,6 +241,14 @@ export const INTERFACES = [
     permisos: ["USUARIOS_ADMIN", "CRM_DIGITALES", "CRM_COORDINADOR_DIGITAL"],
   },
   {
+    key: "dvr",
+    section: "Herramientas",
+    to: "/dvr_ia",
+    label: "Visor",
+    icon: Cctv,
+    permisos: ["USUARIOS_ADMIN"],
+  },
+  {
     key: "admin_asesores",
     section: "Herramientas",
     to: "/administracion_asesores",
@@ -435,7 +444,11 @@ export const SUBMODULOS_POR_INTERFAZ = {
       label: "Experiencia de Servicio",
       to: "/calidad/enc_servicio",
     },
-    { key: "encuesta_voz", label: "Encuesta De voz", to: "/calidad/encuesta_voz" },
+    {
+      key: "encuesta_voz",
+      label: "Encuesta De voz",
+      to: "/calidad/encuesta_voz",
+    },
     { key: "jdpower", label: "Encuestas JD Power", to: "/calidad/jdpower" },
     {
       key: "jdpower-servicio",
@@ -618,15 +631,20 @@ export function submoduloVisible(
   return submoduloActivo(user, interfazKey, submoduloKey);
 }
 
-
 // Reporte comercial: la asignación manual por sí sola no eleva el rol.
 export function puedeVerReporteAsesores(user) {
   const rol = String(user?.rol?.nombre || user?.rol?.name || user?.rol || "")
-    .trim().toLowerCase().replace(/_/g, " ").replace(/\s+/g, " ");
-  if (!["administrador", "admin", "coordinador digital"].includes(rol)) return false;
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ");
+  if (!["administrador", "admin", "coordinador digital"].includes(rol))
+    return false;
   if (Array.isArray(user?.interfaces)) {
-    return user.interfaces.includes("gestion_negocio") ||
-      user.interfaces.includes("gestion_negocio:reporte_asesores");
+    return (
+      user.interfaces.includes("gestion_negocio") ||
+      user.interfaces.includes("gestion_negocio:reporte_asesores")
+    );
   }
   return true;
 }
