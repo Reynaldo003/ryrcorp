@@ -60,6 +60,7 @@ export const INTERFACES = [
     to: "/partes",
     label: "Partes",
     icon: ArchiveX,
+    asignacionPorSubmodulo: true,
     permisos: ["USUARIOS_ADMIN", "CRM_COORDINADOR_DIGITAL"],
   },
   {
@@ -68,6 +69,7 @@ export const INTERFACES = [
     to: "/servicio",
     label: "Servicio",
     icon: CircleDollarSign,
+    asignacionPorSubmodulo: true,
     permisos: ["USUARIOS_ADMIN", "CRM_COORDINADOR_DIGITAL"],
   },
   {
@@ -411,30 +413,6 @@ export const SUBMODULOS_POR_INTERFAZ = {
       to: "/gestion_negocio/reporte_asesores",
     },
   ],
-  partes: [
-    {
-      key: "refacciones_obsolescencia",
-      label: "Obsolescencia de Refacciones",
-      to: "/partes/refacciones_obsolescencia",
-    },
-    {
-      key: "compra_refacciones",
-      label: "Compra de Refacciones",
-      to: "/partes/compra_refacciones",
-    },
-  ],
-  servicio: [
-    {
-      key: "presupuestos",
-      label: "Presupuestos de Servicio",
-      to: "/servicio/presupuestos",
-    },
-    {
-      key: "gota",
-      label: "GOTA - Gestor de Ordenes de Taller Activas",
-      to: "/servicio/gota",
-    },
-  ],
   usados: [
     { key: "avaluos", label: "Avaluos", to: "/usados/avaluos" },
     { key: "valuaciones", label: "Valuaciones", to: "/usados/valuaciones" },
@@ -574,6 +552,28 @@ export function submodulosDeInterfaz(key) {
   return SUBMODULOS_POR_INTERFAZ[key] || [];
 }
 
+// Se ejecuta una vez al construir el router, antes de montar la aplicación.
+export function registrarInterfacesDeRutas(routes, parentPath = "") {
+  for (const { path, handle, children } of routes) {
+    const to = path?.startsWith("/") ? path : path ? `${parentPath}/${path}` : parentPath;
+    const interfaz = handle?.interfaz;
+    const submodulo = handle?.submodulo;
+
+    if (interfaz) {
+      const item = INTERFACES.find(({ key }) => key === interfaz.key);
+      if (item) Object.assign(item, interfaz, { to });
+      else INTERFACES.push({ icon: LayoutDashboard, ...interfaz, to });
+    }
+
+    if (submodulo) {
+      const { interfazKey, ...item } = submodulo;
+      (SUBMODULOS_POR_INTERFAZ[interfazKey] ??= []).push({ ...item, to });
+    }
+
+    if (children) registrarInterfacesDeRutas(children, to.replace(/\/$/, ""));
+  }
+}
+
 // Estado de un submódulo para un usuario con interfaces manuales:
 //   true  => activo (módulo completo o submódulo seleccionado)
 //   false => no activo
@@ -581,7 +581,8 @@ export function submodulosDeInterfaz(key) {
 export function submoduloActivo(user, interfazKey, submoduloKey) {
   if (!Array.isArray(user?.interfaces)) return null;
 
-  if (user.interfaces.includes(interfazKey)) return true;
+  const submodulo = submodulosDeInterfaz(interfazKey).find(({ key }) => key === submoduloKey);
+  if (!submodulo?.asignacionExplicita && user.interfaces.includes(interfazKey)) return true;
 
   return user.interfaces.includes(`${interfazKey}:${submoduloKey}`);
 }

@@ -49,10 +49,7 @@ export default function ComercialTopNav() {
     const comercialActivo = interfazActivada(user, "comercial");
 
     const inProspectos = location.pathname.startsWith("/comercial/prospectos");
-    const rolUsuario = typeof user?.rol === "object"
-        ? user?.rol?.nombre
-        : (user?.rol || user?.role?.nombre || user?.role || user?.tipo_usuario || "");
-    const esAdministrador = String(rolUsuario).trim().toLowerCase() === "administrador";
+    const accesoCompleto = user?.permisos?.includes("ALL");
 
     const canSeeContacto = hasAnyPermission([
         "CRM_DIGITALES",
@@ -170,23 +167,18 @@ export default function ComercialTopNav() {
                 label: "Pautaje",
                 href: "/comercial/pautaje",
                 icon: Megaphone,
-                show: esAdministrador,
+                show: accesoCompleto || submoduloVisible(user, "comercial", "pautaje", false),
             },
             {
                 label: "CAPI Meta",
                 href: "/comercial/capi",
                 icon: Waypoints,
-                show: submoduloVisible(
-                    user,
-                    "comercial",
-                    "campanas_meta",
-                    comercialActivo || hasAnyPermission(["USUARIOS_ADMIN"])
-                ),
+                show: accesoCompleto || submoduloVisible(user, "comercial", "capi", false),
             },
         ];
 
         return items.filter((item) => item.show);
-    }, [hasAnyPermission, canSeeContacto, canSeeRendimiento, inProspectos, comercialActivo, esAdministrador, user]);
+    }, [hasAnyPermission, canSeeContacto, canSeeRendimiento, inProspectos, comercialActivo, accesoCompleto, user]);
 
     const isActive = (href) => {
         /**

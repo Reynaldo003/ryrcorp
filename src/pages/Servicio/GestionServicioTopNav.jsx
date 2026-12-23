@@ -1,37 +1,17 @@
 // src/pages/GestionNegocio/GestionNegocioTopNav.jsx
-import { CarFront, Users, ArchiveX, LayoutList, ShoppingCart, BadgeDollarSign, CircleDollarSign, Wrench, Receipt, ReceiptText } from "lucide-react";
+import { LayoutList } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import vwDark from "../../assets/vw_dark.png";
 import { useAuth } from "../../auth/AuthContext";
-import { interfazActivada, submoduloVisible } from "../../config/interfaces";
+import { submodulosDeInterfaz, submoduloVisible } from "../../config/interfaces";
 
 const BRAND_BLUE = "#131E5C";
 
 export default function GestionTopNav() {
     const { hasAnyPermission, user } = useAuth();
-    // Si la interfaz "servicio" está activada manualmente, mostrar todos los submódulos.
-    const servicioActivo = interfazActivada(user, "servicio");
-
-    const tabs = [
-        {
-            label: "Presupuestos de Servicio",
-            to: "/servicio/presupuestos",
-            icon: LayoutList,
-            show: submoduloVisible(user, "servicio", "presupuestos", servicioActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_VENTAS"])),
-        },
-        {
-            label: "GOTA - Órdenes de Taller",
-            to: "/servicio/gota",
-            icon: Wrench,
-            show: submoduloVisible(user, "servicio", "gota", servicioActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_VENTAS"])),
-        },
-        {
-            label: "Órdenes Facturadas",
-            to: "/servicio/ordenes-facturadas",
-            icon: ReceiptText,
-            show: submoduloVisible(user, "servicio", "ordenes-facturadas", servicioActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_VENTAS"])),
-        },
-    ].filter((tab) => tab.show);
+    const visiblePorPermisos = hasAnyPermission(["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_VENTAS"]);
+    const tabs = submodulosDeInterfaz("servicio").filter(({ key }) =>
+        user?.permisos?.includes("ALL") || submoduloVisible(user, "servicio", key, visiblePorPermisos));
     return (
         <header className="sticky top-0 z-40 w-full border-b bg-white" style={{ borderColor: `${BRAND_BLUE}22` }}>
             <div className="flex min-h-[76px] items-center gap-4 px-4 md:px-6 lg:px-8">
@@ -45,7 +25,7 @@ export default function GestionTopNav() {
                 <div className="hidden h-[2px] min-w-[60px] flex-1 rounded-full lg:block" style={{ background: BRAND_BLUE }} />
 
                 <nav className="ml-auto flex max-w-full items-center gap-2 overflow-x-auto py-2">
-                    {tabs.map(({ label, to, icon: Icon }) => (
+                    {tabs.map(({ label, to, icon: Icon = LayoutList }) => (
                         <NavLink
                             key={to}
                             to={to}

@@ -1012,6 +1012,7 @@ export default function Pautaje() {
   };
   const seleccionActual = cuentas.find((item) => String(item.id) === String(seleccion));
   const cuentaHabilitada = seleccion === "todas" || seleccionActual?.conjuntos_habilitados;
+  const puedeGestionar = config?.puede_gestionar === true;
   return (
     <main className="rr-pautaje mx-auto w-full max-w-[1800px] space-y-5 px-4 pb-8 md:px-6 lg:px-8">
       <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:flex-row lg:items-center lg:justify-between">
@@ -1019,12 +1020,12 @@ export default function Pautaje() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-lg bg-[#131E5C]/10 p-2 text-[#131E5C]"><Megaphone className="h-5 w-5" /></span>
             <h1 className="text-2xl font-extrabold tracking-tight text-[#131E5C]">Pautaje</h1>
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">Creación en pausa</span>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{puedeGestionar ? "Creación en pausa" : "Solo consulta"}</span>
           </div>
           <p className="mt-2 text-sm text-slate-500">Administración centralizada de publicidad de Grupo Automotriz R&amp;R.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {vista === "campanas" && (
+          {puedeGestionar && vista === "campanas" && (
             <button
               type="button"
               onClick={abrirCrearCampana}
@@ -1035,7 +1036,7 @@ export default function Pautaje() {
               <Plus className="h-4 w-4" /> Crear campaña
             </button>
           )}
-          {vista === "conjuntos" && (
+          {puedeGestionar && vista === "conjuntos" && (
             <button
               type="button"
               onClick={() => abrirCrearConjunto(padreActual)}
@@ -1050,7 +1051,7 @@ export default function Pautaje() {
               <Plus className="h-4 w-4" /> Crear conjunto
             </button>
           )}
-          {vista === "anuncios" && (
+          {puedeGestionar && vista === "anuncios" && (
             <button
               type="button"
               onClick={() => abrirCrearAnuncio(padreActual)}
@@ -1289,7 +1290,7 @@ export default function Pautaje() {
                     <td className="px-4 py-3 text-slate-500">{fecha(item.actualizada_en_meta || item.ultima_sincronizacion)}</td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1.5">
-                        {!["DELETED", "ARCHIVED"].includes(
+                        {puedeGestionar && !["DELETED", "ARCHIVED"].includes(
                           String(item.estado_efectivo || item.estado || "").toUpperCase(),
                         ) && (
                           <button
@@ -1302,13 +1303,13 @@ export default function Pautaje() {
                           </button>
                         )}
                         {botonEstado(item, "campana")}
-                        <button
+                        {puedeGestionar && <button
                           type="button"
                           onClick={() => editarEnPausa(item, "campana")}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#131E5C] hover:text-[#131E5C]"
                         >
                           <Pencil className="h-3.5 w-3.5" /> Editar
-                        </button>
+                        </button>}
                       </div>
                     </td>
                   </tr>
@@ -1388,22 +1389,22 @@ export default function Pautaje() {
                       <td className="rr-extra px-4 py-3 text-slate-500">{fecha(item.metricas_actualizadas_en || item.actualizado_en_meta || item.ultima_sincronizacion)}</td>
                       <td className="px-4 py-3 text-right">
                         <div className="inline-flex items-center gap-1.5">
-                          <button
+                          {puedeGestionar && <button
                             type="button"
                             onClick={() => abrirCrearAnuncio(item)}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-[#131E5C]/30 px-2.5 py-1.5 text-xs font-bold text-[#131E5C] hover:bg-[#131E5C]/5"
                             title="Crear un anuncio dentro de este conjunto"
                           >
                             <Plus className="h-3.5 w-3.5" /> Anuncio
-                          </button>
+                          </button>}
                           {botonEstado(item, "conjunto")}
-                        <button
+                          {puedeGestionar && <button
                             type="button"
                             onClick={() => editarEnPausa(item, "conjunto")}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#131E5C] hover:text-[#131E5C]"
                           >
                             <Pencil className="h-3.5 w-3.5" /> Editar
-                          </button>
+                          </button>}
                         </div>
                       </td>
                     </tr>
@@ -1451,7 +1452,7 @@ export default function Pautaje() {
                     <tr key={`${item.cuenta_id}-${item.id}`} className="align-top transition hover:bg-slate-50">
                       <td className="max-w-[300px] px-4 py-3">
                         <div className="flex items-start gap-3">
-                          <PreviewImage imagenes={creative.imagenes} tipo={creative.tipo} cuenta={item.cuenta_id} anuncio={item.id} />
+                          <PreviewImage imagenes={creative.imagenes} tipo={creative.tipo} cuenta={puedeGestionar ? item.cuenta_id : undefined} anuncio={item.id} />
                           <div className="min-w-0">
                             <p className="font-semibold text-slate-900" title={item.nombre}>{item.nombre || "Anuncio sin nombre"}</p>
                             <p className="mt-1 text-[11px] text-slate-400">ID {item.id}</p>
@@ -1513,13 +1514,13 @@ export default function Pautaje() {
                       <td className="rr-extra px-4 py-3 text-right tabular-nums text-slate-700">{money(metrics.cpm, item.moneda)}</td>
                       <td className="px-4 py-3 text-right">
                         {botonEstado(item, "anuncio")}
-                        <button
+                        {puedeGestionar && <button
                           type="button"
                           onClick={() => editarEnPausa(item, "anuncio")}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#131E5C] hover:text-[#131E5C]"
                         >
                           <Pencil className="h-3.5 w-3.5" /> Editar
-                        </button>
+                        </button>}
                       </td>
                     </tr>
                   );

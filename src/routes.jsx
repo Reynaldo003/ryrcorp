@@ -12,7 +12,7 @@ import TimeForAction from "./pages/TimeForAction/TimeForAction";
 import ProtectedLayout from "./auth/ProtectedLayout";
 import RequirePermission from "./auth/RequirePermission";
 import { useAuth } from "./auth/AuthContext";
-import { INTERFACES, interfazActivada } from "./config/interfaces";
+import { INTERFACES, interfazActivada, registrarInterfacesDeRutas, submodulosDeInterfaz } from "./config/interfaces";
 
 import AppShell from "./app/AppShell";
 import Home from "./pages/Home";
@@ -33,7 +33,7 @@ import DigitalesContacto from "./pages/Digitales/DigitalesContacto";
 import DigitalesBandeja from "./pages/Digitales/DigitalesBandeja";
 import DigitalesPlantillas from "./pages/Plantillas/Plantillas";
 
-import { Loader2 } from "lucide-react";
+import { Cog, ShoppingCart, DollarSign, LayoutList, Wrench, ReceiptText, Loader2 } from "lucide-react";
 
 const CitasLayout = React.lazy(() => import("./pages/Citas/CitasLayout"));
 const CitasOverView = React.lazy(() => import("./pages/Citas/CitasOverView"));
@@ -159,18 +159,6 @@ function tienePermiso(permisos = [], permisosPermitidos = []) {
     return permisosPermitidos.some((permiso) => permisos.includes(permiso));
 }
 
-function SoloAdministradores({ children }) {
-    const { user, ready } = useAuth();
-    if (ready === false) return null;
-    const rol = typeof user?.rol === "object"
-        ? user?.rol?.nombre
-        : (user?.rol || user?.role?.nombre || user?.role || user?.tipo_usuario || "");
-    if (String(rol).trim().toLowerCase() !== "administrador") {
-        return <Navigate to="/comercial" replace />;
-    }
-    return children;
-}
-
 function obtenerRutaInicialPorUsuario(user) {
     // Administradores: siempre Inicio.
     if ((user?.permisos || []).includes("ALL")) {
@@ -264,6 +252,14 @@ function ComercialIndexPorPermisos() {
 
     // Usuarios con interfaces manuales: aterrizar en la primera pestaña del módulo.
     if (Array.isArray(user?.interfaces)) {
+        const submodulos = submodulosDeInterfaz("comercial");
+        const soloConsulta = !user.interfaces.includes("comercial") && !submodulos.some(
+            sub => !sub.asignacionExplicita && user.interfaces.includes(`comercial:${sub.key}`)
+        );
+        const consulta = soloConsulta && submodulos.find(
+            sub => sub.asignacionExplicita && user.interfaces.includes(`comercial:${sub.key}`)
+        );
+        if (consulta) return <Navigate to={consulta.to} replace />;
         return <Navigate to="/comercial/prospectos" replace />;
     }
 
@@ -346,6 +342,13 @@ function GestionNegocioIndexPorPermisos() {
     return <Navigate to="/" replace />;
 }
 
+function primeraPestanaAsignada(user, interfazKey) {
+    const submodulo = submodulosDeInterfaz(interfazKey).find(({ key }) =>
+        user.interfaces.includes(interfazKey) || user.interfaces.includes(`${interfazKey}:${key}`)
+    );
+    return submodulo?.to || "/";
+}
+
 function GestionPartesIndexPorPermisos() {
     const { user, ready } = useAuth();
 
@@ -353,7 +356,7 @@ function GestionPartesIndexPorPermisos() {
 
     // Usuarios con interfaces manuales: aterrizar en la primera pestaña del módulo.
     if (Array.isArray(user?.interfaces)) {
-        return <Navigate to="/partes/refacciones_obsolescencia" replace />;
+        return <Navigate to={primeraPestanaAsignada(user, "partes")} replace />;
     }
 
     const permisos = user?.permisos || [];
@@ -379,7 +382,7 @@ function GestionServicioIndexPorPermisos() {
 
     // Usuarios con interfaces manuales: aterrizar en la primera pestaña del módulo.
     if (Array.isArray(user?.interfaces)) {
-        return <Navigate to="/servicio/presupuestos" replace />;
+        return <Navigate to={primeraPestanaAsignada(user, "servicio")} replace />;
     }
 
     const permisos = user?.permisos || [];
@@ -422,8 +425,7 @@ function GestionUsadosIndexPorPermisos() {
     return <Navigate to="/" replace />;
 }
 
-export const router = createBrowserRouter(
-    [
+const routes = [
         {
             path: "/login",
             element: <Login />,
@@ -690,6 +692,7 @@ export const router = createBrowserRouter(
                                 },
                                 {
                                     path: "refacciones_obsolescencia",
+                                    handle: { submodulo: { interfazKey: "partes", key: "refacciones_obsolescencia", label: "Obsolescencia de Refacciones", icon: Cog } },
                                     element: (
                                         <RequirePermission anyOf={["USUARIOS_ADMIN"]}>
                                             <RefaccionesObsolescencia />
@@ -698,6 +701,7 @@ export const router = createBrowserRouter(
                                 },
                                 {
                                     path: "compra_refacciones",
+                                    handle: { submodulo: { interfazKey: "partes", key: "compra_refacciones", label: "Compra de Refacciones", icon: ShoppingCart } },
                                     element: (
                                         <RequirePermission anyOf={["USUARIOS_ADMIN", "CRM_COORDINADOR_DIGITAL"]}>
                                             <CompraRefacciones />
@@ -706,6 +710,7 @@ export const router = createBrowserRouter(
                                 },
                                 {
                                     path: "venta_refacciones",
+                                    handle: { submodulo: { interfazKey: "partes", key: "venta_refacciones", label: "Venta de Refacciones", icon: DollarSign } },
                                     element: (
                                         <RequirePermission anyOf={["USUARIOS_ADMIN", "CRM_COORDINADOR_DIGITAL"]}>
                                             <VentaRefacciones />
@@ -729,6 +734,7 @@ export const router = createBrowserRouter(
                                 },
                                 {
                                     path: "presupuestos",
+                                    handle: { submodulo: { interfazKey: "servicio", key: "presupuestos", label: "Presupuestos de Servicio", icon: LayoutList } },
                                     element: (
                                         <RequirePermission anyOf={["USUARIOS_ADMIN"]}>
                                             <Presupuestos />
@@ -737,6 +743,7 @@ export const router = createBrowserRouter(
                                 },
                                 {
                                     path: "gota",
+                                    handle: { submodulo: { interfazKey: "servicio", key: "gota", label: "GOTA - Órdenes de Taller", icon: Wrench } },
                                     element: (
                                         <RequirePermission anyOf={["USUARIOS_ADMIN"]}>
                                             <Gota />
@@ -745,6 +752,7 @@ export const router = createBrowserRouter(
                                 },
                                 {
                                     path: "ordenes-facturadas",
+                                    handle: { submodulo: { interfazKey: "servicio", key: "ordenes-facturadas", label: "Órdenes Facturadas", icon: ReceiptText } },
                                     element: (
                                         <RequirePermission anyOf={["USUARIOS_ADMIN"]}>
                                             <OrdenesFacturadas />
@@ -774,6 +782,8 @@ export const router = createBrowserRouter(
                                         "CRM_CALIDAD",
                                         "CRM_CALL_CENTER",
                                         "CRM_COORDINADOR_DIGITAL",
+                                        "CRM_PAUTAJE_LECTURA",
+                                        "CRM_CAPI_LECTURA",
                                     ]}
                                 >
                                     <ComercialLayout />
@@ -802,8 +812,9 @@ export const router = createBrowserRouter(
                                 },
                                 {
                                     path: "pautaje",
+                                    handle: { submodulo: { interfazKey: "comercial", key: "pautaje", label: "Pautaje", asignacionExplicita: true } },
                                     element: (
-                                        <SoloAdministradores>
+                                        <RequirePermission submoduloRequerido={["comercial", "pautaje"]}>
                                             <React.Suspense
                                                 fallback={
                                                     <div className="flex items-center justify-center p-12">
@@ -813,13 +824,14 @@ export const router = createBrowserRouter(
                                             >
                                                 <Pautaje />
                                             </React.Suspense>
-                                        </SoloAdministradores>
+                                        </RequirePermission>
                                     ),
                                 },
                                 {
                                     path: "capi",
+                                    handle: { submodulo: { interfazKey: "comercial", key: "capi", label: "CAPI Meta", asignacionExplicita: true } },
                                     element: (
-                                        <RequirePermission anyOf={["USUARIOS_ADMIN"]}>
+                                        <RequirePermission submoduloRequerido={["comercial", "capi"]}>
                                             <CAPI />
                                         </RequirePermission>
                                     ),
@@ -1499,8 +1511,7 @@ export const router = createBrowserRouter(
             path: "*",
             element: <NotFound />,
         },
-    ],
-    {
-        basename,
-    }
-);
+];
+
+registrarInterfacesDeRutas(routes);
+export const router = createBrowserRouter(routes, { basename });

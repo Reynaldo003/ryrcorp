@@ -666,7 +666,11 @@ function UserModal({
                 );
             }
 
-            return interfacesDesdePermisos(user?.permisos || []);
+            return interfacesDesdePermisos(user?.permisos || []).flatMap(key =>
+                INTERFACES.find(item => item.key === key)?.asignacionPorSubmodulo
+                    ? SUBMODULOS_POR_INTERFAZ[key].map(sub => `${key}:${sub.key}`)
+                    : [key]
+            );
         },
         [user]
     );
@@ -705,11 +709,25 @@ function UserModal({
     };
 
     const toggleInterfaz = (key) => {
+        const porSubmodulo = INTERFACES.find(item => item.key === key)?.asignacionPorSubmodulo;
+        const submodulos = SUBMODULOS_POR_INTERFAZ[key] || [];
+        if (porSubmodulo) {
+            const claves = submodulos.map(sub => `${key}:${sub.key}`);
+            setInterfacesSel(prev => {
+                const sinModulo = prev.filter(item => item !== key && !item.startsWith(`${key}:`));
+                return prev.includes(key) || claves.every(clave => prev.includes(clave))
+                    ? sinModulo
+                    : [...sinModulo, ...claves];
+            });
+            return;
+        }
+
+        const explicitas = submodulos.filter(sub => sub.asignacionExplicita).map(sub => `${key}:${sub.key}`);
         setInterfacesSel(prev =>
             prev.includes(key)
                 ? prev.filter(item => item !== key && !item.startsWith(`${key}:`))
                 : [
-                      ...prev.filter(item => !item.startsWith(`${key}:`)),
+                      ...prev.filter(item => !item.startsWith(`${key}:`) || explicitas.includes(item)),
                       key,
                   ]
         );
@@ -719,25 +737,29 @@ function UserModal({
     // primero, pasa a lista compuesta automáticamente para permitir el desglose.
     const toggleSubmodulo = (interfazKey, submoduloKey) => {
         const compuesta = `${interfazKey}:${submoduloKey}`;
+        const todos = SUBMODULOS_POR_INTERFAZ[interfazKey] || [];
+        const submodulosHeredados = todos.filter(sub => !sub.asignacionExplicita);
 
         setInterfacesSel(prev => {
             const baseActiva = prev.includes(interfazKey);
             const compuestaActiva = prev.includes(compuesta);
 
+            if (todos.find(sub => sub.key === submoduloKey)?.asignacionExplicita) {
+                return compuestaActiva ? prev.filter(p => p !== compuesta) : [...prev, compuesta];
+            }
+
             if (baseActiva) {
                 // Módulo completo activo: expandir a todos los submódulos
                 // y desmarcar solo el seleccionado.
-                const todos = SUBMODULOS_POR_INTERFAZ[interfazKey] || [];
                 const otras =
-                    todos
+                    submodulosHeredados
                         .filter(sub => sub.key !== submoduloKey)
                         .map(sub => `${interfazKey}:${sub.key}`) || [];
 
                 return [
                     ...prev.filter(
                         p =>
-                            p !== interfazKey &&
-                            !p.startsWith(`${interfazKey}:`)
+                            p !== interfazKey && !otras.includes(p) && p !== compuesta
                     ),
                     ...otras,
                 ];
@@ -748,17 +770,16 @@ function UserModal({
             }
 
             // Si marca todos los submódulos del módulo, usar clave base.
-            const todos = SUBMODULOS_POR_INTERFAZ[interfazKey] || [];
-            const errores = todos.some(
+            const faltanSubmodulos = submodulosHeredados.some(
                 sub =>
                     sub.key !== submoduloKey &&
                     !prev.includes(`${interfazKey}:${sub.key}`)
             );
 
-            if (!errores) {
+            if (!faltanSubmodulos && !INTERFACES.find(item => item.key === interfazKey)?.asignacionPorSubmodulo) {
                 return [
                     ...prev.filter(
-                        p => !p.startsWith(`${interfazKey}:`)
+                        p => !submodulosHeredados.some(sub => p === `${interfazKey}:${sub.key}`)
                     ),
                     interfazKey,
                 ];
@@ -768,11 +789,17 @@ function UserModal({
         });
     };
 
-    // Marca todos los submódulos (vuelve a clave base) o quita el módulo completo.
+    // Los módulos con asignación granular guardan solo las pestañas actuales.
     const marcarTodos = (key) => {
+        const porSubmodulo = INTERFACES.find(item => item.key === key)?.asignacionPorSubmodulo;
+        const submodulos = SUBMODULOS_POR_INTERFAZ[key] || [];
+        const claves = [
+            ...(porSubmodulo ? [] : [key]),
+            ...submodulos.filter(sub => porSubmodulo || sub.asignacionExplicita).map(sub => `${key}:${sub.key}`),
+        ];
         setInterfacesSel(prev => [
             ...prev.filter(p => p !== key && !p.startsWith(`${key}:`)),
-            key,
+            ...claves,
         ]);
     };
 
@@ -1260,7 +1287,7 @@ function UserModal({
                                                 const subActivos =
                                                     submodulos.filter(
                                                         sub =>
-                                                            checked ||
+                                                            (checked && !sub.asignacionExplicita) ||
                                                             interfacesSel.includes(
                                                                 `${item.key}:${sub.key}`
                                                             )
@@ -1270,6 +1297,10 @@ function UserModal({
                                                         0 &&
                                                     !checked &&
                                                     subActivos > 0;
+                                                const todosActuales =
+                                                    item.asignacionPorSubmodulo &&
+                                                    submodulos.length > 0 &&
+                                                    subActivos === submodulos.length;
 
                                                 return (
                                                     <div
@@ -1297,7 +1328,7 @@ function UserModal({
                                                                     <input
                                                                         type="checkbox"
                                                                         checked={
-                                                                            checked
+                                                                            checked || todosActuales
                                                                         }
                                                                         onChange={() =>
                                                                             toggleInterfaz(
@@ -1333,7 +1364,7 @@ function UserModal({
                                                                                   : "")
                                                                         }
                                                                     >
-                                                                        {checked
+                                                                        {checked && subActivos === submodulos.length
                                                                             ? "Completo"
                                                                             : `${subActivos}/${submodulos.length}`}
                                                                     </span>
@@ -1403,7 +1434,7 @@ function UserModal({
                                                                         sub => {
                                                                             const subCompuesto = `${item.key}:${sub.key}`;
                                                                             const subChecked =
-                                                                                checked ||
+                                                                                (checked && !sub.asignacionExplicita) ||
                                                                                 interfacesSel.includes(
                                                                                     subCompuesto
                                                                                 );

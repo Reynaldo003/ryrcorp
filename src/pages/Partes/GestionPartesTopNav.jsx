@@ -1,37 +1,17 @@
 // src/pages/GestionNegocio/GestionNegocioTopNav.jsx
-import { CarFront, Users, ArchiveX, LayoutList, ShoppingCart, BadgeDollarSign, CircleDollarSign, Cog, DollarSign } from "lucide-react";
+import { LayoutList } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import vwDark from "../../assets/vw_dark.png";
 import { useAuth } from "../../auth/AuthContext";
-import { interfazActivada, submoduloVisible } from "../../config/interfaces";
+import { submodulosDeInterfaz, submoduloVisible } from "../../config/interfaces";
 
 const BRAND_BLUE = "#131E5C";
 
 export default function GestionTopNav() {
     const { hasAnyPermission, user } = useAuth();
-    // Si la interfaz "partes" está activada manualmente, mostrar todos los submódulos.
-    const partesActivo = interfazActivada(user, "partes");
-
-    const tabs = [
-        {
-            label: "Obsolescencia de Refacciones",
-            to: "/partes/refacciones_obsolescencia",
-            icon: Cog,
-            show: submoduloVisible(user, "partes", "refacciones_obsolescencia", partesActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_VENTAS"])),
-        },
-        {
-            label: "Compra de Refacciones",
-            to: "/partes/compra_refacciones",
-            icon: ShoppingCart,
-            show: submoduloVisible(user, "partes", "compra_refacciones", partesActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_VENTAS"])),
-        },
-        {
-            label: "Venta de Refacciones",
-            to: "/partes/venta_refacciones",
-            icon: DollarSign,
-            show: submoduloVisible(user, "partes", "venta_refacciones", partesActivo || hasAnyPermission(["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_VENTAS"])),
-        },
-    ].filter((tab) => tab.show);
+    const visiblePorPermisos = hasAnyPermission(["USUARIOS_ADMIN", "CRM_CALIDAD", "CRM_VENTAS"]);
+    const tabs = submodulosDeInterfaz("partes").filter(({ key }) =>
+        user?.permisos?.includes("ALL") || submoduloVisible(user, "partes", key, visiblePorPermisos));
     return (
         <header className="sticky top-0 z-40 w-full border-b bg-white" style={{ borderColor: `${BRAND_BLUE}22` }}>
             <div className="flex min-h-[76px] items-center gap-4 px-4 md:px-6 lg:px-8">
@@ -45,7 +25,7 @@ export default function GestionTopNav() {
                 <div className="hidden h-[2px] min-w-[60px] flex-1 rounded-full lg:block" style={{ background: BRAND_BLUE }} />
 
                 <nav className="ml-auto flex max-w-full items-center gap-2 overflow-x-auto py-2">
-                    {tabs.map(({ label, to, icon: Icon }) => (
+                    {tabs.map(({ label, to, icon: Icon = LayoutList }) => (
                         <NavLink
                             key={to}
                             to={to}
