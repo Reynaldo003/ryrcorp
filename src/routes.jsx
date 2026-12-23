@@ -151,6 +151,7 @@ import OrdenesFacturadas from "./pages/Servicio/OrdenesFacturadas";
 import Comisiones from "./pages/Comisiones/Comisiones";
 
 import CAPI from "./pages/ConversionesMeta/ConversionesMeta";
+import DVR from "./pages/VideoVigilancia/Videovigilancia";
 
 const basename = import.meta.env.BASE_URL.replace(/\/$/, "") || "/";
 
@@ -1382,6 +1383,15 @@ export const router = createBrowserRouter(
                             element: (
                                 <RequirePermission anyOf={["USUARIOS_ADMIN", "CRM_DIGITALES", "CRM_COORDINADOR_DIGITAL"]}>
                                     <ConfigIA />
+                                </RequirePermission>
+                            ),
+                        },
+
+                        {
+                            path: "dvr_ia",
+                            element: (
+                                <RequirePermission anyOf={["USUARIOS_ADMIN", "CRM_DIGITALES", "CRM_COORDINADOR_DIGITAL"]}>
+                                    <DVR />
                                 </RequirePermission>
                             ),
                         },
