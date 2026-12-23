@@ -362,7 +362,7 @@ function ValidacionDjango({ cuenta, borrador, alAutorizar = () => {} }) {
     } catch (e) {
       if (!vigente.current) return;
       const estado = Number(e?.status || e?.response?.status);
-      setError([401, 403].includes(estado) ? "Comprueba tu sesión y el rol de administrador." :
+      setError([401, 403].includes(estado) ? "Comprueba tu sesión y tus permisos de gestión de Pautaje." :
         estado === 404 ? "Verifica las rutas de Pautaje y sincroniza la campaña de esta cuenta." :
         estado === 409 ? "Comprueba el modo compartido de Pautaje en Django." :
         "No se pudo validar. Comprueba el servidor de Django y vuelve a intentarlo.");

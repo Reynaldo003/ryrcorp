@@ -162,7 +162,7 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
               <p className="font-semibold">#{r.solicitud} · {r.nombre || r.meta_id} · {({edicion:"Edición en pausa",operativo:"Estado",duplicacion:"Duplicación",eliminacion:"Eliminación"})[r.modo] || r.modo}</p>
               <p>{r.modo==="edicion" ? (r.campos_editados?.join(", ") || "Revisión") : estadoLabel(r.origen)+" → "+estadoLabel(r.destino)} · {r.estado}</p>
               {r.id_copia && <p>ID copia: {r.id_copia}</p>}
-              <p className="text-xs text-slate-500">Administrador ID {r.usuario} · {fecha(r.creada_en)}{r.presupuesto ? " · " + labelPresupuesto(r.presupuesto) : ""}</p>
+              <p className="text-xs text-slate-500">Usuario ID {r.usuario} · {fecha(r.creada_en)}{r.presupuesto ? " · " + labelPresupuesto(r.presupuesto) : ""}</p>
             </li>)}
           </ul>
         </section>}
