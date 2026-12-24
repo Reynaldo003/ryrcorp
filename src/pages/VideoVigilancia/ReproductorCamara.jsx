@@ -1,4 +1,4 @@
-
+//src/pages/VideoVigilancia/ReproductorCamara.jsx
 import { useEffect, useRef, useState } from "react";
 import { Camera, Maximize, RefreshCw, WifiOff } from "lucide-react";
 import Hls from "hls.js";

@@ -927,9 +927,7 @@ export const api = {
             body: JSON.stringify(payload),
           },
         )
-      : rejectMissingId(
-          "Falta el ID del prospecto o de la evidencia.",
-        ),
+      : rejectMissingId("Falta el ID del prospecto o de la evidencia."),
 
   digitalesListEvidencias: (idProspecto, params = {}) =>
     idProspecto
@@ -964,15 +962,23 @@ export const api = {
     );
   },
 
-  digitalesArchivoEvidencia: async (idProspecto, idEvidencia, numeroAsesor = "") => {
-    if (!idProspecto || !idEvidencia) return rejectMissingId("Falta el ID del prospecto o evidencia.");
+  digitalesArchivoEvidencia: async (
+    idProspecto,
+    idEvidencia,
+    numeroAsesor = "",
+  ) => {
+    if (!idProspecto || !idEvidencia)
+      return rejectMissingId("Falta el ID del prospecto o evidencia.");
     const ruta = `/digitales/api/prospectos/${encodeURIComponent(idProspecto)}/evidencias/${encodeURIComponent(idEvidencia)}/archivo/${buildQuery(withRequestContext({ numero_asesor: numeroAsesor }))}`;
     try {
       return await http(ruta, { responseType: "blob" });
     } catch (err) {
       const local = /^http:\/\/(localhost|127\.0\.0\.1):8000/i.test(API);
       if (!local || err?.status !== 404) throw err;
-      return http(ruta, { responseType: "blob", apiBase: "https://crm.grupoautomotrizryr.com" });
+      return http(ruta, {
+        responseType: "blob",
+        apiBase: "https://crm.grupoautomotrizryr.com",
+      });
     }
   },
 
