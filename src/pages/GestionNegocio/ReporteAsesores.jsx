@@ -748,8 +748,11 @@ function concentrarFilasAsesor(filas, ventasDeFila) {
     return actual;
   };
   for (const fila of filas) {
-    const clave=raiz(fila.nombre);
-    if (!clave) continue;
+    // Una identidad puede tener actividad en varias sucursales.
+    // Consolidar variantes de nombre SOLO dentro de la misma agencia.
+    const identidad=raiz(fila.nombre);
+    if (!identidad) continue;
+    const clave=`${normaliza(fila.agencia)}|${identidad}`;
     if (!grupos.has(clave)) grupos.set(clave,[]);
     grupos.get(clave).push(fila);
   }
@@ -898,7 +901,13 @@ function DashboardEjecutivoAsesores({data,datosGlobales,agencia,setAgencia,anio,
   const n=v=>Number(v)||0;
   const ventasDisponibles=Boolean(estadoVN?.disponible||estadoVN?.usadosDisponible);
   const ventas=f=>(estadoVN?.disponible?n(valorVN(f,'vn_unidades',estadoVN)):0)+(estadoVN?.usadosDisponible?n(valorVN(f,'vu_unidades',estadoVN)):0);
-  const registrosOriginales=(fuente?.asesores||[]).filter(f=>!f.sin_asignar&&f.id!=null&&esVW(f.agencia));
+  // El directorio muestra cada asesor solo en su adscripcion inequívoca.
+  // Las operaciones cruzadas permanecen intactas en el reporte/API de origen.
+  // Si no hay adscripcion confiable, no se oculta ni se inventa una sucursal.
+  const registrosOriginales=(fuente?.asesores||[]).filter(f=>
+    !f.sin_asignar && f.id!=null && esVW(f.agencia) &&
+    (!f.agencia_adscripcion || normaliza(f.agencia_adscripcion)===normaliza(f.agencia))
+  );
   // Los datos del backend siguen intactos. El concentrado solo afecta estas tarjetas
   // y sus fichas; no altera los totales globales ni los reportes de otras secciones.
   const asesoresGlobales=concentrarFilasAsesor(registrosOriginales,ventas);
