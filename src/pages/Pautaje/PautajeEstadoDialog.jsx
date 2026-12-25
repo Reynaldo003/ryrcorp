@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LockKeyhole, X, ExternalLink, Clock3 } from "lucide-react";
 import { http } from "../../lib/apiClient";
 import { estadoConfigurado, estadoLabel, enlaceAdsManager } from "./utilidades";
@@ -11,8 +11,8 @@ const dinero = centavos => Number.isSafeInteger(centavos) ? (centavos / 100).toL
 const fecha = value => value ? new Date(value).toLocaleString("es-MX") : "No informado";
 const labelPresupuesto = p => !p ? "No requerido para pausa" : p.tipo === "por_conjunto" ? "Definido por cada conjunto" : `${dinero(p.centavos)} · ${p.tipo === "diario" ? "Diario" : "Total"} · ${nivelLabel[p.nivel] || p.nivel}`;
 
-export default function PautajeEstadoDialog({ item, nivel, account, permisos, modo = "operativo", onClose, onChanged }) {
-  const [destino, setDestino] = useState(estadoConfigurado(item) === "PAUSED" && permisos?.activar ? "ACTIVE" : "PAUSED");
+export default function PautajeEstadoDialog({ item, nivel, account, permisos, modo = "operativo", destinoInicial, onClose, onChanged }) {
+  const [destino, setDestino] = useState(destinoInicial || (estadoConfigurado(item) === "PAUSED" && permisos?.activar ? "ACTIVE" : "PAUSED"));
   const [resultado, setResultado] = useState(null);
   const [ticket, setTicket] = useState(null);
   
@@ -88,6 +88,11 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
     }
   }
 
+  // El switch abre la revisión de solo lectura; nunca escribe automáticamente.
+  const apertura = useRef(false);
+  useEffect(() => {
+    if (destinoInicial && !apertura.current) { apertura.current = true; ejecutar(false); }
+  }, [destinoInicial]);
   const revisado = resultado?.estado === "revisado";
   const exito = resultado?.estado === "confirmado";
   const obj = resultado?.objeto;
@@ -96,14 +101,14 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
     <div className="flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
       <header className="flex items-start justify-between gap-4 bg-[#131E5C] p-5 text-white">
         <div><div className="text-xs font-semibold uppercase text-blue-100">{nivelLabel[nivel]} / {account.nombre || account.alias}</div>
-          <h2 className="mt-1 text-xl font-bold">Control de estado · {("Operativo")}</h2>
+          <h2 className="mt-1 text-xl font-bold">{destino === "ACTIVE" ? "Activar publicidad" : "Pausar publicidad"}</h2>
           <p className="mt-1 text-sm">{item.nombre}</p><p className="text-xs text-blue-100">ID {item.meta_id}</p></div>
         <button type="button" disabled={busy} onClick={onClose} aria-label="Cerrar"
           className="rounded-full border border-white/30 p-2 disabled:opacity-40"><X className="h-5 w-5" /></button>
       </header>
       <div className="space-y-4 overflow-y-auto p-5 text-sm text-slate-800">
         {(<div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-          <strong>Operación real en Meta.</strong> Solo modifica este objeto. Activar un anuncio con sus padres activos puede iniciar entrega y generar gastos; activar padres exige que sus hijos estén pausados. No se modifica el presupuesto.
+          <strong>Operación real en Meta.</strong> Se modifica únicamente este interruptor. Los hijos conservan su configuración; si estaban activos, pueden reanudar la entrega al activar un padre. No se modifica el presupuesto.
         </div>)}
         <label className="block font-semibold">Estado solicitado
           <select value={destino} disabled={busy || terminal} onChange={e => elegir(e.target.value)}
@@ -119,34 +124,45 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
           <dt>Configuración en Meta</dt><dd className="font-semibold">{estadoLabel(obj.configurado)} · {obj.configurado}</dd>
           <dt>Entrega informada por Meta</dt><dd>{estadoLabel(obj.efectivo)} · {obj.efectivo}</dd>
           {revisado && destino === "ACTIVE" && <>
-            <dt>Padres comprobados {("activos")}</dt><dd>{resultado.padres?.length ?? 0}</dd>
-            <dt>Hijos comprobados en pausa</dt><dd>{resultado.cantidad_hijos}</dd>
+            <dt>Padres comprobados</dt><dd>{resultado.padres?.length ?? 0}</dd>
+            <dt>Descendientes comprobados</dt><dd>{resultado.cantidad_hijos}</dd>
           </>}
         </dl>}
         {(revisado) && destino === "ACTIVE" && <div className="space-y-2 rounded-xl border border-amber-200 p-3">
           <p className="font-semibold">Presupuesto vigente informado por Meta</p>
           <p className="text-lg font-bold">{labelPresupuesto(presupuesto)}</p>
           {presupuesto?.compartido_campana && <p>Presupuesto compartido por la campaña, no exclusivo de este anuncio.</p>}
-          {presupuesto?.tipo === "por_conjunto" && <p>Los importes se comprobarán al activar cada conjunto y anuncio; no se habilitan sus hijos.</p>}
+          {presupuesto?.tipo === "por_conjunto" && <p>Presupuestos de los conjuntos configurados como activos:</p>}
+          {resultado.presupuestos_conjuntos?.length > 0 && <ul className="max-h-32 overflow-auto space-y-1 text-xs">
+            {resultado.presupuestos_conjuntos.map(p => <li key={p.id}>{p.nombre} · {labelPresupuesto(p)}</li>)}
+          </ul>}
+          {resultado.padres_pausados?.length > 0 && <p>Sin entrega mientras permanezca en pausa: {resultado.padres_pausados.join(", ")}.</p>}
+          <p>Anuncios que podrán quedar habilitados: {resultado.anuncios_habilitados ?? 0}</p>
+          {resultado.descendientes_activos?.length > 0 && <details className="text-xs">
+            <summary className="cursor-pointer font-semibold">Ver descendientes activos ({resultado.descendientes_activos.length})</summary>
+            <ul className="mt-2 max-h-40 overflow-auto space-y-1">
+              {resultado.descendientes_activos.map(n => <li key={n.nivel + n.id}>{nivelLabel[n.nivel]} · {n.nombre} · {n.id}</li>)}
+            </ul>
+          </details>}
           <dl className="grid grid-cols-2 gap-1 text-xs">
             <dt>Inicio (hora del navegador)</dt><dd>{fecha(resultado.inicio)}</dd>
-            <dt>Fin (hora del navegador)</dt><dd>{fecha(resultado.fin)}</dd>
-            <dt>Tope de autorización diario</dt><dd>{dinero(resultado.limites?.tope_diario_centavos)}</dd>
-            <dt>Tope de autorización total</dt><dd>{dinero(resultado.limites?.tope_total_centavos)}</dd>
+            <dt>Fin (hora del navegador)</dt><dd>{resultado.fin ? fecha(resultado.fin) : presupuesto?.tipo === "diario" && nivel !== "campana" ? "Sin fecha programada" : "No informado"}</dd>
+
           </dl>
-          <p className="text-amber-900 font-semibold">{resultado.posible_entrega ? "Este cambio puede generar gasto real." : "Los hijos permanecen pausados; no se activarán automáticamente."}</p>
-          <p className="text-xs text-slate-600">Los topes comparan el presupuesto configurado; no son límites de facturación ni una garantía de gasto. Meta determina la entrega.</p>
+          {resultado.posible_entrega && presupuesto?.tipo === "diario" && !resultado.fin && <p className="text-amber-900 font-semibold">Sin cierre programado: puede seguir consumiendo presupuesto diario hasta que lo pauses o cambie su entrega.</p>}
+          <p className="text-amber-900 font-semibold">{resultado.posible_entrega ? "Este cambio puede generar gasto real." : "No se prevé entrega inmediata según los estados configurados. Si posteriormente activas los niveles pendientes, puede generar gasto."}</p>
+          <p className="text-xs text-slate-600">Los importes son presupuestos configurados, no garantías de gasto. Meta determina la entrega y aplica sus propios límites.</p>
         </div>}
         {resultado?.detail && <div role="status" className={`rounded-xl border p-3 ${exito || revisado ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>{resultado.detail}
-          {revisado && !resultado.autorizado && <p className="mt-1">Solo consulta: el servidor no autorizó la escritura. Revisa permisos y, si es una activación, el tope de presupuesto.</p>}
+          {revisado && !resultado.autorizado && <p className="mt-1">Solo consulta: el servidor no autorizó la escritura. Revisa permisos y el presupuesto informado por Meta.</p>}
           {resultado.solicitud && <p className="mt-1 text-xs">Solicitud CRM: {resultado.solicitud}</p>}
         </div>}
         {error && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-rose-800">{error}</p>}
         {ticket && !terminal && <div className="space-y-2 rounded-xl border p-3">
-          <p>La revisión vence en 3 minutos. Confirma únicamente este objeto.</p>
-          {gasto && <label className="block font-semibold">Escribe {fraseGasto} para confirmar
-            <input value={frase} onChange={e => setFrase(e.target.value)} disabled={busy} autoComplete="off"
-              className="mt-1 w-full rounded-lg border border-slate-300 p-2 font-normal"/>
+          <p>La revisión vence en 3 minutos. Confirma el cambio de este interruptor y su efecto en la jerarquía.</p>
+          {gasto && <label className="flex items-start gap-2 font-semibold">
+            <input type="checkbox" checked={frase === fraseGasto} onChange={e => setFrase(e.target.checked ? fraseGasto : "")} disabled={busy} className="mt-1"/>
+            Autorizo la activación y el posible gasto de publicidad según los presupuestos y estados revisados.
           </label>}
         </div>}
         <div className="flex flex-wrap items-center gap-4">
@@ -171,7 +187,7 @@ export default function PautajeEstadoDialog({ item, nivel, account, permisos, mo
         <span className="flex items-center gap-1 text-xs text-slate-500"><LockKeyhole className="h-4 w-4" /> Revisión y confirmación separadas</span>
         <div className="flex gap-2">
           <button type="button" className={boton} disabled={busy} onClick={onClose}>{terminal ? "Cerrar" : "Cancelar"}</button>
-          {!terminal && <button type="button" className={principal} disabled={busy || !ticket || !escribe || (gasto && frase !== fraseGasto)} onClick={() => ejecutar(true)}>{busy ? "Comprobando…" : destino === "ACTIVE" ? (("Confirmar activación real")) : "Confirmar pausa"}</button>}
+          {!terminal && <button type="button" className={principal} disabled={busy || !ticket || !escribe || (gasto && frase !== fraseGasto)} onClick={() => ejecutar(true)}>{busy ? "Comprobando…" : destino === "ACTIVE" ? (("Activar en Meta")) : "Confirmar pausa"}</button>}
         </div>
       </footer>
     </div>

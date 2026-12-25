@@ -40,7 +40,7 @@ export default function PautajeAdministracionDialog({account, item, nivel, opera
       setResultado(res);
       if (!confirmar) {
         if (res?.estado === "revisado" && res.autorizado === true && res.operacion === operacion &&
-            String(res.objeto?.id) === String(item.meta_id) && res.incluye_hijos === false &&
+            String(res.objeto?.id) === String(item.meta_id) && (copia ? res.incluye_hijos === false : typeof res.incluye_hijos === "boolean") &&
             res.confirmacion_requerida === frases[operacion] && typeof res.autorizacion === "string" &&
             Number.isFinite(res.vigencia) && res.vigencia > 0 &&
             (!copia || typeof res.nombre_copia === "string")) {
@@ -72,10 +72,12 @@ export default function PautajeAdministracionDialog({account, item, nivel, opera
         <button type="button" onClick={onClose} disabled={busy} aria-label="Cerrar"><X size={20}/></button>
       </header>
       <div className="space-y-3 overflow-auto p-5 text-sm">
-        <p>{copia ? "Se copiará solo este objeto en la misma cuenta y jerarquía. La copia quedará en pausa, sin copiar hijos." : "Esta acción elimina el objeto en Meta y no se puede deshacer aquí. Debe estar pausado y sin hijos pendientes o no eliminados. El CRM conserva su historial."}</p>
+        <p>{copia ? "Se copiará solo este objeto en la misma cuenta y jerarquía. La copia quedará en pausa, sin copiar hijos." : "Esta acción elimina el objeto en Meta y no se puede deshacer aquí. Puede estar activo o pausado. La eliminación de un padre afecta a su estructura en Meta. El CRM conserva su historial."}</p>
         {review && <section className="space-y-2 rounded-xl border p-3">
           <p className="font-semibold">Revisión completada</p>
           <p>Estado actual: {estadoLabel(review.objeto.configurado)}</p>
+          {!copia && review.objeto.configurado === "ACTIVE" && <p className="text-amber-800">Este objeto está activo; eliminarlo interrumpirá su entrega.</p>}
+          {!copia && nivel !== "anuncio" && <p className="text-amber-800">Descendientes no archivados detectados: {review.alcance_hijos?.conjunto ?? 0} conjuntos y {review.alcance_hijos?.anuncio ?? 0} anuncios. Solo se enviará la eliminación del padre; los estados de los hijos se comprobarán en la sincronización.</p>}
           {copia ? <p>Nombre: {review.nombre_copia}</p> : <label className="block">Escribe {frases.eliminar}
             <input autoComplete="off" value={frase} disabled={busy} onChange={e=>setFrase(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/>
           </label>}
@@ -87,6 +89,7 @@ export default function PautajeAdministracionDialog({account, item, nivel, opera
           {resultado.diagnostico?.mensaje && <p className="mt-2 text-amber-800 break-words">{resultado.diagnostico.mensaje}</p>}
           {resultado.solicitud && <p>Solicitud #{resultado.solicitud}</p>}
           {resultado.meta_id && <p>ID Meta: {resultado.meta_id}</p>}
+          {resultado.estado==="confirmado" && resultado.descendientes_pendientes > 0 && <p>Descendientes pendientes de comprobar: {resultado.descendientes_pendientes}. Usa Actualizar para conciliar sus estados.</p>}
           {resultado.estado==="confirmado" && resultado.pendiente_catalogo && <p>La copia aparecerá en el catálogo tras la sincronización. No la vuelvas a crear.</p>}
         </div>}
         {error && <p role="alert" className="text-rose-800">{error}</p>}

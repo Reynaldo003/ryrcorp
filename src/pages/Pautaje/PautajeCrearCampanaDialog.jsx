@@ -23,8 +23,9 @@ function montoMinor(valor) {
 const presupuestoLabel = (d) => d.budget_type === "none" ? "En cada conjunto de anuncios"
   : `${d.budget_type === "daily" ? "Diario" : "Total"} · ${(d.budget_minor / 100).toLocaleString("es-MX", { style: "currency", currency: "MXN" })} MXN`;
 
-export default function PautajeCrearCampanaDialog({ account, permisos, onClose, onCreated }) {
+export default function PautajeCrearCampanaDialog({ account, permisos, puedeActivar, onClose, onCreated }) {
   const [name, setName] = useState("");
+  const [status, setStatus] = useState("PAUSED");
   const [objective, setObjective] = useState("OUTCOME_ENGAGEMENT");
   const [tipo, setTipo] = useState("none");
   const [monto, setMonto] = useState("");
@@ -49,7 +50,7 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
       setError("Completa el nombre, el monto si corresponde y la confirmación de categoría especial.");
       return;
     }
-    const datos = { name: name.trim(), objective, budget_type: tipo, budget_minor: amount, sin_categoria_especial: true };
+    const datos = { name: name.trim(), objective, budget_type: tipo, budget_minor: amount, sin_categoria_especial: true, status };
     setBorrador(datos);
     enviar(true, datos);
   }
@@ -59,6 +60,7 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
     if (!validar && Date.now() >= ticket.vence) {
       setTicket(null); setError("La validación venció. Valida nuevamente."); return;
     }
+    if (!validar && datos.status === "ACTIVE" && !window.confirm("¿Crear campaña activa? Podrá generar gasto si se crean conjuntos y anuncios activos y Meta autoriza la entrega.")) return;
     lock.current = true;
     if (!validar) attempted.current = true;
     setBusy(validar ? "validar" : "crear"); setError(""); setResultado(null);
@@ -105,7 +107,7 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
           <div>
             <p className="text-xs font-semibold uppercase text-blue-100">Campaña / {agencia} / MXN</p>
             <h2 id="pautaje-crear-campana" className="mt-2 text-xl font-bold">Crear campaña</h2>
-            <p className="mt-2 text-xs">Creación controlada · Solo en pausa</p>
+            <p className="mt-2 text-xs">Creación controlada</p>
           </div>
           <button type="button" onClick={onClose} disabled={!!busy} aria-label="Cerrar" className="rounded-full border border-white/30 p-2 disabled:opacity-40"><X className="h-5 w-5" /></button>
         </header>
@@ -121,22 +123,28 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
               <label className="block text-sm font-semibold">Objetivo publicitario<select className={campo} value={objective} onChange={e => setObjective(e.target.value)}>
                 {objetivos.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select></label>
-              {!["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS"].includes(objective) && <p className="text-xs text-amber-800">Puedes validar esta campaña; el flujo actual de creación de conjuntos está limitado a mensajería en Interacción y Clientes potenciales.</p>}
+              {!["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS", "OUTCOME_TRAFFIC", "OUTCOME_AWARENESS"].includes(objective) && <p className="text-xs text-amber-800">Puedes validar esta campaña; el flujo actual no admite conjuntos para este objetivo.</p>}
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block text-sm font-semibold">Nivel de presupuesto<select className={campo} value={tipo} onChange={e => setTipo(e.target.value)}>
-                  <option value="none">En el conjunto de anuncios</option><option value="daily">Campaña · diario</option>
+                  <option value="none">En el conjunto de anuncios</option><option value="daily">Campaña · diario</option><option value="lifetime">Campaña · total</option>
                 </select></label>
                 {tipo !== "none" && <label className="block text-sm font-semibold">Importe MXN<input className={campo} required inputMode="decimal" value={monto} onChange={e => setMonto(e.target.value)} placeholder="1500.00" /></label>}
               </div>
-              <p className="text-xs text-slate-500">{tipo === "none" ? "Define presupuesto diario o total al crear cada conjunto." : "Puja: mayor volumen, sin límite de coste."}</p>
+              <p className="text-xs text-slate-500">{tipo === "none" ? "Define presupuesto diario o total al crear cada conjunto." : tipo === "lifetime" ? "Presupuesto compartido durante el periodo. Define el cierre en cada conjunto; puja de mayor volumen." : "Puja: mayor volumen, sin límite de coste."}</p>
               <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-3 text-sm"><input className="mt-1" type="checkbox" checked={categoria} onChange={e => setCategoria(e.target.checked)} required /><span>Confirmo que esta campaña no requiere una categoría especial de anuncios. Las campañas que la requieran no se admiten en este formulario.</span></label>
-              <p className="rounded-lg bg-slate-100 p-3 text-sm">Tipo de compra: Subasta · Estado: <b>Pausada</b></p>
+              <label className="block text-sm font-semibold text-slate-700">Estado inicial
+                <select value={status} onChange={e=>setStatus(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">
+                  <option value="PAUSED">Pausada</option><option value="ACTIVE" disabled={!puedeActivar}>Activa</option>
+                </select>
+                {status === "ACTIVE" && <span className="mt-2 block rounded-lg bg-amber-50 p-2 text-xs font-normal text-amber-900">Puede iniciar entrega y generar gasto cuando todos los niveles estén activos y Meta lo apruebe. No se activarán otros niveles.</span>}
+              </label>
+              <p className="text-xs text-slate-600">Tipo de compra: Subasta</p>
             </form>
           ) : (
             <div className="space-y-4 rounded-2xl border bg-white p-5">
               <h3 className="font-semibold text-[#131E5C]">Revisión de campaña · Sin creación</h3>
               <dl className="divide-y divide-slate-100 text-sm">
-                {[["Agencia", agencia], ["ID de cuenta", account.meta_id], ["Campaña", borrador.name], ["Objetivo", objetivoLabel(borrador.objective)], ["Compra", "Subasta"], ["Presupuesto", presupuestoLabel(borrador)], ["Categoría especial", "Ninguna · confirmada por el usuario"], ["Estado previsto", "Pausada"]].map(([label, value]) =>
+                {[["Agencia", agencia], ["ID de cuenta", account.meta_id], ["Campaña", borrador.name], ["Objetivo", objetivoLabel(borrador.objective)], ["Compra", "Subasta"], ["Presupuesto", presupuestoLabel(borrador)], ["Categoría especial", "Ninguna · confirmada por el usuario"], ["Estado previsto", borrador.status === "ACTIVE" ? "Activa" : "Pausada"]].map(([label, value]) =>
                   <div key={label} className="grid gap-1 py-3 sm:grid-cols-[1fr_2fr]"><dt className="text-slate-500">{label}</dt><dd className="break-words">{value}</dd></div>)}
               </dl>
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
@@ -154,12 +162,14 @@ export default function PautajeCrearCampanaDialog({ account, permisos, onClose, 
           {error && <div role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{error}</div>}
         </div>
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t p-4">
-          <div className="flex items-center gap-2 text-xs text-slate-500"><LockKeyhole className="h-4 w-4" /> Solo creación en pausa</div>
+          <div className="flex flex-col gap-2 text-xs text-slate-600">
+            <span className="flex items-center gap-2"><LockKeyhole className="h-4 w-4" /> Estado inicial: {status === "ACTIVE" ? "Activa" : "Pausada"}</span>
+          </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={boton} disabled={!!busy} onClick={onClose}>{terminal ? "Cerrar" : "Cancelar"}</button>
             {!borrador && <button form="pautaje-campana-form" type="submit" className={principal} disabled={!!busy || !permisos?.validar}>Validar con Meta</button>}
             {borrador && !terminal && <><button type="button" className={boton} onClick={volver} disabled={!!busy}>Editar borrador</button>
-              <button type="button" className={principal} disabled={!!busy || !ticket || !permisos?.crear} onClick={() => enviar(false)}>{busy === "crear" ? "Creando…" : "Crear campaña pausada"}</button></>}
+              <button type="button" className={principal} disabled={!!busy || !ticket || !permisos?.crear} onClick={() => enviar(false)}>{busy === "crear" ? "Creando…" : status === "ACTIVE" ? "Crear campaña activa" : "Crear campaña pausada"}</button></>}
           </div>
         </footer>
       </section>

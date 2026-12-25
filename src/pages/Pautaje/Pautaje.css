@@ -15,6 +15,11 @@
 .rr-grid td:first-child button:hover {background:#d9e5ff}
 .rr-grid td:last-child button {border-color:#dbe2ef;background:white;padding:7px 9px}
 .rr-grid td:last-child button:hover {background:#eef3ff}
+.rr-grid .rr-row-actions {display:inline-flex;align-items:center;justify-content:flex-end;gap:6px;white-space:nowrap;vertical-align:middle}
+.rr-grid .rr-row-actions > button {display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;gap:6px;box-sizing:border-box;height:34px;padding:0 10px;margin:0;line-height:1;font-size:12px;font-weight:600;white-space:nowrap}
+.rr-grid .rr-row-actions > button[role="switch"] {min-width:96px;border:1px solid transparent;background:transparent;padding:0 6px;justify-content:flex-start}
+.rr-grid .rr-row-actions > button[role="switch"]:hover {background:#eef3ff}
+.rr-grid .rr-row-actions > button:not([role="switch"]) {border:1px solid #dbe2ef;border-radius:8px}
 .rr-grid td:last-child {position:sticky;right:0;background:inherit}
 .rr-grid tbody tr {background:white}
 .rr-grid th:last-child {position:sticky;right:0;background:var(--rr-ink)}

@@ -24,8 +24,10 @@ const BILLING_EVENTS = [
 ];
 
 const OPTIMIZATION_BY_OBJECTIVE = {
+  OUTCOME_AWARENESS: [["REACH", "Alcance"]],
+  OUTCOME_TRAFFIC: [["LANDING_PAGE_VIEWS", "Visitas a la página de destino"]],
   OUTCOME_ENGAGEMENT: [["CONVERSATIONS", "Conversaciones"]],
-  OUTCOME_LEADS: [["CONVERSATIONS", "Conversaciones"]],
+  OUTCOME_LEADS: [["CONVERSATIONS", "Conversaciones"], ["LEAD_GENERATION", "Clientes potenciales"]],
 };
 
 const BID_STRATEGIES = [
@@ -37,7 +39,8 @@ const BID_STRATEGIES = [
 const PUJA_AUTOMATICA = "LOWEST_COST_WITHOUT_CAP";
 const PUJAS_CON_IMPORTE = ["LOWEST_COST_WITH_BID_CAP", "COST_CAP"];
 
-const DESTINATION_TYPES = opcionesMensajeria;
+const DESTINATION_TYPES = [...opcionesMensajeria, ["ON_AD", "Formulario instantáneo"]];
+const sinDestinoExplicito = objetivo => ["OUTCOME_AWARENESS", "OUTCOME_TRAFFIC"].includes(objetivo);
 
 const COUNTRY_NAMES = { MX: "México", US: "Estados Unidos", CA: "Canadá" };
 const API = "/pautaje/api";
@@ -47,7 +50,7 @@ function mensajeErrorApi(error, fallback) {
   const pareceHtml = /<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|Page not found at|Using the URLconf defined in|Request Method:/i.test(raw)
     || /&lt;!doctype\s+html|&lt;html[\s&gt;]/i.test(raw);
   if (pareceHtml || /\b404\b/.test(raw)) {
-    return "El servidor no reconoce esta ruta de Pautaje. Actualiza el backend con la Fase 10.1 y reinicia Django.";
+    return "El servidor no reconoce esta ruta de Pautaje. Comprueba la versión del backend y reinicia Django.";
   }
   const limpio = raw.replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
   return limpio ? limpio.slice(0, 220) : fallback;
@@ -408,7 +411,7 @@ function ValidacionDjango({ cuenta, borrador, alAutorizar = () => {} }) {
           </ul>
         </details>
       </div>}
-      {modo === "validate_only" && resultado && !errores && permisoCreacion === false && <p className="text-xs text-slate-600">El servidor mantiene deshabilitada la creación pausada.</p>}
+      {modo === "validate_only" && resultado && !errores && permisoCreacion === false && <p className="text-xs text-slate-600">El servidor mantiene deshabilitada la creación.</p>}
     </section>
   );
 }
@@ -424,6 +427,7 @@ export default function PautajeAdSetDialog({
   onDismissError,
   onClose,
   onCreated,
+  puedeActivar,
 }) {
   const [campaignId, setCampaignId] = useState("");
   const [campaignSearch, setCampaignSearch] = useState("");
@@ -493,7 +497,9 @@ export default function PautajeAdSetDialog({
   const pujaConfirmada = contextoPuja?.clave === clavePuja && contextoPuja?.estrategia;
   const estrategiaVigente = hasCampaignBudget ? (pujaConfirmada || "") : bidStrategy;
   const requiereImporte = PUJAS_CON_IMPORTE.includes(estrategiaVigente);
-  const objectiveOptions = OPTIMIZATION_BY_OBJECTIVE[selectedCampaign?.objetivo] || [];
+  const perfilEspecial = sinDestinoExplicito(selectedCampaign?.objetivo);
+  const esTrafico = selectedCampaign?.objetivo === "OUTCOME_TRAFFIC";
+  const objectiveOptions = (OPTIMIZATION_BY_OBJECTIVE[selectedCampaign?.objetivo] || []).filter(([id]) => perfilEspecial || (destinationType === "ON_AD" ? id === "LEAD_GENERATION" : id === "CONVERSATIONS"));
   const currency = account?.moneda || "MXN";
   const budgetLocked = (hasCampaignBudget);
   const hasUnlistedGeo = Boolean(
@@ -550,7 +556,7 @@ export default function PautajeAdSetDialog({
     setBidAmount(toAmount(adSet?.importe_puja));
     setStartTime(toLocalDateTime(adSet?.inicio));
     setEndTime(toLocalDateTime(adSet?.fin));
-    setDestinationType(adSet?.tipo_destino || "");
+    setDestinationType(sinDestinoExplicito(initialCampaign?.objetivo) ? "UNDEFINED" : adSet?.tipo_destino || "");
     setStatus(String(adSet?.estado || "PAUSED").toUpperCase() === "ACTIVE" ? "ACTIVE" : "PAUSED");
 
     setTargetingBase(initialTargeting);
@@ -558,6 +564,7 @@ export default function PautajeAdSetDialog({
     setRevision(null);
     setAutorizacion(null);
     setConfirmado(null);
+    setRevisarActivacion(false);
     setIncierto(false);
     setConfirmacion(null);
     setErrorCreacion("");
@@ -771,7 +778,10 @@ export default function PautajeAdSetDialog({
   const cambiarDestino = (nuevo) => {
     setDestinationType(nuevo);
     
-    if (opcionesConversacion(selectedCampaign, nuevo)) {
+    if (nuevo === "ON_AD" && selectedCampaign?.objetivo === "OUTCOME_LEADS") {
+      setOptimizationGoal("LEAD_GENERATION");
+      setBillingEvent("IMPRESSIONS");
+    } else if (opcionesConversacion(selectedCampaign, nuevo)) {
       setOptimizationGoal("CONVERSATIONS");
       setBillingEvent("IMPRESSIONS");
     } else if (mensajes && optimizationGoal === "CONVERSATIONS" && !opcionesMensajeria.some(([id]) => id === nuevo)) {
@@ -904,11 +914,11 @@ export default function PautajeAdSetDialog({
     else delete promotedObject.page_id;
     // El teléfono del borrador se revisa por separado del objeto heredado.
     delete promotedObject.whatsapp_phone_number;
-    if (Object.keys(promotedObject).length) payload.promoted_object = promotedObject;
+    if (!esTrafico && Object.keys(promotedObject).length) payload.promoted_object = promotedObject;
     if (destinationType.trim()) payload.destination_type = destinationType.trim();
 
       setAutorizacion(null);
-      setRevision({ ...payload, targeting });
+      setRevision({ ...payload, targeting, status });
       setPanel(3);
   };
 
@@ -923,14 +933,16 @@ export default function PautajeAdSetDialog({
   const cierre = (selectedCampaign?.fin) ? toLocalDateTime(selectedCampaign.fin) : "";
   const inicioCampana = (selectedCampaign?.inicio) ? toLocalDateTime(selectedCampaign.inicio) : "";
   const pendientes = (revision) ? [
-    [!objectiveOptions.length, "Esta campaña no admite creación de conjuntos en el flujo actual. Usa Interacción o Clientes potenciales.", 0],
+    [!objectiveOptions.length, "Esta campaña no admite creación de conjuntos en el flujo actual.", 0],
     [!destinationType, "Selecciona un destino para completar el borrador.", 0],
     [mensajes && !opcionesConversacion(selectedCampaign, destinationType),
       "El formulario aún no valida conversaciones para este objetivo de campaña.", 0],
     [mensajes && opcionesConversacion(selectedCampaign, destinationType) && optimizationGoal !== "CONVERSATIONS",
       "Elige Conversaciones para revisar este borrador de mensajes.", 0],
     [mensajes && billingEvent !== "IMPRESSIONS", "Usa Impresiones para esta revisión de mensajes.", 0],
-    [!mensajes && optimizationGoal === "CONVERSATIONS", "Elige al menos un canal de mensajes.", 0],
+    [!mensajes && destinationType !== "ON_AD" && !(perfilEspecial && destinationType === "UNDEFINED"), "Elige un destino admitido.", 0],
+    [perfilEspecial && (destinationType !== "UNDEFINED" || optimizationGoal !== objectiveOptions[0]?.[0] || billingEvent !== "IMPRESSIONS"), "Revisa la optimización del perfil.", 0],
+    [destinationType === "ON_AD" && (selectedCampaign?.objetivo !== "OUTCOME_LEADS" || optimizationGoal !== "LEAD_GENERATION" || billingEvent !== "IMPRESSIONS"), "Selecciona Clientes potenciales y Formulario instantáneo.", 0],
     [!startTime, "Define la fecha de inicio del borrador.", 0],
     [startTime && new Date(startTime).getTime() <= Date.now(), "Elige una hora de inicio futura.", 0],
     [cierre && !endTime && !Number(selectedCampaign?.presupuesto_total) && budgetType !== "lifetime",
@@ -939,13 +951,13 @@ export default function PautajeAdSetDialog({
     [!endTime && (budgetType === "lifetime" || (budgetType === "campaign" && Number(selectedCampaign?.presupuesto_total) > 0)),
       "Indica la fecha final para revisar el presupuesto total.", 0],
     [endTime && new Date(endTime).getTime() <= Date.now(), "La fecha final ya pasó.", 0],
-    [mensajes && (!pagina || pagesLoading || pagesError), "Comprueba la página asociada en Entrega.", 2],
+    [!esTrafico && (!pagina || pagesLoading || pagesError), "Comprueba la página asociada en Entrega.", 2],
     [usaIG && !datosCanal?.vinculo, "Falta confirmar el vínculo de Instagram con la página.", 2],
     [usaWA && !borradorWA, "Elige una línea de WhatsApp verificada para la página.", 2],
   ].filter(([falta]) => falta) : [];
   const vistaCreacion = (revision) ? {
     ...revision,
-    status: "PAUSED",
+    status: revision.status,
     targeting: Object.fromEntries(Object.entries(revision.targeting)
       .filter(([k]) => !/^effective_(publisher_platforms|device_platforms|.+_positions)$/.test(k))),
     ...(usaWA && borradorWA ? { promoted_object: borradorWA } : {}),
@@ -979,7 +991,7 @@ export default function PautajeAdSetDialog({
         throw new Error("No se confirmó la creación.");
       setConfirmado({...datos,confirmadoEn:new Date().toISOString()});
       if (datos.estado === "creado" && onCreated) {
-        try { await onCreated(datos); } catch { setErrorCreacion("Creado en Meta. No fue posible consultar el registro local. No lo crees otra vez."); }
+        try { await onCreated({...datos}); } catch { setErrorCreacion("Creado en Meta. No fue posible consultar el registro local. No lo crees otra vez."); }
       }
     } catch (e) {
       setIncierto(true);
@@ -990,7 +1002,7 @@ export default function PautajeAdSetDialog({
     }
   };
 
-  const destino = DESTINATION_TYPES.find(([id]) => id === destinationType)?.[1] || destinationType;
+  const destino = perfilEspecial ? (esTrafico ? "Sitio web · enlace del creativo" : "Alcance · sin destino explícito") : DESTINATION_TYPES.find(([id]) => id === destinationType)?.[1] || destinationType;
 
   return (
     <div className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-1 sm:p-4" role="presentation">
@@ -1047,11 +1059,17 @@ export default function PautajeAdSetDialog({
           {(<div className="flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
               <LockKeyhole className="mt-0.5 h-5 w-5 shrink-0" />
               <div>
-                <p className="font-bold">{("Creación pausada controlada")}</p>
-                <p className="mt-1 text-xs leading-5">Puedes preparar y revisar el conjunto. La revisión no modifica Meta. La creación pausada requiere una validación y confirmación explícitas.</p>
+                <p className="font-bold">{("Creación controlada")}</p>
+                <p className="mt-1 text-xs leading-5">Puedes preparar y revisar el conjunto. La revisión no modifica Meta. La creación requiere una validación y confirmación explícitas.</p>
               </div>
             </div>)}
 
+          <div className="rounded-2xl border border-slate-200 bg-white p-4"><label className="block text-sm font-semibold text-slate-700">Estado inicial
+                <select value={status} onChange={e=>setStatus(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm">
+                  <option value="PAUSED">Pausado</option><option value="ACTIVE" disabled={!puedeActivar}>Activo</option>
+                </select>
+                {status === "ACTIVE" && <span className="mt-2 block rounded-lg bg-amber-50 p-2 text-xs font-normal text-amber-900">Puede iniciar entrega y generar gasto cuando todos los niveles estén activos y Meta lo apruebe. No se activarán otros niveles.</span>}
+              </label></div>
           <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2">
             <div className={(campaign) ? "min-w-0" : "sm:col-span-2"}>
               <label htmlFor="pautaje-adset-campaign" className="mb-1.5 block text-sm font-semibold text-slate-700">Campaña</label>
@@ -1088,9 +1106,9 @@ export default function PautajeAdSetDialog({
                       } else if (budgetType === "campaign") {
                         setBudgetType("daily");
                       }
+                      setDestinationType(sinDestinoExplicito(nextCampaign?.objetivo) ? "UNDEFINED" : "");
                       const options = OPTIMIZATION_BY_OBJECTIVE[nextCampaign?.objetivo];
-                      setOptimizationGoal(opcionesConversacion(nextCampaign, destinationType)
-                        ? "CONVERSATIONS" : options?.[0]?.[0] || "");
+                      setOptimizationGoal(options?.[0]?.[0] || "");
                       setBillingEvent("IMPRESSIONS");
                     }}
                     required
@@ -1185,7 +1203,7 @@ export default function PautajeAdSetDialog({
               <input id="pautaje-adset-start" type="datetime-local" min={inicioCampana || undefined} max={cierre || undefined} value={startTime} onChange={(event) => setStartTime(event.target.value)} className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#131E5C]" />
             </div>
             <div>
-              <label htmlFor="pautaje-adset-end" className="mb-1.5 block text-sm font-semibold text-slate-700">Fecha de finalización</label>
+              <label htmlFor="pautaje-adset-end" className="mb-1.5 block text-sm font-semibold text-slate-700">Fecha de finalización {budgetType === "daily" && !cierre || budgetType === "campaign" && !Number(selectedCampaign?.presupuesto_total) && !cierre ? "(opcional)" : "(requerida)"}</label>
               <input id="pautaje-adset-end" type="datetime-local" min={(startTime) ? startTime : undefined} max={cierre || undefined} value={endTime} onChange={(event) => setEndTime(event.target.value)} className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#131E5C]" />
             </div>
 
@@ -1201,14 +1219,20 @@ export default function PautajeAdSetDialog({
 
             <div className="sm:col-span-2">
               <fieldset>
-                <legend className="text-sm font-semibold text-slate-700">Destinos de los mensajes</legend>
-                <p className="mt-1 text-xs text-slate-500">Elige una o varias aplicaciones para recibir mensajes. Las ubicaciones del anuncio se configuran en Entrega.</p>
+                <legend className="text-sm font-semibold text-slate-700">Destino</legend>
+                {perfilEspecial ? <p className="mt-2 rounded-xl bg-slate-50 p-3 text-sm">{esTrafico ? "Sitio web · el enlace y la página se verifican en el creativo existente." : "Alcance · página y creativo existentes."}</p> : <>
+                {selectedCampaign?.objetivo === "OUTCOME_LEADS" && <div className="my-2 grid gap-2 sm:grid-cols-2">
+                  <label className="flex gap-2 rounded-xl border p-3 text-sm"><input type="radio" checked={destinationType === "ON_AD"} onChange={() => cambiarDestino("ON_AD")} /> Formulario instantáneo</label>
+                  <label className="flex gap-2 rounded-xl border p-3 text-sm"><input type="radio" checked={destinationType !== "ON_AD"} onChange={() => { cambiarDestino(""); setOptimizationGoal("CONVERSATIONS"); }} /> Mensajería</label>
+                </div>}
+                {destinationType === "ON_AD" ? <p className="text-xs text-slate-600">En el anuncio podrás reutilizar un creativo con formulario existente.</p> : <>
+                <p className="mt-1 text-xs text-slate-500">Elige una o varias aplicaciones. Las ubicaciones del anuncio se configuran en Entrega.</p>
                 <div className="mt-2 grid gap-2 sm:grid-cols-3">
                   {canales.map(([id, label]) => {
                     const checked = mensajes && destinationType.includes(id);
                     return <label key={id} className={`flex cursor-pointer items-start gap-2 rounded-xl border p-3 text-sm ${checked ? "border-blue-700 bg-blue-50 text-[#131E5C]" : "border-slate-200 text-slate-600"}`}>
                       <input type="checkbox" className="mt-1 accent-[#131E5C]" checked={checked}
-                        onChange={() => cambiarDestino(alternarCanal(destinationType, id))}/>
+                        onChange={() => cambiarDestino(alternarCanal(mensajes ? destinationType : "", id))}/>
                       <span className="min-w-0 break-words"><strong>{label}</strong>
                         {checked && <span className="mt-1 block text-xs">{!promotedPageId ? "Elige página en Entrega" :
                           id === "INSTAGRAM_DIRECT" ? datosCanal?.instagram || "Consultando…" :
@@ -1216,7 +1240,7 @@ export default function PautajeAdSetDialog({
                       </span>
                     </label>;
                   })}
-                </div>
+                </div></>}</>}
               </fieldset>
             </div>
           </div>
@@ -1338,7 +1362,7 @@ export default function PautajeAdSetDialog({
 
           <div data-panel="2" hidden={paso !== 2}>
           <div className="space-y-3">
-          <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
+          {esTrafico ? <p className="rounded-xl bg-white p-4 text-sm">La página se selecciona al crear el anuncio de tráfico.</p> : <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Página asociada</h3>
 
@@ -1354,7 +1378,7 @@ export default function PautajeAdSetDialog({
             {pagesSource && !["cuenta", "ninguna"].includes(pagesSource) && <p className="text-[11px] text-slate-500">Origen de las páginas: {pagesSource === "mixta" ? "páginas promocionadas y otros activos autorizados" : pagesSource === "negocio" ? "activos del negocio asociado" : pagesSource === "usuario" ? "páginas promocionables del usuario" : "páginas asignadas al usuario comercial"}.</p>}
             {pagesWarning && <p role="status" className="rounded-lg bg-amber-50 p-2.5 text-xs leading-5 text-amber-800">{pagesWarning}</p>}
             {!pagesLoading && pages.length === 0 && !pagesError && !pagesWarning && <p className="text-xs text-amber-700">No se encontraron páginas disponibles en Meta para esta cuenta.</p>}
-          </section>
+          </section>}
 
           {usaWA && <section className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
             <h3 className="text-sm font-bold text-[#131E5C]">WhatsApp · Directorio de Meta</h3>
@@ -1396,7 +1420,7 @@ export default function PautajeAdSetDialog({
                   ["Calendario", [startTime, endTime].map((v,i) => v ? new Date(v).toLocaleString("es-MX", {dateStyle:"medium",timeStyle:"short"}) : i ? "Sin fecha final" : "Sin fecha inicial").join(" – ")],
                   ...(([["Público Advantage+", revision.targeting?.targeting_automation?.advantage_audience === 1 ? "Activado · admite expansión" : "Desactivado · manual"]])),
                   ["Audiencia", [zonas, ageLabel, genderLabel, selectedInterests.map(item => item.name).join(", ") || intereses].join(" · ")],
-                  ["Página", pagina || (promotedPageId ? "Página configurada anteriormente" : "Sin página")],
+                  ["Página", esTrafico ? "Se seleccionará en el anuncio" : pagina || (promotedPageId ? "Página configurada anteriormente" : "Sin página")],
                   ["Destino", destino || "Sin especificar"],
                   ...(usaIG ? [["Instagram", datosCanal?.instagram || "Sin confirmar"]] : []),
                   ...(([])),
@@ -1429,13 +1453,13 @@ export default function PautajeAdSetDialog({
                     ))}
                   </section>
                 ) : <p className="rounded-xl bg-blue-50 p-3 text-[#131E5C]">Django solicita una validación final de Meta. No se crea el conjunto hasta que confirmes.</p>}
-                {!pendientes.length && !incierto && !confirmado && (mensajes ? (
+                {!pendientes.length && !incierto && !confirmado && ((mensajes || destinationType === "ON_AD" || perfilEspecial) ? (
                   <ValidacionDjango key={JSON.stringify([account?.id, vistaCreacion])}
                     cuenta={account?.id} borrador={vistaCreacion} alAutorizar={setAutorizacion} />
-                ) : <p className="text-sm text-slate-600">La validación en Django está disponible para destinos de mensajería.</p>)}
+                ) : <p className="text-sm text-slate-600">El destino no está admitido para validación.</p>)}
                 <details className="rounded-xl border border-slate-200 p-3">
                   <summary className="cursor-pointer font-semibold">Ver borrador completo · JSON local</summary>
-                  <p className="my-2 text-xs">Importes del conjunto en centavos para MXN y fechas en UTC. El presupuesto administrado por la campaña se omite. Los números ocultos son solo para revisión.</p>
+                  <p className="my-2 text-xs">Importes del conjunto en centavos para MXN y fechas en UTC. El presupuesto administrado por la campaña se omite. Los números ocultos son solo para revisión. {perfilEspecial && "UNDEFINED es una etiqueta local que no se envía a Meta."}</p>
                   <pre className="max-h-80 overflow-auto rounded-lg bg-slate-50 p-3 text-xs">{JSON.stringify(vistaCreacion, null, 2)}</pre>
                 </details>
               </>}
@@ -1461,7 +1485,7 @@ export default function PautajeAdSetDialog({
             </div>
           )}
           {confirmado && <div role="status" className={`shrink-0 border-t p-3 text-sm ${confirmado.estado === "creado" ? "bg-emerald-50 text-emerald-950" : "bg-amber-50 text-amber-950"}`}>
-            <strong>{confirmado.estado === "creado" ? "Conjunto creado y confirmado en pausa" : "ID recibido · confirmación o sincronización pendiente"}</strong>
+            <strong>{confirmado.estado === "creado" ? (status === "ACTIVE" ? "Conjunto creado activo" : "Conjunto creado en pausa") : "ID recibido · confirmación o sincronización pendiente"}</strong>
             <p>ID Meta: {confirmado.meta_id}</p>
             {confirmado.estado !== "creado" && <p>{confirmado.detail}</p>}
             <p className="text-xs mt-1">Confirmación CRM: {mostrarFecha(confirmado.confirmadoEn)}</p>
@@ -1471,7 +1495,7 @@ export default function PautajeAdSetDialog({
                   if (creando) return;
                   setCreando(true);
                   try {
-                    await onCreated(confirmado);
+                    await onCreated({...confirmado});
                     setErrorCreacion("");
                   } catch {
                     setErrorCreacion("Creado en Meta. El registro local aún no está disponible. No lo crees otra vez.");
@@ -1484,20 +1508,20 @@ export default function PautajeAdSetDialog({
           {formError && <p role="alert" className="max-h-20 overflow-auto bg-rose-50 px-4 py-2 text-sm text-rose-800">{formError}</p>}
           <footer className="grid grid-cols-2 items-center gap-2 border-t border-slate-200 p-3 sm:flex sm:justify-end sm:px-5">
             <span className="hidden items-center gap-1 text-xs text-slate-600 sm:mr-auto sm:flex">
-              {("Solo creación pausada")}
+              Estado inicial: {status === "ACTIVE" ? "Activo" : "Pausado"}
             </span>
             <button type="button" onClick={onClose} disabled={saving || creando} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{confirmado ? "Finalizar" : "Cancelar"}</button>
             {paso < 2 && <button type="button" onClick={() => setPanel(paso + 1)} disabled={saving || creando || Boolean(confirmado) || incierto} className="rounded-xl bg-[#131E5C] px-4 py-2.5 text-sm font-semibold text-white">Siguiente</button>}
             {paso === 2 && <button type="submit" value="revisar" disabled={saving || creando || Boolean(confirmado) || incierto} className="rounded-xl border border-[#131E5C] px-4 py-2.5 text-sm font-semibold text-[#131E5C] hover:bg-slate-50">Revisar conjunto</button>}
             {paso === 3 && <button type={("button")} data-consulta="crear-pausado" value="enviar" onClick={(solicitarConfirmacion)} disabled={(!puedeCrear || saving)} className="col-span-2 rounded-xl bg-[#131E5C] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#1D2D80] disabled:cursor-not-allowed disabled:opacity-50">
-              {creando && confirmado ? "Consultando listado..." : saving || creando ? "Guardando..." : confirmado ? (confirmado.estado === "creado" ? "Creado en pausa" : "ID recibido") : ("Crear conjunto pausado")}
+              {creando && confirmado ? "Consultando listado..." : saving || creando ? "Guardando..." : confirmado ? (confirmado.estado === "creado" ? (status === "ACTIVE" ? "Creado activo" : "Creado en pausa") : "ID recibido") : (status === "ACTIVE" ? "Crear conjunto activo" : "Crear conjunto pausado")}
             </button>}
           </footer>
         </form>
         {confirmacion && <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-4" onKeyDown={e=>{if(e.key==="Escape")setConfirmacion(null);if(e.key==="Tab"){const botones=e.currentTarget.querySelectorAll("button");if(e.shiftKey&&document.activeElement===botones[0]){e.preventDefault();botones[1].focus();}else if(!e.shiftKey&&document.activeElement===botones[1]){e.preventDefault();botones[0].focus();}}}}>
           <section role="alertdialog" aria-modal="true" aria-labelledby="confirmar-conjunto-titulo" className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
-            <header className="bg-[#131E5C] p-4 text-white"><h3 id="confirmar-conjunto-titulo" className="font-bold">Confirmar creación pausada</h3></header>
-            <div className="space-y-3 p-5 text-sm text-slate-700"><p>Se creará el conjunto en Meta sin activar ni publicar anuncios.</p><dl className="rounded-xl bg-slate-50 p-3 space-y-2"><div><dt className="text-xs text-slate-500">Agencia</dt><dd className="font-semibold">{account?.nombre||account?.alias}</dd></div><div><dt className="text-xs text-slate-500">Conjunto</dt><dd className="font-semibold break-words">{vistaCreacion?.name}</dd></div><div><dt className="text-xs text-slate-500">Estado</dt><dd className="font-semibold text-amber-800">Pausado</dd></div></dl></div>
+            <header className="bg-[#131E5C] p-4 text-white"><h3 id="confirmar-conjunto-titulo" className="font-bold">Confirmar creación {status === "ACTIVE" ? "activa" : "en pausa"}</h3></header>
+            <div className="space-y-3 p-5 text-sm text-slate-700"><p>Se creará el conjunto en Meta con el estado elegido. No se modifica la campaña ni otros anuncios.</p><dl className="rounded-xl bg-slate-50 p-3 space-y-2"><div><dt className="text-xs text-slate-500">Agencia</dt><dd className="font-semibold">{account?.nombre||account?.alias}</dd></div><div><dt className="text-xs text-slate-500">Conjunto</dt><dd className="font-semibold break-words">{vistaCreacion?.name}</dd></div><div><dt className="text-xs text-slate-500">Estado</dt><dd className="font-semibold">{status === "ACTIVE" ? "Activo" : "Pausado"}</dd></div></dl>{status === "ACTIVE" && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">Los anuncios activos podrán generar gasto si la campaña está activa y Meta autoriza la entrega.</p>}</div>
             <footer className="flex justify-end gap-2 border-t p-4"><button type="button" autoFocus onClick={()=>setConfirmacion(null)} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold">Cancelar</button><button type="button" onClick={crearPausado} className="rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-bold text-white">Confirmar creación</button></footer>
           </section>
         </div>}

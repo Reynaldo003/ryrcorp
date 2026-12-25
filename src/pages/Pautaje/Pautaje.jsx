@@ -78,9 +78,9 @@ function EstadoRegistro({ item }) {
     </div>
   );
 }
-function AbrirMeta({ item, nivel }) {
+function AbrirMeta({ item, nivel, alAbrir }) {
   const href = enlaceAdsManager(item, nivel);
-  return href ? <a href={href} target="_blank" rel="noopener noreferrer"
+  return href ? <a href={href} onClick={() => alAbrir?.(item, nivel)} target="_blank" rel="noopener noreferrer"
     title="Abrir en el Administrador de anuncios de Meta (sin publicar)"
     className="mt-1 block w-fit text-xs font-semibold text-blue-700 hover:underline">
     <ExternalLink aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" /> Ver en Meta
@@ -172,6 +172,13 @@ function fecha(value) {
     month: "short",
     year: "numeric",
   }).format(parsed);
+}
+function fechaHoraMeta(value) {
+  const d = new Date(value);
+  if (!value || Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat("es-MX", {
+    dateStyle: "short", timeStyle: "medium", timeZone: "America/Mexico_City",
+  }).format(d) + " (CDMX)";
 }
 function porcentaje(value) {
   if (value === null || value === undefined || value === "") return "—";
@@ -415,13 +422,16 @@ function montoCuenta(valor, moneda) {
   if (valor == null || valor === "" || !Number.isFinite(Number(valor))) return "—";
   return moneda ? money(valor, moneda) : numero(valor, 2);
 }
-function Presupuesto({ item }) {
-  const divisa = item.cuenta?.moneda || item.moneda;
+function Presupuesto({ item, padre }) {
+  const divisa = item.cuenta?.moneda || item.moneda || padre?.moneda;
   const importes = [["Diario", item.presupuesto_diario], ["Total", item.presupuesto_total]]
-    .filter(([, valor]) => valor != null && valor !== "");
+    .filter(([, valor]) => valor != null && valor !== "" && Number(valor)>0);
+  const heredados = [["Diario", padre?.presupuesto_diario], ["Total", padre?.presupuesto_total]]
+    .filter(([, valor]) => valor != null && valor !== "" && Number(valor)>0);
   return <div className="rr-amount">{importes.length ? importes.map(([nombre, valor]) => (
     <div key={nombre}><small>{nombre}</small><strong>{montoCuenta(valor, divisa)}</strong></div>
-  )) : <span title="Sin presupuesto registrado a este nivel">—</span>}</div>;
+  )) : heredados.length === 1 ? <div title="Presupuesto compartido de campaña según último catálogo"><small>{heredados[0][0]} · De campaña</small><strong>{montoCuenta(heredados[0][1], divisa)}</strong></div> :
+    <span title="Sin presupuesto registrado a este nivel">—</span>}</div>;
 }
 
 function DetalleRendimiento({ item, nivel, cerrar }) {
@@ -638,6 +648,15 @@ export default function Pautaje() {
   const [error, setError] = useState("");
   const [mensaje, setMensaje] = useState("");
   const [ultimaActualizacion, setUltimaActualizacion] = useState(null);
+  const [actualizandoMeta, setActualizandoMeta] = useState(false);
+  const [resultadoMeta, setResultadoMeta] = useState({});
+  const [avisoMeta, setAvisoMeta] = useState("");
+  const actualizandoRef = useRef(false);
+  const salidaMetaRef = useRef(null);
+  const [diagnostico, setDiagnostico] = useState(null);
+  const [diagnosticando, setDiagnosticando] = useState(false);
+  const diagnosticoRef = useRef(0);
+
   const [campaignDialog, setCampaignDialog] = useState(null);
   const [adSetDialog, setAdSetDialog] = useState(null);
   const [adDialog, setAdDialog] = useState(null);
@@ -805,6 +824,100 @@ export default function Pautaje() {
       .finally(() => { if (vigente) setCargandoAds(false); });
     return () => { vigente = false; };
   }, [cuentas, seleccion, vista, cargarAnuncios, revisionAnunciosV14, anuncioReciente, incluirEliminados]);
+  const actualizarDesdeMeta = async (account) => {
+    if (!account?.sincronizacion_habilitada || actualizandoRef.current) return;
+    actualizandoRef.current = true;
+    setActualizandoMeta(true);
+    setAvisoMeta("");
+    setMensaje("");
+    setResultadoMeta(prev => ({ ...prev, [account.id]: null }));
+    try {
+      const res = await http(`${API}/cuentas/${account.id}/actualizar/`, {
+        method: "POST", retryWithoutAuth: false,
+      });
+      if (!res?.etapas || String(res.cuenta_id) !== String(account.id)) {
+        throw new Error("No se confirmó el resultado de la actualización.");
+      }
+      setResultadoMeta(prev => ({ ...prev, [account.id]: res }));
+    } catch (err) {
+      setAvisoMeta(`${agenciaLabel(account)}: ${err?.message || "No se confirmó la actualización."} Consulta el catálogo local antes de reintentar.`);
+    } finally {
+      // También si hubo timeout: algunas etapas pueden haberse persistido.
+      try { await cargarTodo(); }
+      finally {
+        actualizandoRef.current = false;
+        setActualizandoMeta(false);
+      }
+    }
+  };
+  const refrescarEstadoPuntual = useCallback(async ({ cuenta, nivel, mid, confirmado = false }) => {
+    if (actualizandoRef.current) return;
+    actualizandoRef.current = true;
+    setActualizandoMeta(true);
+    setAvisoMeta("");
+    if (!confirmado) setMensaje("");
+    setResultadoMeta({});
+    try {
+      const res = await http(`${API}/cuentas/${cuenta}/refrescar-estados/${nivel}/${mid}/`, {
+        method: "POST", retryWithoutAuth: false,
+      });
+      if (String(res?.cuenta_id) !== String(cuenta) || String(res?.meta_id) !== String(mid)
+          || res?.nivel !== nivel || !["ok", "parcial"].includes(res?.estado)) {
+        throw new Error("No se confirmó la lectura de estados.");
+      }
+      setResultadoMeta({ [cuenta]: { ...res, puntual: true } });
+    } catch (err) {
+      setAvisoMeta(`Lectura puntual no confirmada: ${err?.message || "Error de consulta"}. Usa Actualizar si necesitas comprobar el catálogo.`);
+    } finally {
+      try { await cargarTodo(); }
+      finally { actualizandoRef.current = false; setActualizandoMeta(false); }
+    }
+  }, [cargarTodo]);
+  useEffect(() => {
+    const marcarFuera = () => { if (salidaMetaRef.current) salidaMetaRef.current.salio = true; };
+    const alRegresar = () => {
+      const salida = salidaMetaRef.current;
+      if (document.visibilityState !== "visible" || !salida?.salio || actualizandoRef.current) return;
+      salidaMetaRef.current = null;
+      if (config?.puede_gestionar === true && cuentas.some(c => String(c.id) === salida.cuenta && c.sincronizacion_habilitada)) {
+        refrescarEstadoPuntual(salida);
+      } else {
+        cargarTodo();
+      }
+    };
+    const alCambiarVisibilidad = () => document.visibilityState === "hidden" ? marcarFuera() : alRegresar();
+    window.addEventListener("blur", marcarFuera);
+    window.addEventListener("focus", alRegresar);
+    document.addEventListener("visibilitychange", alCambiarVisibilidad);
+    return () => {
+      window.removeEventListener("blur", marcarFuera);
+      window.removeEventListener("focus", alRegresar);
+      document.removeEventListener("visibilitychange", alCambiarVisibilidad);
+    };
+  }, [cargarTodo, config, cuentas, refrescarEstadoPuntual]);
+  const registrarSalidaMeta = (item, nivel) => {
+    salidaMetaRef.current = { cuenta: String(item.cuenta_id), nivel, mid: String(item.meta_id), salio: false };
+  };
+  const consultarDiagnostico = async (account) => {
+    if (!account?.pagina_principal || diagnosticando) return;
+    const solicitud = ++diagnosticoRef.current;
+    setDiagnosticando(true);
+    setDiagnostico({ cuenta: String(account.id), cargando: true });
+    try {
+      const data = await http(`${API}/cuentas/${account.id}/identidades/?page_id=${encodeURIComponent(account.pagina_principal)}&refresh=1`);
+      if (solicitud === diagnosticoRef.current) setDiagnostico({ cuenta: String(account.id), data });
+    } catch (err) {
+      if (solicitud === diagnosticoRef.current) setDiagnostico({ cuenta: String(account.id), error: err?.message || "No se confirmaron las identidades." });
+    } finally {
+      if (solicitud === diagnosticoRef.current) setDiagnosticando(false);
+    }
+  };
+  useEffect(() => {
+    if (mensaje) {
+      setResultadoMeta({});
+      setAvisoMeta("");
+    }
+  }, [mensaje]);
   const abrirCrearCampana = () => {
     if (seleccion === "todas") {
       setError("Selecciona una cuenta publicitaria específica para crear una campaña.");
@@ -819,7 +932,7 @@ export default function Pautaje() {
     setMensaje("");
     setCampaignDialog({ mode: "create", account, campaign: null });
   };
-  function editarEnPausa(item, nivel) {
+  function editarObjeto(item, nivel) {
     if (esEliminado(item) || !puedeEscribir(item)) return;
     const account = cuentas.find(c => String(c.id) === String(item.cuenta_id));
     if (!config?.estados_operativos?.[account?.alias]?.revisar) return setError("Revisión no disponible para esta agencia.");
@@ -831,8 +944,8 @@ export default function Pautaje() {
   const [busquedaPadre, setBusquedaPadre] = useState("");
   const abrirSelectorPadre = (tipo) => { setBusquedaPadre(""); setSelectorPadre(tipo); };
   const abrirCrearConjunto = (campaign = null) => {
-    if (campaign && !["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS"].includes(campaign.objetivo)) {
-      setError("Esta campaña no admite conjuntos de mensajería en el flujo actual. Usa Interacción o Clientes potenciales.");
+    if (campaign && !["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS", "OUTCOME_TRAFFIC", "OUTCOME_AWARENESS"].includes(campaign.objetivo)) {
+      setError("Esta campaña no admite conjuntos en el flujo actual.");
       return;
     }
     if (campaign && (esEliminado(campaign) || estadoVista(campaign) === "ARCHIVED")) {
@@ -851,7 +964,7 @@ export default function Pautaje() {
     }
     const campaignsForAccount = campanas.filter((item) => (
       String(item.cuenta_id) === String(account.id)
-      && ["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS"].includes(item.objetivo)
+      && ["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS", "OUTCOME_TRAFFIC", "OUTCOME_AWARENESS"].includes(item.objetivo)
       && !(esEliminado(item) || estadoVista(item) === "ARCHIVED")
     ));
     if (!campaign && campaignsForAccount.length === 0) {
@@ -999,20 +1112,25 @@ export default function Pautaje() {
     if (!["ACTIVE", "PAUSED"].includes(cfg)) return null;
     if (!operativo && !admin) return null;
     return <>
-      {operativo && <button type="button"
-        onClick={() => setEstadoDialog({ item, nivel, account, modo: "operativo" })}
-        title="Pausar o activar en Meta"
-        className="inline-flex items-center gap-1 rounded-lg border border-[#131E5C]/30 px-2.5 py-1.5 text-xs font-bold text-[#131E5C] hover:bg-[#131E5C]/5">
-        <Activity className="h-3.5 w-3.5" /> Estado
+      {operativo && <button type="button" role="switch" aria-checked={cfg === "ACTIVE"}
+        aria-label={(cfg === "ACTIVE" ? "Pausar " : "Activar ") + item.nombre}
+        disabled={!config?.estados_operativos?.[account.alias]?.[cfg === "ACTIVE" ? "pausar" : "activar"]}
+        onClick={() => setEstadoDialog({ item, nivel, account, modo: "operativo", destinoInicial: cfg === "ACTIVE" ? "PAUSED" : "ACTIVE" })}
+        title={cfg === "ACTIVE" ? "Pausar en Meta" : "Activar en Meta"}
+        className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-50">
+        <span aria-hidden="true" className={"relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors " + (cfg === "ACTIVE" ? "bg-[#131E5C]" : "bg-slate-300")}>
+          <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform " + (cfg === "ACTIVE" ? "translate-x-[18px]" : "translate-x-0.5")} />
+        </span>{cfg === "ACTIVE" ? "Activo" : "Pausado"}
       </button>}
       {admin?.duplicar && <button type="button" onClick={() => setAdminDialog({ item, nivel, account, operacion: "duplicar" })} className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold text-[#131E5C]">Duplicar</button>}
-      {admin?.eliminar && cfg === "PAUSED" && <button type="button" onClick={() => setAdminDialog({ item, nivel, account, operacion: "eliminar" })} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700">Eliminar</button>}
+      {admin?.eliminar && <button type="button" onClick={() => setAdminDialog({ item, nivel, account, operacion: "eliminar" })} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700">Eliminar</button>}
     </>;
   };
   const puedeEscribir = item => cuentas.some(c => String(c.id) === String(item.cuenta_id) && c.conjuntos_habilitados);
   const seleccionActual = cuentas.find((item) => String(item.id) === String(seleccion));
   const cuentaHabilitada = seleccion === "todas" || seleccionActual?.conjuntos_habilitados;
   const puedeGestionar = config?.puede_gestionar === true;
+  const resultadoActual = resultadoMeta[seleccion];
   return (
     <main className="rr-pautaje mx-auto w-full max-w-[1800px] space-y-5 px-4 pb-8 md:px-6 lg:px-8">
       <section className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm lg:flex-row lg:items-center lg:justify-between">
@@ -1020,11 +1138,28 @@ export default function Pautaje() {
           <div className="flex flex-wrap items-center gap-2">
             <span className="rounded-lg bg-[#131E5C]/10 p-2 text-[#131E5C]"><Megaphone className="h-5 w-5" /></span>
             <h1 className="text-2xl font-extrabold tracking-tight text-[#131E5C]">Pautaje</h1>
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{puedeGestionar ? "Creación en pausa" : "Solo consulta"}</span>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">{puedeGestionar ? "Creación controlada" : "Solo consulta"}</span>
           </div>
           <p className="mt-2 text-sm text-slate-500">Administración centralizada de publicidad de Grupo Automotriz R&amp;R.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {puedeGestionar && (
+            <button type="button" onClick={() => consultarDiagnostico(seleccionActual)}
+              disabled={diagnosticando || actualizandoMeta || !seleccionActual?.pagina_principal || !seleccionActual?.sincronizacion_habilitada}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-bold text-[#131E5C] hover:bg-slate-50 disabled:opacity-45">
+              <Activity className="h-4 w-4" /> {diagnosticando ? "Consultando activos…" : "Diagnóstico"}
+            </button>
+          )}
+          {puedeGestionar && (
+            <button type="button"
+              onClick={() => actualizarDesdeMeta(seleccionActual)}
+              disabled={actualizandoMeta || diagnosticando || cargando || !seleccionActual?.sincronizacion_habilitada}
+              title={!seleccionActual ? "Selecciona una cuenta publicitaria" : "Actualizar catálogo desde Meta sin métricas históricas ni recuperación masiva de imágenes"}
+              className="inline-flex items-center gap-2 rounded-xl border border-[#131E5C] px-4 py-2.5 text-sm font-bold text-[#131E5C] hover:bg-[#131E5C]/5 disabled:cursor-not-allowed disabled:opacity-45">
+              <RefreshCw className={`h-4 w-4 ${actualizandoMeta ? "animate-spin" : ""}`} />
+              {actualizandoMeta ? "Actualizando…" : "Actualizar"}
+            </button>
+          )}
           {puedeGestionar && vista === "campanas" && (
             <button
               type="button"
@@ -1068,6 +1203,41 @@ export default function Pautaje() {
           )}
         </div>
       </section>
+      {avisoMeta && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">{avisoMeta}</p>}
+      {resultadoActual && (
+        <section role="status" className={`rounded-xl border px-4 py-2 text-sm ${resultadoActual.estado === "ok" ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="font-bold">{resultadoActual.puntual ? (resultadoActual.estado === "ok" ? "Estados comprobados" : "Estados parcialmente comprobados") : (resultadoActual.estado === "ok" ? "Actualización incremental completada" : "Actualización incompleta")}</p>
+            <span className="text-xs">{fechaHoraMeta(resultadoActual.finalizado_en)}</span>
+            {resultadoActual.puntual ? <span>{resultadoActual.consultados} verificados · {resultadoActual.modificados} modificados{resultadoActual.no_verificados ? ` · ${resultadoActual.no_verificados} no verificados` : ""}</span> :
+              Object.entries(resultadoActual.cambios || {}).map(([nivel, c]) => (
+                <span key={nivel} title="Modificados incluye eliminaciones" className="capitalize">{nivel}: +{c.nuevos} / {c.modificados} mod. / {c.eliminados_actividad} elim.</span>
+              ))}
+            <button type="button" onClick={() => setResultadoMeta(prev => ({ ...prev, [seleccion]: null }))} className="ml-auto text-xs underline">Cerrar</button>
+          </div>
+          {resultadoActual.puntual && resultadoActual.mensaje && <p className="mt-1">{resultadoActual.mensaje}</p>}
+          {Object.entries(resultadoActual.etapas || {}).filter(([, e]) => e.estado !== "ok").map(([nivel, e]) => (
+            <p className="mt-1" key={nivel}>{nivel.replaceAll("_", " ")}: {e.mensaje || "Consulta incompleta."}</p>
+          ))}
+        </section>
+      )}
+      {diagnostico?.cuenta === seleccion && (
+        <section className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm" role="status">
+          <div className="flex justify-between items-center gap-2"><h2 className="font-bold text-[#131E5C]">Activos de {agenciaLabel(seleccionActual)}</h2>
+            <button type="button" className="text-xs underline" onClick={() => { diagnosticoRef.current++; setDiagnosticando(false); setDiagnostico(null); }}>Cerrar</button>
+          </div>
+          {diagnostico.cargando && <p className="mt-2">Consultando página e Instagram en Meta…</p>}
+          {diagnostico.error && <p className="mt-2 text-amber-800">{diagnostico.error}</p>}
+          {diagnostico.data && <div className="mt-2 space-y-1">
+            <p>Cuenta publicitaria (dato local): {seleccionActual?.account_status === 1 ? "Activa" : `Estado ${seleccionActual?.account_status ?? "no informado"}`} · {seleccionActual?.moneda || "Moneda no informada"}</p>
+            <p>Página principal: {(diagnostico.data.pages || []).find(p => String(p.id) === String(seleccionActual?.pagina_principal))?.name || "No confirmada"} · {diagnostico.data.fuente_paginas || "Fuente no informada"}</p>
+            <p>Instagram: {({ coincide: "Identidad visible en cuenta y página", conexion_visible: "Conexión visible; uso publicitario no confirmado", solo_pagina: "Solo vínculo de página; acceso publicitario no confirmado", sin_vinculo_visible: "Sin vínculo visible", no_verificable: "No verificable" })[diagnostico.data.estado_vinculo] || "No confirmado"}</p>
+            {diagnostico.data.advertencia_paginas && <p className="text-amber-800">{diagnostico.data.advertencia_paginas}</p>}
+            {diagnostico.data.advertencia_instagram && <p className="text-amber-800">{diagnostico.data.advertencia_instagram}</p>}
+            <p className="text-xs text-slate-500">WhatsApp, facturación y autorización de publicación no se comprobaron. No equivale a validación publicitaria.</p>
+          </div>}
+        </section>
+      )}
       {error && (
         <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
@@ -1085,6 +1255,9 @@ export default function Pautaje() {
           <h2 id="pautaje-agencias" className="flex items-center gap-2 text-sm font-bold text-slate-800">
             <Building2 className="h-4 w-4 text-[#131E5C]" /> Agencias
           </h2>
+          {seleccionActual?.ultima_sincronizacion && (
+            <span className="text-xs text-slate-600">Último catálogo de cuenta/campañas: {fechaHoraMeta(seleccionActual.ultima_sincronizacion)}</span>
+          )}
           {ultimaActualizacion && (
             <span className="text-xs text-slate-500">
               Consulta local · {ultimaActualizacion.toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" })}
@@ -1100,7 +1273,7 @@ export default function Pautaje() {
             const grupos = conjuntos.filter(pertenece).length;
             return (
               <button key={id} type="button" aria-pressed={selected}
-                onClick={() => { setSeleccion(id); setOrigen(null); setPagina(1); }}
+                onClick={() => { setSeleccion(id); setOrigen(null); setPagina(1); setMensaje(""); setAvisoMeta(""); }}
                 className={`rounded-xl border p-3 text-left transition focus-visible:outline-offset-2 focus-visible:outline-[#131E5C] ${selected
                   ? "border-[#131E5C] bg-[#131E5C] text-white"
                   : "border-slate-200 bg-white text-slate-800 hover:border-slate-400 hover:bg-slate-50"}`}>
@@ -1272,7 +1445,7 @@ export default function Pautaje() {
                         onClick={() => setDetalle({ item, nivel: "campana" })}>
                         <Activity aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" /> Rendimiento
                       </button>
-                      <AbrirMeta item={item} nivel="campana" />
+                      <AbrirMeta item={item} nivel="campana" alAbrir={registrarSalidaMeta} />
                     </td>
                     {seleccion === "todas" && <td className="px-4 py-3 text-slate-600">{item.agencia_label}</td>}
                     <td className="rr-extra px-4 py-3 text-slate-600">{objetivoLabel(item.objetivo)}</td>
@@ -1290,7 +1463,7 @@ export default function Pautaje() {
                     <td className="px-4 py-3 text-right tabular-nums">{porcentaje(item.metricas?.ctr)}</td>
                     <td className="px-4 py-3 text-slate-500">{fecha(item.actualizada_en_meta || item.ultima_sincronizacion)}</td>
                     <td className="px-4 py-3 text-right">
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="rr-row-actions">
                         {puedeGestionar && !["DELETED", "ARCHIVED"].includes(
                           String(item.estado_efectivo || item.estado || "").toUpperCase(),
                         ) && (
@@ -1306,7 +1479,7 @@ export default function Pautaje() {
                         {botonEstado(item, "campana")}
                         {puedeGestionar && <button
                           type="button"
-                          onClick={() => editarEnPausa(item, "campana")}
+                          onClick={() => editarObjeto(item, "campana")}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#131E5C] hover:text-[#131E5C]"
                         >
                           <Pencil className="h-3.5 w-3.5" /> Editar
@@ -1356,8 +1529,8 @@ export default function Pautaje() {
                           onClick={() => setDetalle({ item, nivel: "conjunto" })}>
                           <Activity aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" /> Rendimiento
                         </button>
-                        <AbrirMeta item={item} nivel="conjunto" />
-                        {item.tipo_destino && <p className="mt-1 text-[11px] text-slate-600">{item.destino_parcial ? "Último destino informado" : "Destino"} · {destinoDelConjunto(item.tipo_destino).etiqueta}</p>}
+                        <AbrirMeta item={item} nivel="conjunto" alAbrir={registrarSalidaMeta} />
+                        {(item.tipo_destino || ["OUTCOME_TRAFFIC","OUTCOME_AWARENESS"].includes(item.campana_objetivo)) && <p className="mt-1 text-[11px] text-slate-600">{item.destino_parcial ? "Último destino informado" : "Destino"} · {item.tipo_destino === "ON_AD" && item.objetivo_optimizacion === "LEAD_GENERATION" ? "Formulario instantáneo" : ["","UNDEFINED"].includes(item.tipo_destino || "") && item.campana_objetivo === "OUTCOME_TRAFFIC" && item.objetivo_optimizacion === "LANDING_PAGE_VIEWS" ? "Sitio web" : ["","UNDEFINED"].includes(item.tipo_destino || "") && item.campana_objetivo === "OUTCOME_AWARENESS" && item.objetivo_optimizacion === "REACH" ? "Alcance" : destinoDelConjunto(item.tipo_destino).etiqueta || "Sin destino informado"}</p>}
                       </td>
                       <td className="rr-extra max-w-[220px] px-4 py-3">
                         <p className="truncate text-slate-700" title={item.campana_nombre}>{item.campana_nombre || "—"}</p>
@@ -1373,7 +1546,7 @@ export default function Pautaje() {
                       </td>
                       <td className="rr-extra px-4 py-3 text-slate-600">{facturacionLabel(item.evento_facturacion)}</td>
                       <td className="rr-extra max-w-[260px] px-4 py-3 text-xs text-slate-600">{resumenAudiencia(item.targeting)}</td>
-                      <td className="text-right"><Presupuesto item={item} /></td>
+                      <td className="text-right"><Presupuesto item={item} padre={campanas.find(c=>String(c.cuenta_id)===String(item.cuenta_id)&&String(c.meta_id)===String(item.campana_meta_id))} /></td>
                       <td className="px-4 py-3 text-right tabular-nums text-slate-700">
                         {Object.keys(metricas).length
                           ? money(metricas.spend, item.moneda)
@@ -1389,7 +1562,7 @@ export default function Pautaje() {
                       <td className="rr-extra px-4 py-3 text-right tabular-nums text-slate-700">{numero(metricas.frequency, 2)}</td>
                       <td className="rr-extra px-4 py-3 text-slate-500">{fecha(item.metricas_actualizadas_en || item.actualizado_en_meta || item.ultima_sincronizacion)}</td>
                       <td className="px-4 py-3 text-right">
-                        <div className="inline-flex items-center gap-1.5">
+                        <div className="rr-row-actions">
                           {puedeGestionar && <button
                             type="button"
                             onClick={() => abrirCrearAnuncio(item)}
@@ -1401,7 +1574,7 @@ export default function Pautaje() {
                           {botonEstado(item, "conjunto")}
                           {puedeGestionar && <button
                             type="button"
-                            onClick={() => editarEnPausa(item, "conjunto")}
+                            onClick={() => editarObjeto(item, "conjunto")}
                             className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#131E5C] hover:text-[#131E5C]"
                           >
                             <Pencil className="h-3.5 w-3.5" /> Editar
@@ -1461,7 +1634,7 @@ export default function Pautaje() {
                               onClick={() => setDetalle({ item, nivel: "anuncio" })}>
                               <Activity aria-hidden="true" className="mr-1 inline h-3.5 w-3.5" /> Rendimiento
                             </button>
-                            <AbrirMeta item={item} nivel="anuncio" />
+                            <AbrirMeta item={item} nivel="anuncio" alAbrir={registrarSalidaMeta} />
                             {destino.etiqueta && <p className="mt-1 text-[11px] font-medium text-slate-600">{destinoParcial ? "Último destino del conjunto" : "Conjunto"} · {destino.etiqueta}</p>}
                             {destino.mensajeria ? (
                               <>
@@ -1514,14 +1687,16 @@ export default function Pautaje() {
                       <td className="px-4 py-3 text-right tabular-nums text-slate-700">{money(metrics.cpc, item.moneda)}</td>
                       <td className="rr-extra px-4 py-3 text-right tabular-nums text-slate-700">{money(metrics.cpm, item.moneda)}</td>
                       <td className="px-4 py-3 text-right">
-                        {botonEstado(item, "anuncio")}
-                        {puedeGestionar && <button
-                          type="button"
-                          onClick={() => editarEnPausa(item, "anuncio")}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#131E5C] hover:text-[#131E5C]"
-                        >
-                          <Pencil className="h-3.5 w-3.5" /> Editar
-                        </button>}
+                        <div className="rr-row-actions">
+                          {botonEstado(item, "anuncio")}
+                          {puedeGestionar && <button
+                            type="button"
+                            onClick={() => editarObjeto(item, "anuncio")}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:border-[#131E5C] hover:text-[#131E5C]"
+                          >
+                            <Pencil className="h-3.5 w-3.5" /> Editar
+                          </button>}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -1533,8 +1708,8 @@ export default function Pautaje() {
         <div className="flex flex-col gap-2 border-t border-slate-200 px-4 py-3 text-xs text-slate-500 sm:flex-row sm:items-center sm:justify-between">
           <span>
             {vista === "anuncios"
-              ? "Puedes preparar una imagen o un video, usar una publicación o elegir un creativo. La creación en pausa exige validación y confirmación."
-              : "La creación en pausa y la edición se revisan por separado. Las operaciones disponibles dependen de la agencia."}
+              ? "Puedes preparar una imagen o un video, usar una publicación o elegir un creativo. La creación exige validación y confirmación."
+              : "La creación y la edición se revisan por separado. Las operaciones disponibles dependen de la agencia."}
           </span>
         </div>
       </section>
@@ -1553,7 +1728,7 @@ export default function Pautaje() {
             setAnuncios(rows => actualizarNombre(rows, row, "conjunto_meta_id", "conjunto_nombre"));
           }
           setEdicion(null);
-          setMensaje("Edición confirmada en pausa · Solicitud #" + solicitud);
+          setMensaje("Edición confirmada en Meta · Solicitud #" + solicitud);
         }} />}
       {adminDialog && <PautajeAdministracionDialog {...adminDialog} onClose={() => setAdminDialog(null)} onChanged={res => {
         const { account, nivel, operacion } = adminDialog;
@@ -1563,7 +1738,7 @@ export default function Pautaje() {
           for (const k of ["metricas", "periodo_metricas", "metricas_actualizadas_en"]) delete row[k];
           setter(rows => integrarRegistro(rows, account, row));
           if (nivel === "anuncio") setAnuncioReciente(prev => prev && String(prev.cuenta) === String(account.id) && String(prev.id) === String(row.meta_id) ? null : prev);
-          setMensaje("Eliminación confirmada · Solicitud #" + res.solicitud);
+          setMensaje("Eliminación confirmada · Solicitud #" + res.solicitud + (res.descendientes_pendientes ? " · Descendientes pendientes de sincronizar: " + res.descendientes_pendientes : ""));
         } else if (operacion === "duplicar") {
           if (res.registro && String(res.registro.meta_id) === String(res.meta_id) && String(res.registro.cuenta_id) === String(account.id)) {
             const setter = nivel === "campana" ? setCampanas : nivel === "conjunto" ? setConjuntos : setAnuncios;
@@ -1580,7 +1755,10 @@ export default function Pautaje() {
           const { account, nivel } = estadoDialog;
           const setter = nivel === "campana" ? setCampanas : nivel === "conjunto" ? setConjuntos : setAnuncios;
           setter(rows => integrarRegistro(rows, account, row));
-          setMensaje("Estado configurado confirmado en Meta · " + row.meta_id + " · Solo se actualizó el registro seleccionado.");
+          setMensaje("Estado configurado confirmado en Meta · " + row.meta_id);
+          if (nivel !== "anuncio") {
+            refrescarEstadoPuntual({ cuenta: String(account.id), nivel, mid: String(row.meta_id), confirmado: true });
+          }
         }}
       />}
       {detalle && <DetalleRendimiento {...detalle} cerrar={() => setDetalle(null)} />}
@@ -1589,13 +1767,14 @@ export default function Pautaje() {
           <header className="flex items-center justify-between bg-[#131E5C] p-5 text-white"><h2 className="text-lg font-bold">{selectorPadre === "campana" ? "Seleccionar campaña existente" : "Seleccionar conjunto existente"}</h2><button type="button" onClick={() => setSelectorPadre(null)} className="rounded-lg border border-white/30 px-3 py-2">Cerrar</button></header>
           <div className="p-4"><input autoFocus type="search" aria-label="Buscar registro" placeholder="Buscar nombre, agencia o ID" value={busquedaPadre} onChange={e => setBusquedaPadre(e.target.value)} className="w-full rounded-xl border border-slate-300 p-3" /></div>
           <div className="min-h-0 overflow-y-auto px-4 pb-4 space-y-2">
-            {(selectorPadre === "campana" ? campanas : conjuntos).filter(item => cuentas.some(c => String(c.id) === String(item.cuenta_id) && c.conjuntos_habilitados) && !(esEliminado(item) || estadoVista(item) === "ARCHIVED") && (selectorPadre !== "campana" || ["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS"].includes(item.objetivo)) && [item.nombre, item.agencia_label, item.meta_id, item.campana_nombre].some(v => String(v || "").toLowerCase().includes(busquedaPadre.toLowerCase()))).map(item => <button key={`${item.cuenta_id}:${item.meta_id}`} type="button" onClick={() => { setSelectorPadre(null); selectorPadre === "campana" ? abrirCrearConjunto(item) : abrirCrearAnuncio(item); }} className="block w-full rounded-xl border border-slate-200 p-3 text-left hover:border-[#131E5C] hover:bg-blue-50"><strong className="block text-slate-900">{item.nombre}</strong><span className="text-xs text-slate-600">{cuentas.find(c => String(c.id) === String(item.cuenta_id))?.nombre} · {item.estado_configurado || item.estado} · {item.meta_id}</span></button>)}
+            {(selectorPadre === "campana" ? campanas : conjuntos).filter(item => cuentas.some(c => String(c.id) === String(item.cuenta_id) && c.conjuntos_habilitados) && !(esEliminado(item) || estadoVista(item) === "ARCHIVED") && (selectorPadre !== "campana" || ["OUTCOME_ENGAGEMENT", "OUTCOME_LEADS", "OUTCOME_TRAFFIC", "OUTCOME_AWARENESS"].includes(item.objetivo)) && [item.nombre, item.agencia_label, item.meta_id, item.campana_nombre].some(v => String(v || "").toLowerCase().includes(busquedaPadre.toLowerCase()))).map(item => <button key={`${item.cuenta_id}:${item.meta_id}`} type="button" onClick={() => { setSelectorPadre(null); selectorPadre === "campana" ? abrirCrearConjunto(item) : abrirCrearAnuncio(item); }} className="block w-full rounded-xl border border-slate-200 p-3 text-left hover:border-[#131E5C] hover:bg-blue-50"><strong className="block text-slate-900">{item.nombre}</strong><span className="text-xs text-slate-600">{cuentas.find(c => String(c.id) === String(item.cuenta_id))?.nombre} · {item.estado_configurado || item.estado} · {item.meta_id}</span></button>)}
           </div>
         </section>
       </div>}
       {campaignDialog?.mode === "create" && <PautajeCrearCampanaDialog
         account={campaignDialog.account}
         permisos={config?.campanas_controladas}
+        puedeActivar={Boolean(config?.estados_operativos?.[campaignDialog.account.alias]?.activar)}
         onClose={() => setCampaignDialog(null)}
         onCreated={(row) => {
           const account = campaignDialog.account;
@@ -1603,13 +1782,14 @@ export default function Pautaje() {
           setSeleccion(String(account.id));
           navegar("campanas");
           setUltimaActualizacion(new Date());
-          setMensaje("Campaña creada y confirmada en pausa · ID " + row.meta_id);
+          setMensaje("Campaña creada " + ((row.estado_configurado || row.estado) === "ACTIVE" ? "activa" : "en pausa") + " · ID " + row.meta_id);
           setCampaignDialog(null);
         }}
       />}
       <PautajeAdSetDialog
         open={Boolean(adSetDialog)}
         account={adSetDialog?.account}
+        puedeActivar={Boolean(config?.estados_operativos?.[adSetDialog?.account?.alias]?.activar)}
         campaign={adSetDialog?.campaign}
         campaigns={adSetDialog?.campaigns || []}
         adSet={adSetDialog?.adSet}
@@ -1630,18 +1810,20 @@ export default function Pautaje() {
             id: row.campana_meta_id, nombre: row.campana_nombre, anterior: null
           });
           setUltimaActualizacion(new Date());
-          setMensaje("Conjunto creado en pausa · ID " + meta_id);
+          setMensaje("Conjunto creado " + ((row.estado_configurado || row.estado) === "ACTIVE" ? "activo" : "en pausa") + " · ID " + meta_id);
+          setAdSetDialog(null);
         }}
       />
       <PautajeAdDialog
         open={Boolean(adDialog)}
         account={adDialog?.account}
+        puedeActivar={Boolean(config?.estados_operativos?.[adDialog?.account?.alias]?.activar)}
         adSet={adDialog?.adSet}
         adSets={adDialog?.adSets || []}
         ad={adDialog?.ad}
         saveError={adDialog?.saveError}
         onClose={() => setAdDialog(null)}
-        onCreado={({ meta_id, conjunto }) => {
+        onCreado={({ meta_id, conjunto, estadoConfigurado }) => {
           const account = adDialog?.account;
           const grupo = adDialog?.adSets?.find(item => String(item.cuenta_id) === String(account?.id)
             && String(item.meta_id) === String(conjunto));
@@ -1656,7 +1838,8 @@ export default function Pautaje() {
           });
           setAnuncioReciente({ cuenta: String(account.id), id: String(meta_id) });
           refrescarAnunciosV14(n => n + 1);
-          setMensaje("Anuncio creado en pausa · ID " + meta_id);
+          setMensaje("Anuncio creado " + (estadoConfigurado === "ACTIVE" ? "activo" : "en pausa") + " · ID " + meta_id);
+          setAdDialog(null);
         }}
       />
     </main>

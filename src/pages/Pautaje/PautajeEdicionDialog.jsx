@@ -31,6 +31,44 @@ function convertir(k, v) {
   return Number(v);
 }
 const boton = "rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-bold text-white disabled:opacity-40";
+const secundario = "rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-40";
+function mismoValor(k, a, b) {
+  if (Array.isArray(a) && Array.isArray(b)) return JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+  if (fecha(k) && a && b) return Date.parse(a) === Date.parse(b);
+  return a === b;
+}
+function cambiosEdicion(base, form, extra) {
+  const cambios = {};
+  for (const [k,v] of Object.entries(form)) {
+    if (v === mostrar(k,base.valores[k])) continue;
+    const normalizado = convertir(k,v);
+    if (!mismoValor(k,normalizado,base.valores[k])) cambios[k] = normalizado;
+  }
+  for (const [k,v] of Object.entries(extra)) {
+    if (k==="zonas" && !v.length) throw new Error("Selecciona al menos una zona.");
+    if (!mismoValor(k,v,base.opciones?.[k])) cambios[k] = v;
+  }
+  if (!Object.keys(cambios).length) throw new Error("Modifica algún campo para aplicar cambios.");
+  return cambios;
+}
+// La pulsación de Aplicar autoriza únicamente los valores visibles.
+// No confirmar respuestas incompletas, cambios distintos ni una revisión sin autorización.
+async function aplicarEdicion(pedir, base, cambios, antesDeConfirmar) {
+  const revision = await pedir("revisar", {base:base.base, cambios});
+  if (revision?.estado !== "revisado") return revision;
+  if (typeof revision.autorizacion !== "string" || !revision.autorizacion) {
+    return {estado:"bloqueado", detail:"La agencia no autoriza guardar esta combinación. No se aplicaron cambios."};
+  }
+  const delta = revision.cambios;
+  const keys = Object.keys(cambios);
+  if (!["ACTIVE","PAUSED"].includes(base.configurado) || revision.configurado !== base.configurado ||
+      !delta || Object.keys(delta).length !== keys.length ||
+      !keys.every(k => Object.prototype.hasOwnProperty.call(delta,k) && mismoValor(k,cambios[k],delta[k]))) {
+    return {estado:"bloqueado", detail:"La revisión no coincide con los cambios solicitados. Recarga los valores; no se envió la edición."};
+  }
+  antesDeConfirmar();
+  return pedir("confirmar", {cambios:delta, autorizacion:revision.autorizacion, confirmacion:"PUBLICAR CAMBIOS"});
+}
 export default function PautajeEdicionDialog({ account, item, nivel, onClose, onSaved }) {
   const modal = useRef(null);
   const lock = useRef(false);
@@ -42,7 +80,7 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
   const [busy, setBusy] = useState(false);
   const [base, setBase] = useState(null);
   const [form, setForm] = useState({});
-  const [review, setReview] = useState(null);
+  const [fase, setFase] = useState("");
   const [message, setMessage] = useState("");
   const [stop, setStop] = useState(false);
   useEffect(() => {
@@ -57,40 +95,27 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
     lock.current = true;
     setBusy(true);
     setMessage("");
-    const confirma = accion === "confirmar";
+    let confirma = false;
+    const pedir = (paso, body) => http(url+paso+"/", {method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(body), retryWithoutAuth:false});
     try {
-      let body = {};
-      if (accion === "revisar") {
-        const cambios = {};
-        for (const [k,v] of Object.entries(form)) {
-          if (v !== mostrar(k,base.valores[k])) cambios[k] = convertir(k,v);
-        }
-        for(const [k,v] of Object.entries(extra)) {
-          if(k==="zonas" && !v.length) throw new Error("Selecciona al menos una zona.");
-          if(JSON.stringify(v)!==JSON.stringify(base.opciones[k])) cambios[k]=v;
-        }
-        if (!Object.keys(cambios).length) throw new Error("Modifica algún campo para revisar.");
-        body = { base:base.base, cambios };
-      } else if (confirma) {
-        if (!review?.autorizacion) return;
-        body = { cambios:review.cambios, autorizacion:review.autorizacion, confirmacion:"EDITAR EN PAUSA" };
-      }
-      const r = await http(url+accion+"/", {method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify(body), retryWithoutAuth:false});
+      setFase(accion === "consultar" ? "Consultando valores de Meta…" : "Validando cambios con Meta…");
+      const r = accion === "aplicar"
+        ? await aplicarEdicion(pedir, base, cambiosEdicion(base, form, extra), () => {
+            confirma = true;
+            setFase("Aplicando cambios en Meta…");
+          })
+        : await pedir("consultar", {});
       if (accion === "consultar" && r?.estado === "consultado") {
         setBase(r);
         setExtra(r.opciones||{});
         setEtiquetas(r.etiquetas||{});
-        setReview(null);
         setForm(Object.fromEntries(Object.entries(r.valores).map(([k,v])=>[k,mostrar(k,v)])));
-      } else if (accion === "revisar" && r?.estado === "revisado") {
-        setReview(r);
       } else if (confirma && r?.estado === "confirmado" && String(r.registro?.meta_id) === String(item.meta_id)
           && String(r.registro?.cuenta_id) === String(account.id)) {
         setStop(true);
         onSaved(r.registro, r.solicitud);
       } else {
-        setReview(null);
         if (confirma && r?.estado !== "bloqueado") setStop(true);
         setMessage((r?.detail || "Respuesta no reconocida. Verifica el historial.") + (r?.solicitud ? " #"+r.solicitud : ""));
       }
@@ -100,13 +125,15 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
     } finally {
       lock.current = false;
       setBusy(false);
+      setFase("");
     }
   }
+
   return <dialog ref={modal} onCancel={e=>{e.preventDefault(); if(!busy) onClose();}}
     aria-labelledby="titulo-edicion" className="m-auto max-h-[94dvh] w-[95vw] max-w-3xl rounded-2xl p-0 text-slate-800 backdrop:bg-slate-950/65 backdrop:backdrop-blur-sm">
     <header className="bg-[#131E5C] p-5 text-white">
       <p className="text-xs opacity-80">{account.nombre}</p>
-      <h2 id="titulo-edicion" className="mt-1 text-xl font-bold">Editar {nivel==="campana"?"campaña":nivel} en pausa</h2>
+      <h2 id="titulo-edicion" className="mt-1 text-xl font-bold">Editar {nivel==="campana"?"campaña":nivel}</h2>
       <p className="mt-1 break-words text-sm">{item.nombre} · ID {item.meta_id}</p>
     </header>
     <div className="space-y-4 p-5 text-sm">
@@ -116,21 +143,22 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
         <div><strong>Creativo actual</strong><p className="text-xs text-slate-500">Vista del CRM · no editable directamente</p><p>{item.creative?.body || item.destino?.texto || ""}</p></div>
       </section>}
       {base && !stop && <>
+        <p>Configuración en Meta: <strong>{base.configurado === "ACTIVE" ? "Activa" : "Pausada"}</strong></p>
         {!base.politica.editar && <p className="text-amber-800">Solo revisión. Django no autoriza guardar ediciones en esta agencia.</p>}
-        <fieldset disabled={busy || Boolean(review)} className="grid gap-3 sm:grid-cols-2">
+        <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
           {Object.entries(form).map(([k,v])=>{
             const limite = k==="daily_budget" ? base.politica.tope_diario_centavos : base.politica.tope_total_centavos;
             return <label className={k==="name"?"sm:col-span-2":""} key={k}>{nombres[k]}
               <input type={fecha(k)?"datetime-local":"text"} step={fecha(k)?1:undefined}
-                disabled={(dinero(k) && !limite) || (k==="start_time" && (!base.valores[k] || Date.parse(base.valores[k])<=Date.now()))}
+                disabled={(dinero(k) && limite === 0) || (k==="start_time" && (!base.valores[k] || Date.parse(base.valores[k])<=Date.now()))}
                 value={v} onChange={e=>setForm({...form,[k]:e.target.value})}
                 className="mt-1 w-full rounded-lg border p-2 disabled:bg-slate-100"/>
-              {dinero(k) && <small>{limite ? "Tope del CRM $"+mostrar(k,limite) : "Sin autorización de presupuesto"}</small>}
+              {dinero(k) && <small>{limite === null ? "Sin tope interno · sujeto a Meta" : limite ? "Tope del CRM $"+mostrar(k,limite) : "Sin autorización de presupuesto"}</small>}
             </label>;
           })}
         </fieldset>
-        {nivel==="conjunto" && !review && !extra.intereses && <p className="text-xs">Se conservan los filtros de intereses de esta audiencia. Solo se pueden editar grupos simples en audiencias manuales compatibles.</p>}
-        {!review && Object.keys(extra).length>0 && <fieldset disabled={busy} className="space-y-2">
+        {nivel==="conjunto" && !extra.intereses && <p className="text-xs">Se conservan los filtros de intereses de esta audiencia. Solo se pueden editar grupos simples en audiencias manuales compatibles.</p>}
+        {Object.keys(extra).length>0 && <fieldset disabled={busy} className="space-y-2">
           {!base.politica.avanzada?.[nivel==="anuncio"?"creativo":"audiencia"] &&
             <p className="text-xs text-amber-800">{nivel==="anuncio"?"Reemplazo de creativo":"Zonas e intereses"} disponible solo para revisión en esta agencia.</p>}
           {Object.entries(extra).map(([k,v])=><SeleccionEdicion key={k+base.base} campo={k} cuenta={account.id} url={url} base={base.base}
@@ -139,28 +167,24 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
               if(x)setEtiquetas(prev=>({...prev,[x.id]:x.texto}));
             }}/>)}
         </fieldset>}
-        {review && <div className="space-y-2 rounded-xl border p-3">
-          <strong>Cambios revisados con los datos de Meta</strong>
-          {Object.entries(review.cambios).map(([k,v])=><p key={k} className="break-words">{nombres[k]} · {resumen(k,review.antes[k]) || "Sin definir"} → {resumen(k,v)}</p>)}
-          {review.cambios.intereses?.length===0 && <p className="text-amber-800">Quitar todos los intereses puede ampliar el público.</p>}
-          {review.detalle_creativo && <article className="rounded-lg bg-slate-50 p-2">
-            {review.detalle_creativo.thumbnail_url && <img src={review.detalle_creativo.thumbnail_url} alt="Nuevo creativo" className="max-h-40"/>}
-            <strong>{review.detalle_creativo.title||review.detalle_creativo.name}</strong>
-            <p>{review.detalle_creativo.body}</p><small>{review.detalle_creativo.call_to_action_type}</small>
-          </article>}
-          {!review.autorizacion && <p>Solo revisión. La agencia no autoriza guardar esta combinación.</p>}
-          {review.autorizacion && <p>La revisión vence en 3 minutos. Guarda en pausa únicamente si estás de acuerdo con estos cambios.</p>}
-        </div>}
+        {base.politica.editar && <section className="space-y-2 rounded-xl bg-slate-50 p-3">
+          {Object.entries(form).filter(([k,v])=>v!==mostrar(k,base.valores[k])).map(([k,v])=>
+            <p key={k} className="break-words">{nombres[k]}: {mostrar(k,base.valores[k]) || "Sin definir"} → {v || "Sin definir"}</p>)}
+          {Object.entries(extra).filter(([k,v])=>!mismoValor(k,v,base.opciones?.[k])).map(([k,v])=>
+            <p key={k} className="break-words">{nombres[k]}: {resumen(k,base.opciones[k])} → {resumen(k,v)}</p>)}
+          {base.configurado === "ACTIVE" && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">El objeto está activo. Aplicar cambios puede modificar el gasto, la entrega o iniciar una nueva revisión de Meta.</p>}
+          {extra.intereses?.length===0 && base.opciones?.intereses?.length>0 && <p className="text-amber-800">Quitar todos los intereses puede ampliar el público.</p>}
+          <p>Al aplicar, confirmas los cambios mostrados. Se validarán en Meta antes de enviarlos y se conservará el estado configurado.</p>
+        </section>}
+
       </>}
       {message && <p role="alert" className="text-rose-700">{message}</p>}
-      <div className="flex flex-wrap justify-end gap-3 border-t border-slate-200 pt-4">
-        <button disabled={busy} onClick={onClose} className="rounded-lg border border-slate-300 px-4 py-2">Cerrar</button>
-        {!stop && !review && <button disabled={busy} className={boton} onClick={()=>enviar("consultar")}>{base?"Recargar valores":"Reintentar consulta"}</button>}
-        {!stop && base && !review && <button disabled={busy} className={boton} onClick={()=>enviar("revisar")}>Revisar cambios</button>}
-        {!stop && review && <button disabled={busy} onClick={()=>{setReview(null);}}>Volver</button>}
-        {!stop && review?.autorizacion && <button disabled={busy} className={boton} onClick={()=>enviar("confirmar")}>Guardar en pausa</button>}
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-200 pt-4">
+        <button disabled={busy} onClick={onClose} className={secundario}>Cerrar</button>
+        {!stop && <button disabled={busy} className={secundario} onClick={()=>enviar("consultar")}>{base?"Recargar valores":"Reintentar consulta"}</button>}
+        {!stop && base?.politica?.editar && <button disabled={busy} className={boton} onClick={()=>enviar("aplicar")}>{busy && fase ? fase : "Aplicar cambios"}</button>}
       </div>
-      {busy && <p role="status">Comprobando la operación…</p>}
+      {busy && <p role="status">{fase || "Comprobando la operación…"}</p>}
     </div>
   </dialog>;
 }

@@ -107,7 +107,7 @@ export const opcionesMensajeria = [1, 2, 4, 3, 5, 6, 7].map(mask => {
 });
 
 export function nombreDestino(valor) {
-  return opcionesMensajeria.find(([id]) => id === valor)?.[1] || valor;
+  return valor === "ON_AD" ? "Formulario instantáneo" : opcionesMensajeria.find(([id]) => id === valor)?.[1] || valor;
 }
 
 export function alternarCanal(destino, canal) {
