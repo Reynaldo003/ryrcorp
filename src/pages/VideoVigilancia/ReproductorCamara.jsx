@@ -1,12 +1,15 @@
-//src/pages/VideoVigilancia/ReproductorCamara.jsx
 import { useEffect, useRef, useState } from "react";
 import { Camera, Maximize, RefreshCw, WifiOff } from "lucide-react";
 import Hls from "hls.js";
 
-const VIDEO_URL = (
-    import.meta.env.VITE_VIDEO_URL || "http://127.0.0.1:8888"
+import { ensureFreshAccessToken } from "../../lib/apiPruebas";
+
+const API_URL = (
+    import.meta.env.VITE_API_URL ||
+    "https://crm.grupoautomotrizryr.com"
 ).replace(/\/+$/, "");
 
+const VIDEO_URL = `${API_URL}/api/videovigilancia/hls`;
 const ESTADOS = {
     conectando: {
         texto: "Conectando",
@@ -65,10 +68,33 @@ export default function ReproductorCamara({ camara }) {
                 enableWorker: true,
                 maxBufferLength: 10,
                 backBufferLength: 5,
+
+                xhrSetup: async (xhr, solicitudUrl) => {
+                    if (!solicitudUrl.startsWith(`${VIDEO_URL}/`)) {
+                        throw new Error("URL de video no permitida.");
+                    }
+
+                    const token = await ensureFreshAccessToken();
+
+                    if (!token) {
+                        throw new Error("Sesión no disponible.");
+                    }
+
+                    if (xhr.readyState === 0) {
+                        xhr.open("GET", solicitudUrl, true);
+                    }
+
+                    xhr.setRequestHeader(
+                        "Authorization",
+                        `Bearer ${token}`
+                    );
+                }
             });
 
             hls.on(Hls.Events.ERROR, (_, data) => {
                 if (data.fatal) {
+                    console.error("Error de transmisión:", data.details);
+
                     error();
                     hls?.destroy();
                     hls = null;
@@ -77,8 +103,6 @@ export default function ReproductorCamara({ camara }) {
 
             hls.loadSource(url);
             hls.attachMedia(video);
-        } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-            video.src = url;
         } else {
             error();
         }

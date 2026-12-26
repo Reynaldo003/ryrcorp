@@ -6,7 +6,7 @@ import ReproductorCamara from "./ReproductorCamara";
 import AnaliticaIA from "./AnaliticaIA";
 
 const CAMARAS = [
-    { id: 1, nombre: "Hostess", canal: 301, path: "hostess" },
+    { id: 1, nombre: "Hostess", canal: 302, path: "hostess" },
     { id: 2, nombre: "Sala de ventas", canal: 401, path: "sala_ventas" },
     { id: 3, nombre: "Taller - Refacciones", canal: 1701, path: "taller_refacciones" },
     { id: 4, nombre: "Taller - Comerciales", canal: 1801, path: "taller_comerciales" },
@@ -15,7 +15,7 @@ const CAMARAS = [
 const VISTAS = [
     { id: "individual", label: "Vista individual", icon: Square },
     { id: "cuadricula", label: "Cuadrícula", icon: Grid2X2 },
-    { id: "analitica", label: "Analítica IA", icon: ScanLine },
+    // { id: "analitica", label: "Analítica IA", icon: ScanLine },
 ];
 
 export default function Videovigilancia() {
