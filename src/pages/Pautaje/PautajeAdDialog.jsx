@@ -290,7 +290,6 @@ export default function PautajeAdDialog({
     setHeadline("");
     setDescription("");
     setCallToAction("MESSAGE_PAGE");
-    setRevisarActivacion(false);
     setUsarPlantilla(false); setSaludo(""); setPreguntas(["","",""]); setTipoPlantilla("preguntas"); setMensajePrellenado("");
   }, [open, account?.id, adSet?.meta_id, ad?.meta_id]);
   useEffect(() => {
@@ -1407,6 +1406,7 @@ export default function PautajeAdDialog({
           <p className="break-words font-bold">{name.trim()}</p>
           <p>{selectedAdSet?.nombre} · {adSetId}<br/>{creativeMode==="post"?`Publicación ${selectedPostId}`:`Creativo ${creativeId}`}<br/>{nombreDestino(destinoHeredado)}</p>
           <p>Se creará un anuncio real en Meta. No se cambia la configuración del conjunto ni su presupuesto.</p>
+          {(Number(selectedAdSet?.presupuesto_diario)>0 || Number(selectedAdSet?.presupuesto_total)>0) && <p className="rounded-lg bg-slate-50 p-3">Presupuesto del conjunto (última consulta): {Number(selectedAdSet?.presupuesto_diario)>0 ? selectedAdSet.presupuesto_diario+" MXN diarios" : selectedAdSet.presupuesto_total+" MXN totales"}. Meta puede actualizarlo.</p>}
           {status==="ACTIVE" && <p className="rounded-xl bg-amber-50 p-3 text-amber-900">Puede generar gasto si el conjunto y la campaña están activos y Meta autoriza la entrega. Si un padre está pausado, no habrá entrega mientras siga pausado.</p>}
           {informe?.filas?.filter(f=>f.estado==="aviso").map(f=><p key={f.titulo} className="text-amber-800">{f.mensaje}</p>)}
           {avisoLinea && <p className="rounded-xl bg-amber-50 p-3 text-amber-900">{avisoLinea}</p>}

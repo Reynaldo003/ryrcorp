@@ -564,7 +564,6 @@ export default function PautajeAdSetDialog({
     setRevision(null);
     setAutorizacion(null);
     setConfirmado(null);
-    setRevisarActivacion(false);
     setIncierto(false);
     setConfirmacion(null);
     setErrorCreacion("");
@@ -1521,7 +1520,7 @@ export default function PautajeAdSetDialog({
         {confirmacion && <div className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-4" onKeyDown={e=>{if(e.key==="Escape")setConfirmacion(null);if(e.key==="Tab"){const botones=e.currentTarget.querySelectorAll("button");if(e.shiftKey&&document.activeElement===botones[0]){e.preventDefault();botones[1].focus();}else if(!e.shiftKey&&document.activeElement===botones[1]){e.preventDefault();botones[0].focus();}}}}>
           <section role="alertdialog" aria-modal="true" aria-labelledby="confirmar-conjunto-titulo" className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
             <header className="bg-[#131E5C] p-4 text-white"><h3 id="confirmar-conjunto-titulo" className="font-bold">Confirmar creación {status === "ACTIVE" ? "activa" : "en pausa"}</h3></header>
-            <div className="space-y-3 p-5 text-sm text-slate-700"><p>Se creará el conjunto en Meta con el estado elegido. No se modifica la campaña ni otros anuncios.</p><dl className="rounded-xl bg-slate-50 p-3 space-y-2"><div><dt className="text-xs text-slate-500">Agencia</dt><dd className="font-semibold">{account?.nombre||account?.alias}</dd></div><div><dt className="text-xs text-slate-500">Conjunto</dt><dd className="font-semibold break-words">{vistaCreacion?.name}</dd></div><div><dt className="text-xs text-slate-500">Estado</dt><dd className="font-semibold">{status === "ACTIVE" ? "Activo" : "Pausado"}</dd></div></dl>{status === "ACTIVE" && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">Los anuncios activos podrán generar gasto si la campaña está activa y Meta autoriza la entrega.</p>}</div>
+            <div className="space-y-3 p-5 text-sm text-slate-700"><p>Se creará el conjunto en Meta con el estado elegido. No se modifica la campaña ni otros anuncios.</p><dl className="rounded-xl bg-slate-50 p-3 space-y-2"><div><dt className="text-xs text-slate-500">Agencia</dt><dd className="font-semibold">{account?.nombre||account?.alias}</dd></div><div><dt className="text-xs text-slate-500">Conjunto</dt><dd className="font-semibold break-words">{vistaCreacion?.name}</dd></div><div><dt className="text-xs text-slate-500">Presupuesto</dt><dd className="font-semibold">{periodo} · {importe} MXN</dd></div><div><dt className="text-xs text-slate-500">Estado</dt><dd className="font-semibold">{status === "ACTIVE" ? "Activo" : "Pausado"}</dd></div></dl>{status === "ACTIVE" && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">Los anuncios activos podrán generar gasto si la campaña está activa y Meta autoriza la entrega.</p>}</div>
             <footer className="flex justify-end gap-2 border-t p-4"><button type="button" autoFocus onClick={()=>setConfirmacion(null)} className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold">Cancelar</button><button type="button" onClick={crearPausado} className="rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-bold text-white">Confirmar creación</button></footer>
           </section>
         </div>}
