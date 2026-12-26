@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { http } from "../../lib/apiClient";
 import { estadoLabel, enlaceAdsManager } from "./utilidades";
@@ -17,6 +17,7 @@ export default function PautajeAdministracionDialog({account, item, nivel, opera
   const [error, setError] = useState("");
   const lock = useRef(false);
   const copia = operacion === "duplicar";
+  const requiereFrase = !copia && review?.incluye_hijos === true;
   const titulo = copia ? "Duplicar en pausa" : "Eliminar definitivamente";
   const url = `/pautaje/api/cuentas/${account.id}/administracion/${nivel}/${encodeURIComponent(item.meta_id)}/`;
   const enlace = enlaceAdsManager({...item, cuenta:account}, nivel);
@@ -24,7 +25,7 @@ export default function PautajeAdministracionDialog({account, item, nivel, opera
 
   async function ejecutar(confirmar) {
     if (lock.current || terminal) return;
-    if (confirmar && (!review || (!copia && frase !== frases.eliminar))) return;
+    if (confirmar && (!review || (requiereFrase && frase !== frases.eliminar))) return;
     if (confirmar && Date.now() >= review.vence) {
       setReview(null); setFrase(""); setError("La revisión venció. Valida de nuevo."); return;
     }
@@ -65,6 +66,8 @@ export default function PautajeAdministracionDialog({account, item, nivel, opera
     } finally { lock.current = false; setBusy(false); }
   }
 
+  useEffect(() => { ejecutar(false); }, []);
+
   return <div role="dialog" aria-modal="true" aria-label={titulo} className="fixed inset-0 z-[130] flex items-center justify-center bg-slate-950/65 p-4">
     <section className="flex w-full max-w-xl max-h-[90dvh] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
       <header className="flex items-start justify-between gap-3 bg-[#131E5C] p-5 text-white">
@@ -77,10 +80,10 @@ export default function PautajeAdministracionDialog({account, item, nivel, opera
           <p className="font-semibold">Revisión completada</p>
           <p>Estado actual: {estadoLabel(review.objeto.configurado)}</p>
           {!copia && review.objeto.configurado === "ACTIVE" && <p className="text-amber-800">Este objeto está activo; eliminarlo interrumpirá su entrega.</p>}
-          {!copia && nivel !== "anuncio" && <p className="text-amber-800">Descendientes no archivados detectados: {review.alcance_hijos?.conjunto ?? 0} conjuntos y {review.alcance_hijos?.anuncio ?? 0} anuncios. Solo se enviará la eliminación del padre; los estados de los hijos se comprobarán en la sincronización.</p>}
-          {copia ? <p>Nombre: {review.nombre_copia}</p> : <label className="block">Escribe {frases.eliminar}
+          {!copia && nivel !== "anuncio" && <p className="text-amber-800">Descendientes no archivados detectados: {review.alcance_hijos?.conjunto ?? 0} conjuntos y {review.alcance_hijos?.anuncio ?? 0} anuncios. Solo se enviará la eliminación del padre; los estados de los hijos se comprobarán después de la operación y en las sincronizaciones siguientes.</p>}
+          {copia ? <p>Nombre: {review.nombre_copia}</p> : requiereFrase ? <label className="block">Escribe {frases.eliminar}
             <input autoComplete="off" value={frase} disabled={busy} onChange={e=>setFrase(e.target.value)} className="mt-1 w-full rounded-lg border p-2"/>
-          </label>}
+          </label> : <p>Confirma la eliminación definitiva de este objeto.</p>}
           {review.metodo==="recrear_whatsapp" && <p className="text-emerald-800">Meta validó la creación de una copia en pausa con la configuración del original. Se conserva WhatsApp •••• {review.linea_fin}. No se copiarán anuncios.</p>}
           <p className="text-xs text-slate-500">La autorización vence en {review.vigencia} segundos.</p>
         </section>}
@@ -89,6 +92,7 @@ export default function PautajeAdministracionDialog({account, item, nivel, opera
           {resultado.diagnostico?.mensaje && <p className="mt-2 text-amber-800 break-words">{resultado.diagnostico.mensaje}</p>}
           {resultado.solicitud && <p>Solicitud #{resultado.solicitud}</p>}
           {resultado.meta_id && <p>ID Meta: {resultado.meta_id}</p>}
+          {resultado.estado==="confirmado" && resultado.descendientes_confirmados?.length > 0 && <p>Descendientes confirmados: {resultado.descendientes_confirmados.length}.</p>}
           {resultado.estado==="confirmado" && resultado.descendientes_pendientes > 0 && <p>Descendientes pendientes de comprobar: {resultado.descendientes_pendientes}. Usa Actualizar para conciliar sus estados.</p>}
           {resultado.estado==="confirmado" && resultado.pendiente_catalogo && <p>La copia aparecerá en el catálogo tras la sincronización. No la vuelvas a crear.</p>}
         </div>}
@@ -98,8 +102,8 @@ export default function PautajeAdministracionDialog({account, item, nivel, opera
       </div>
       <footer className="flex flex-wrap justify-end gap-2 border-t p-4">
         <button type="button" className={btn} disabled={busy} onClick={onClose}>{terminal?"Cerrar":"Cancelar"}</button>
-        {!terminal && !review && <button type="button" className={primary} disabled={busy} onClick={()=>ejecutar(false)}>{busy?"Validando…":"Validar con Meta"}</button>}
-        {!terminal && review && <button type="button" className={copia?primary:btn+" bg-red-700 text-white border-red-700"} disabled={busy || (!copia && frase!==frases.eliminar)} onClick={()=>ejecutar(true)}>{busy?"Procesando…":titulo}</button>}
+        {!terminal && !review && <button type="button" className={primary} disabled={busy} onClick={()=>ejecutar(false)}>{busy?"Validando…":"Volver a comprobar"}</button>}
+        {!terminal && review && <button type="button" className={copia?primary:btn+" bg-red-700 text-white border-red-700"} disabled={busy || (requiereFrase && frase!==frases.eliminar)} onClick={()=>ejecutar(true)}>{busy?"Procesando…":titulo}</button>}
       </footer>
     </section>
   </div>;

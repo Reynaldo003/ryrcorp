@@ -1737,6 +1737,15 @@ export default function Pautaje() {
           const row = { ...res.registro };
           for (const k of ["metricas", "periodo_metricas", "metricas_actualizadas_en"]) delete row[k];
           setter(rows => integrarRegistro(rows, account, row));
+          for (const hijo of res.descendientes_confirmados || []) {
+            if (String(hijo.registro?.cuenta_id) !== String(account.id)) continue;
+            const guardar = hijo.nivel === "conjunto" ? setConjuntos : hijo.nivel === "anuncio" ? setAnuncios : null;
+            if (guardar) {
+              const registro = {...hijo.registro};
+              for (const k of ["metricas", "periodo_metricas", "metricas_actualizadas_en"]) delete registro[k];
+              guardar(rows => integrarRegistro(rows, account, registro));
+            }
+          }
           if (nivel === "anuncio") setAnuncioReciente(prev => prev && String(prev.cuenta) === String(account.id) && String(prev.id) === String(row.meta_id) ? null : prev);
           setMensaje("Eliminación confirmada · Solicitud #" + res.solicitud + (res.descendientes_pendientes ? " · Descendientes pendientes de sincronizar: " + res.descendientes_pendientes : ""));
         } else if (operacion === "duplicar") {

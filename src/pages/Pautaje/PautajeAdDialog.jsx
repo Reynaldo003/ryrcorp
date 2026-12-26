@@ -522,6 +522,7 @@ export default function PautajeAdDialog({
   const claveConsulta = JSON.stringify([account?.id, adSetId, borrador]);
   useEffect(() => {
     turnoConsulta.current += 1;
+    consultaEnCurso.current = null;
     setDiagnostico(null);
     confirmacion.current?.close();
     setOperacion(null);
@@ -530,7 +531,6 @@ export default function PautajeAdDialog({
     setResultadoVideo(null);
     setAutorizaVideo(false);
   }, [open, claveConsulta, mediaFile]);
-  if (!open) return null;
   const page = identities.pages.find(p => String(p.id) === pageId);
   const informe = diagnostico?.clave === claveConsulta ? diagnostico : null;
   const plantillaHeredada = creativeMode==="creative" ? (informe?.plantillaInfo || selectedCreative?.plantilla_info) : null;
@@ -563,9 +563,9 @@ export default function PautajeAdDialog({
   const revisarMeta = async () => {
     const error = errorBorrador();
     if (error) { setFormError(error); return; }
-    if (informe?.cargando || consultaEnCurso.current === claveConsulta) return;
-    consultaEnCurso.current = claveConsulta;
+    if (informe?.cargando || consultaEnCurso.current?.clave === claveConsulta) return;
     const turno = ++turnoConsulta.current;
+    consultaEnCurso.current = {clave:claveConsulta, turno};
     const clave = claveConsulta;
     setFormError("");
     setDiagnostico({clave,cargando:true});
@@ -580,7 +580,7 @@ export default function PautajeAdDialog({
       setDiagnostico({clave,filas:result.comprobaciones,validar:true,ticket:result.ticket,bloqueo:result.bloqueo,plantillaInfo:result.plantilla_info});
     } catch {
       if (turno===turnoConsulta.current) setDiagnostico({clave,error:"No se completó la consulta. Revisa la instalación o los permisos y vuelve a intentar."});
-    } finally { if (consultaEnCurso.current===clave) consultaEnCurso.current=null; }
+    } finally { if (consultaEnCurso.current?.turno===turno) consultaEnCurso.current=null; }
   };
   const go = next => {
     setFormError("");
@@ -592,7 +592,6 @@ export default function PautajeAdDialog({
       if (error) {setStep(1);setFormError(error);return;}
     }
     setStep(next);
-    if (next===2 && ["post","creative"].includes(creativeMode) && !informe?.ticket && !informe?.cargando) revisarMeta();
   };
 
   const continuarLista = async (publicaciones, reiniciar = false) => {
@@ -776,10 +775,20 @@ export default function PautajeAdDialog({
     setCreativeMode("creative");
     setStep(1);
   };
-  const origenConfirmado = origenPreparado && origenPreparado.id===creativeId && origenPreparado.cuenta===String(account.id) && origenPreparado.conjunto===adSetId && origenPreparado.pagina===pageId ? origenPreparado : null;
+  const origenConfirmado = origenPreparado && origenPreparado.id===creativeId && origenPreparado.cuenta===String(account?.id) && origenPreparado.conjunto===adSetId && origenPreparado.pagina===pageId ? origenPreparado : null;
   const avisoLinea = creativeMode==="creative" ? advertirLinea(selectedCreative?.texto,informe?.filas) : "";
-  const permitido = (step===2) && ["creative","post"].includes(creativeMode) && informe?.validar &&
-    informe.ticket && !informe.filas.some(f=>f.estado==="error") && !operacion;
+  const requiereValidacion = open && step===2 && ["creative","post"].includes(creativeMode);
+  const errorRevision = requiereValidacion ? errorBorrador() : "";
+  const listoRevision = Boolean(requiereValidacion && !errorRevision && !uploadingMedia && !operacion);
+  useEffect(() => {
+    // También se alcanza la revisión al preparar un creativo; no solo mediante el botón Continuar.
+    // Un único intento automático por borrador: los errores requieren un reintento explícito.
+    if (!listoRevision || informe) return;
+    const inicio = setTimeout(() => { revisarMeta(); }, 0);
+    return () => clearTimeout(inicio);
+  }, [listoRevision, claveConsulta, informe]);
+  const permitido = listoRevision && informe?.validar &&
+    typeof informe.ticket==="string" && Boolean(informe.ticket) && !informe.filas.some(f=>f.estado==="error");
   const ocupado = operacion?.estado==="enviando";
   async function confirmarCreacion() {
     if (!permitido || enviando.current || errorBorrador()) return;
@@ -810,6 +819,7 @@ export default function PautajeAdDialog({
     event.preventDefault();
   };
 
+  if (!open) return null;
   return (
     <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-1 sm:p-4" role="presentation">
       <section
@@ -1288,14 +1298,16 @@ export default function PautajeAdDialog({
                   ...(requiereVinculo ? [["Archivo",mediaFile?.name],["Texto principal",primaryText],["Título",headline],["Descripción",description],["Llamada a la acción",CTA_OPTIONS.find(x=>x[0]===callToAction)?.[1]],["Instagram",opcionesIG.find(x=>String(x.id)===instagramActorId)?.username||"Por confirmar"]] : []),
                   ["Destino del conjunto",esTrafico ? "Sitio web" : esAlcance ? "Alcance" : nombreDestino(selectedAdSet?.tipo_destino)],
                   ...(destinoHeredado.includes("INSTAGRAM_DIRECT") && !requiereVinculo ? [["Instagram",opcionesIG[0]?.username ? "@"+opcionesIG[0].username+" · Publicación por confirmar" : identidad?.mensaje||"Por confirmar"]] : []),
-                  ["Estado previsto",status==="ACTIVE"?"Activo":"Pausado"],["Plantilla",creativeMode==="creative" ? (plantillaHeredada?.estado==="confirmada" ? "Heredada · confirmada en Meta" : plantillaHeredada?.estado==="no_devuelta" ? "Meta no devolvió una plantilla" : "Heredada · por confirmar") : usarPlantilla&&requiereVinculo?"Personalizada · pendiente de preparación":"Sin plantilla nueva"]
+                  ["Estado previsto",status==="ACTIVE"?"Activo":"Pausado"],["Plantilla",creativeMode==="creative" ? (plantillaHeredada?.estado==="confirmada" ? (origenConfirmado ? "Del creativo preparado · confirmada en Meta" : "Heredada · confirmada en Meta") : plantillaHeredada?.estado==="no_devuelta" ? "Meta no devolvió una plantilla" : "Heredada · por confirmar") : usarPlantilla&&requiereVinculo?"Personalizada · pendiente de preparación":"Sin plantilla nueva"]
                 ].map(([k,v])=><div key={k} className="grid gap-1 py-2 sm:grid-cols-3"><dt className="text-slate-500">{k}</dt><dd className="break-words font-medium sm:col-span-2">{v || "Sin confirmar"}</dd></div>)}
               </dl>
               <section hidden={Boolean(operacion)} aria-busy={Boolean(informe?.cargando)} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="font-bold text-[#131E5C]">Revisión final</h4>
-                  {["post","creative"].includes(creativeMode) && (!informe?.ticket || informe?.filas?.some(f=>f.estado==="error")) && <button type="button" disabled={Boolean(informe?.cargando || operacion || uploadingMedia)} onClick={revisarMeta} className="rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{informe?.cargando?"Validando…":"Validar anuncio con Meta"}</button>}
-                  {informe?.ticket && !informe.filas.some(f=>f.estado==="error") && <p className="text-sm text-emerald-800">Validación completada. Confirma la creación {status==="ACTIVE"?"activa":"en pausa"}. <button type="button" className="underline" disabled={ocupado} onClick={()=>setDiagnostico(null)}>Descartar validación</button></p>}
+                  {requiereValidacion && !informe && !listoRevision && <p role="status" className="text-sm text-slate-600">{errorRevision || "Preparando la revisión…"}</p>}
+                  {requiereValidacion && ((listoRevision && !informe) || informe?.cargando) && <p role="status" className="text-sm text-[#131E5C]">Validando anuncio automáticamente en Meta…</p>}
+                  {requiereValidacion && informe && !informe.cargando && !permitido && <button type="button" disabled={!listoRevision} onClick={()=>setDiagnostico(null)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold text-[#131E5C] disabled:opacity-50">Volver a comprobar</button>}
+                  {permitido && <p role="status" className="text-sm text-emerald-800">Validación completada. Confirma la creación {status==="ACTIVE"?"activa":"en pausa"}.</p>}
                 </div>
                 {creativeMode==="image" && <div className="space-y-3 rounded-xl border bg-white p-4">
                   <h4 className="font-bold text-[#131E5C]">Preparar creativo con imagen</h4>
@@ -1355,7 +1367,7 @@ export default function PautajeAdDialog({
                 <p className="mt-2 text-sm break-words">{selectedCreative.texto||"Sin texto disponible"}</p>
                 {origenConfirmado?.modo==="video" && mediaPreview ? <video src={mediaPreview} poster={vistaPortada || undefined} controls className="mx-auto mt-2 max-h-72 w-full rounded-lg bg-slate-950"/> : (selectedCreative.image_url||selectedCreative.thumbnail_url) && <img alt="Vista del creativo existente" className="mx-auto mt-2 max-h-64 rounded-lg object-contain" src={selectedCreative.image_url||selectedCreative.thumbnail_url}/>}
                 {plantillaHeredada?.estado==="confirmada" && <div className="mt-3 rounded-xl border bg-slate-50 p-3 text-sm">
-                  <p className="font-semibold text-[#131E5C]">Conversación heredada · confirmada en Meta</p>
+                  <p className="font-semibold text-[#131E5C]">{origenConfirmado ? "Conversación del creativo preparado" : "Conversación heredada"} · confirmada en Meta</p>
                   <p className="mt-2 whitespace-pre-wrap break-words">{plantillaHeredada.saludo}</p>
                   {(plantillaHeredada.preguntas || []).map((q,i)=><p key={i} className="mt-2 rounded-lg border bg-white p-2 text-xs break-words">{q}</p>)}
                   {plantillaHeredada.mensaje_prellenado && <p className="mt-2 rounded-lg border bg-white p-2 text-xs break-words">Mensaje prellenado: {plantillaHeredada.mensaje_prellenado}</p>}
@@ -1387,12 +1399,12 @@ export default function PautajeAdDialog({
             {operacion.estado==="bloqueado" && <button type="button" className="ml-3 underline" onClick={()=>{setOperacion(null);setDiagnostico(null);}}>Volver a comprobar</button>}
           </div>}
           <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 p-3">
-            {(<span className="mr-auto hidden items-center gap-2 text-xs text-slate-600 sm:flex"><LockKeyhole size={14}/> {uploadingMedia ? "Cargando activos" : (resultadoImagen || resultadoVideo) ? "Preparación de activos" : operacion ? "Creación en Meta" : permitido ? "Validado · listo para confirmar" : "Sin cargas ni cambios en Meta"}</span>)}
+            {(<span className="mr-auto hidden items-center gap-2 text-xs text-slate-600 sm:flex"><LockKeyhole size={14}/> {uploadingMedia ? (resultadoVideo?.estado==="procesando" ? "Meta está procesando el video" : resultadoVideo?.estado==="listo" ? "Preparando el creativo en Meta" : "Cargando activos en Meta") : operacion ? "Creación en Meta" : informe?.cargando || (listoRevision && !informe) ? "Validando automáticamente en Meta" : permitido ? "Validado · listo para confirmar" : origenConfirmado ? "Activos preparados en Meta · anuncio aún no creado" : (resultadoImagen || resultadoVideo) ? "Preparación de activos" : "Sin cargas ni cambios en Meta"}</span>)}
             <button type="button" onClick={onClose} disabled={saving || uploadingMedia || ocupado} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{operacion?"Cerrar":"Cancelar"}</button>
-            {(step < 2) ? <button type="button" key="next" onClick={() => go(step+1)} disabled={saving || uploadingMedia || ocupado} className="rounded-xl bg-[#131E5C] px-4 py-2.5 text-sm font-semibold text-white">{step ? (["post","creative"].includes(creativeMode) ? "Validar anuncio con Meta" : "Revisar contenido") : "Continuar"}</button> :
+            {(step < 2) ? <button type="button" key="next" onClick={() => go(step+1)} disabled={saving || uploadingMedia || ocupado} className="rounded-xl bg-[#131E5C] px-4 py-2.5 text-sm font-semibold text-white">{step ? "Revisar contenido" : "Continuar"}</button> :
             (["post","creative"].includes(creativeMode) && <button key="crear" type="button" onClick={()=>confirmacion.current?.showModal()} disabled={!permitido}
               className="rounded-xl bg-[#131E5C] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-45">
-              {ocupado?"Procesando…":operacion?.estado==="confirmado"?(status==="ACTIVE"?"Creado activo":"Creado en pausa"):["creative","post"].includes(creativeMode)?(status==="ACTIVE"?"Crear activo":"Crear en pausa"):"Preparar creativo"}
+              {ocupado?"Procesando…":informe?.cargando || (listoRevision && !informe)?"Validando…":operacion?.estado==="confirmado"?(status==="ACTIVE"?"Creado activo":"Creado en pausa"):["creative","post"].includes(creativeMode)?(status==="ACTIVE"?"Crear activo":"Crear en pausa"):"Preparar creativo"}
             </button>)}
           </footer>
         </form>
