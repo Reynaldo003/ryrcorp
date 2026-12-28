@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, BarChart3, CalendarDays, ChevronDown, Clock3, FileText, Headphones, List, Mic, Play, Plus, RefreshCw, Smile, Trash2, X } from "lucide-react";
+import { AudioLines, BarChart3, CalendarDays, ChevronDown, Clock3, FileText, Headphones, List, Mic, Play, Plus, RefreshCw, Smile, X } from "lucide-react";
 import { useAuth } from "../../auth/AuthContext";
 import { apiEncuestasVoz } from "../../lib/apiEncuestasVoz";
 
@@ -190,19 +190,15 @@ function Detalle({ id, revision, estado, actualizado, onCambio }) {
 
   const { encuesta } = resultado;
   const { analisis } = encuesta;
-  async function ejecutarAccion(tipo) {
-    const eliminar = tipo === "eliminar";
-    if (eliminar && !window.confirm("¿Eliminar la encuesta completa? Se borrarán el registro, el audio, la transcripción y el análisis. Esta acción no se puede deshacer.")) return;
-    setAccion(tipo);
+  async function regenerarAnalisis() {
+    setAccion("regenerar");
     setErrorAccion("");
     setAvisoAccion("");
     try {
-      await apiEncuestasVoz[tipo](id);
-      if (!eliminar) {
-        setResultado({ revision, encuesta: { ...encuesta, estado_analisis: "pendiente", analisis: null } });
-        setAvisoAccion("Análisis en cola. El resultado aparecerá aquí cuando termine.");
-      }
-      onCambio(id, tipo);
+      await apiEncuestasVoz.regenerar(id);
+      setResultado({ revision, encuesta: { ...encuesta, estado_analisis: "pendiente", analisis: null } });
+      setAvisoAccion("Análisis en cola. El resultado aparecerá aquí cuando termine.");
+      onCambio(id);
     } catch (error) {
       const mensajes = {
         403: "No tienes permiso para realizar esta acción.",
@@ -210,8 +206,7 @@ function Detalle({ id, revision, estado, actualizado, onCambio }) {
         405: "La acción todavía no está habilitada en el servidor.",
         409: "El análisis está en curso. Espera a que termine.",
       };
-      setErrorAccion(mensajes[error.status] ||
-        (eliminar ? "No se pudo eliminar la encuesta." : "No se pudo volver a programar el análisis."));
+      setErrorAccion(mensajes[error.status] || "No se pudo volver a programar el análisis.");
     } finally {
       setAccion("");
     }
@@ -232,12 +227,9 @@ function Detalle({ id, revision, estado, actualizado, onCambio }) {
       ) : <p role="status" className="text-sm text-slate-600">Esta respuesta no tiene grabación.</p>}
       {hasAnyPermission(["USUARIOS_ADMIN"]) && (
         <div className="flex flex-wrap gap-2">
-          {estado === "error" && <button type="button" className={boton} onClick={() => ejecutarAccion("regenerar")} disabled={Boolean(accion)}>
+          {estado === "error" && <button type="button" className={boton} onClick={regenerarAnalisis} disabled={Boolean(accion)}>
             <RefreshCw size={16} aria-hidden="true" /> {accion === "regenerar" ? "Programando…" : "Regenerar análisis"}
           </button>}
-          <button type="button" className={`${boton} text-red-700`} onClick={() => ejecutarAccion("eliminar")} disabled={Boolean(accion)}>
-            <Trash2 size={16} aria-hidden="true" /> {accion === "eliminar" ? "Eliminando…" : "Eliminar encuesta"}
-          </button>
           {errorAccion && <p role="alert" className="w-full text-sm text-red-700">{errorAccion}</p>}
           {avisoAccion && estado === "pendiente" && <p role="status" className="w-full text-sm text-slate-600">{avisoAccion}</p>}
         </div>
@@ -342,12 +334,10 @@ export default function EncuestasVoz() {
   const visibles = verTodas ? filtradas : filtradas.slice(0, 5);
   const seleccionada = seleccion !== false && (filas.find((fila) => fila.id_encuesta_voz === seleccion) || filtradas[0]);
   const id = seleccionada?.id_encuesta_voz;
-  function actualizarRespuesta(idActualizado, tipo) {
+  function actualizarRespuesta(idActualizado) {
     setResultado((actual) => ({
       ...actual,
-      filas: tipo === "eliminar"
-        ? actual.filas.filter((fila) => fila.id_encuesta_voz !== idActualizado)
-        : actual.filas.map((fila) => fila.id_encuesta_voz === idActualizado
+      filas: actual.filas.map((fila) => fila.id_encuesta_voz === idActualizado
           ? { ...fila, estado_analisis: "pendiente", analisis: null }
           : fila),
     }));

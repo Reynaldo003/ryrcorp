@@ -6,7 +6,6 @@ const privateRequest = { retryWithoutAuth: false };
 export const apiEncuestasVoz = {
   listar: () => http(base, privateRequest),
   detalle: (id) => http(`${base}${id}/`, privateRequest),
-  eliminar: (id) => http(`${base}${id}/`, { ...privateRequest, method: "DELETE" }),
   regenerar: (id) => http(`${base}${id}/regenerar-analisis/`, { ...privateRequest, method: "POST" }),
   async audio(id, signal) {
     const token = getAccessToken();
