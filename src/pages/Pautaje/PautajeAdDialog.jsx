@@ -1,6 +1,6 @@
 import { nombreDestino } from "./utilidades";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, CalendarDays, ExternalLink, Image as ImageIcon, LockKeyhole, RefreshCw, Search, X } from "lucide-react";
+import { AlertCircle, CalendarDays, ExternalLink, Image as ImageIcon, LockKeyhole, RefreshCw, Settings, Search, X } from "lucide-react";
 import { http } from "../../lib/apiClient";
 
 function advertirLinea(texto, filas) {
@@ -187,7 +187,6 @@ export default function PautajeAdDialog({
   const [mediaPreview, setMediaPreview] = useState("");
   const [uploadingMedia, setUploadingMedia] = useState(false);
   const [resultadoImagen, setResultadoImagen] = useState(null);
-  const [autorizaImagen, setAutorizaImagen] = useState(false);
   const cargaImagen = useRef(false);
   const [portadaVideo,setPortadaVideo]=useState(null);
   const [vistaPortada,setVistaPortada]=useState("");
@@ -197,7 +196,6 @@ export default function PautajeAdDialog({
     return ()=>{if(url) URL.revokeObjectURL(url);};
   },[portadaVideo]);
   const [resultadoVideo,setResultadoVideo]=useState(null);
-  const [autorizaVideo,setAutorizaVideo]=useState(false);
   const [primaryText, setPrimaryText] = useState("");
   const [headline, setHeadline] = useState("");
   const [description, setDescription] = useState("");
@@ -526,10 +524,10 @@ export default function PautajeAdDialog({
     setDiagnostico(null);
     confirmacion.current?.close();
     setOperacion(null);
-    setAutorizaImagen(false);
+
     setResultadoImagen(null);
     setResultadoVideo(null);
-    setAutorizaVideo(false);
+
   }, [open, claveConsulta, mediaFile]);
   const page = identities.pages.find(p => String(p.id) === pageId);
   const informe = diagnostico?.clave === claveConsulta ? diagnostico : null;
@@ -592,6 +590,12 @@ export default function PautajeAdDialog({
       if (error) {setStep(1);setFormError(error);return;}
     }
     setStep(next);
+    // Entrar explícitamente en Revisión autoriza preparar los activos,
+    // no crear el anuncio. No disparar escrituras desde un efecto de React.
+    if (next===2 && step!==2 && !cargaImagen.current) {
+      if (creativeMode==="image" && !resultadoImagen) prepararImagenMeta();
+      if (creativeMode==="video" && !resultadoVideo) operarVideo("preparar_video");
+    }
   };
 
   const continuarLista = async (publicaciones, reiniciar = false) => {
@@ -666,7 +670,7 @@ export default function PautajeAdDialog({
       if (error) throw Error(error);
       setPortadaVideo(file);
       setResultadoVideo(null);
-      setAutorizaVideo(false);
+
       setFormError("");
     } catch {
       setFormError("No se pudo obtener el fotograma. Reproduce o pausa el video y vuelve a intentar; también puedes elegir una imagen.");
@@ -691,11 +695,11 @@ export default function PautajeAdDialog({
   const admiteImagen = creativeMode==="image" && admiteMultimedia;
   const listaImagen = admiteImagen && Boolean(headline.trim()) && plantillaCompleta && callToAction==="WHATSAPP_MESSAGE";
   async function prepararImagenMeta() {
-    if (!listaImagen || !autorizaImagen || cargaImagen.current || resultadoImagen || errorBorrador()) return;
+    if (!listaImagen || cargaImagen.current || resultadoImagen || errorBorrador()) return;
     cargaImagen.current=true;
     setUploadingMedia(true);
     setFormError("");
-    setAutorizaImagen(false);
+
     try {
       const form=new FormData();
       form.append("preparar_imagen","true");
@@ -718,11 +722,11 @@ export default function PautajeAdDialog({
   const listaVideo = admiteVideo && Boolean(headline.trim()) && plantillaCompleta && callToAction==="WHATSAPP_MESSAGE";
   async function operarVideo(accion) {
     if (!listaVideo || errorBorrador() || cargaImagen.current) return;
-    if (accion==="preparar_video" && (!autorizaVideo || !portadaVideo || !mediaFile)) return;
+    if (accion==="preparar_video" && (!portadaVideo || !mediaFile || resultadoVideo)) return;
     if (accion==="finalizar_video" && resultadoVideo?.estado!=="listo") return;
     cargaImagen.current=true;
     setUploadingMedia(true);
-    setAutorizaVideo(false);
+
     setFormError("");
     let reciboSeguro=resultadoVideo?.recibo || "";
     try {
@@ -743,10 +747,10 @@ export default function PautajeAdDialog({
       let r=comprobar(await http(url,opt),accion);
       reciboSeguro=r.recibo || reciboSeguro;
       setResultadoVideo(r);
-      // Consultar solo seis veces como máximo; si tarda, queda disponible Continuar.
+      // Espera acotada. Nunca volver a subir el video durante el procesamiento.
       if (accion==="preparar_video" || (accion==="consultar_video" && resultadoVideo?.estado==="procesando")) {
-        for (let i=0; i<6 && r.estado==="procesando" && /^[a-f0-9]{64}$/.test(r.recibo || ""); i++) {
-          await new Promise(resolve=>setTimeout(resolve,4000));
+        for (let i=0; i<12 && r.estado==="procesando" && /^[a-f0-9]{64}$/.test(r.recibo || ""); i++) {
+          await new Promise(resolve=>setTimeout(resolve,5000));
           r=comprobar(await http(url,{method:"POST",retryWithoutAuth:false,headers:{"Content-Type":"application/json"},
             body:JSON.stringify({consultar_video:true,borrador,recibo:r.recibo})}),"consultar_video");
           reciboSeguro=r.recibo || reciboSeguro;
@@ -780,6 +784,14 @@ export default function PautajeAdDialog({
   const requiereValidacion = open && step===2 && ["creative","post"].includes(creativeMode);
   const errorRevision = requiereValidacion ? errorBorrador() : "";
   const listoRevision = Boolean(requiereValidacion && !errorRevision && !uploadingMedia && !operacion);
+  const progresoVideo = resultadoVideo?.estado==="procesando" && Number.isInteger(resultadoVideo.progreso)
+    && resultadoVideo.progreso>0 && resultadoVideo.progreso<100 ? resultadoVideo.progreso : null;
+  const validandoVideo = origenConfirmado?.modo==="video" && listoRevision && (!informe || informe.cargando);
+  const preparandoVideo = (step===2 && creativeMode==="video" && (uploadingMedia || resultadoVideo?.estado==="procesando")) || validandoVideo;
+  const actividadVideo = uploadingMedia || validandoVideo;
+  const faseVideo = validandoVideo ? "Validando anuncio en Meta" : resultadoVideo?.estado==="procesando" ? "Meta está procesando el video"
+    : resultadoVideo?.estado==="listo" ? "Preparando creativo en Meta" : "Cargando video y portada";
+
   useEffect(() => {
     // También se alcanza la revisión al preparar un creativo; no solo mediante el botón Continuar.
     // Un único intento automático por borrador: los errores requieren un reintento explícito.
@@ -844,9 +856,24 @@ export default function PautajeAdDialog({
             aria-current={step === i ? "step" : undefined}
             className={`border-b-2 py-3 text-xs font-semibold sm:text-sm ${step === i ? "border-[#131E5C] bg-blue-50 text-[#131E5C]" : "border-transparent text-slate-600 hover:bg-slate-50"}`}>{i+1}. {label}</button>)}
         </nav>)}
-        <form inert={Boolean(uploadingMedia || ocupado)} noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
+        {preparandoVideo && <div className="shrink-0 border-b border-blue-100 bg-blue-50 px-5 py-3 text-sm text-[#131E5C] flex flex-wrap items-center gap-4" role="status" aria-live="polite">
+          <div aria-hidden="true" className="relative h-11 w-14 shrink-0">
+            <Settings size={34} strokeWidth={1.8} className={"absolute left-0 top-0 "+(actividadVideo?"motion-safe:animate-spin":"") } style={{animationDuration:"3s"}}/>
+            <Settings size={23} strokeWidth={1.8} className={"absolute bottom-0 right-0 text-[#526999] "+(actividadVideo?"motion-safe:animate-spin":"")} style={{animationDuration:"2s",animationDirection:"reverse"}}/>
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold">{faseVideo}{actividadVideo?"…":""}</span>
+              {!validandoVideo && progresoVideo!==null && <span className="tabular-nums rounded-full bg-white px-2 py-0.5 text-xs">{progresoVideo}%</span>}
+            </div>
+            <p className="mt-1 text-xs text-slate-600">{actividadVideo?"Puedes consultar el resumen. El anuncio aún no se crea.":"La carga ya está registrada. Continúa sin volver a subir el archivo."}</p>
+          </div>
+          {!actividadVideo && <button type="button" onClick={()=>operarVideo("consultar_video")} className="shrink-0 rounded-lg border border-[#131E5C] bg-white px-3 py-1.5 text-xs font-semibold">Continuar preparación</button>}
+        </div>}
+        <form noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-slate-50 p-3 sm:p-5"
             ref={node => { if (node && node.dataset.view !== String(step)) { node.scrollTop = 0; node.dataset.view = String(step); } }}>
+          <div inert={Boolean(uploadingMedia || ocupado)}>
           <div data-step="0" hidden={step !== 0}>
           <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4">
           <div>
@@ -1174,45 +1201,24 @@ export default function PautajeAdDialog({
                           <p className="text-sm font-semibold text-slate-700">Portada del video</p>
                           {mediaFile && <button type="button" disabled={uploadingMedia} onClick={capturarPortada} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold text-[#131E5C]">Usar fotograma actual</button>}
                         </div>
-                        {vistaPortada && <img src={vistaPortada} alt="Portada seleccionada" className="mx-auto max-h-48 rounded-lg object-contain"/>}
-
-                        <label className={`block rounded-xl border border-slate-300 bg-slate-50 p-4 focus-within:ring-2 focus-within:ring-[#131E5C] ${uploadingMedia ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-[#131E5C]"}`}>
-
-                          <input
-                            type="file"
-                            accept=".jpg,.jpeg,.png,image/jpeg,image/png"
-                            disabled={uploadingMedia}
+                        <label className={`flex flex-wrap items-center gap-3 rounded-xl border border-slate-300 bg-slate-50 p-3 focus-within:ring-2 focus-within:ring-[#131E5C] ${uploadingMedia ? "cursor-not-allowed opacity-50" : "cursor-pointer hover:border-[#131E5C]"}`}>
+                          <input type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png" disabled={uploadingMedia}
                             onChange={e=>{
                               const file=e.target.files?.[0]||null;
-                              const error=file ? errorMedio(file,"image") : "";
+                              if(!file) return;
+                              const error=errorMedio(file,"image");
                               setFormError(error);
                               setPortadaVideo(error ? null : file);
                               setResultadoVideo(null);
-                              setAutorizaVideo(false);
-                            }}
-                            className="sr-only"
-                          />
-
-                          <span className="flex items-center gap-3">
-                            <span className="rounded-xl bg-slate-200 p-3 text-[#131E5C]">
-                              <ImageIcon size={24}/>
-                            </span>
-
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate font-semibold text-slate-800">
-                                {portadaVideo?.name || "Seleccionar una portada"}
-                              </span>
-                              <span className="block text-xs text-slate-500">
-                                {destinoHeredado.includes("INSTAGRAM_DIRECT") ? "JPG o PNG · más de 500 px de ancho" : "JPG o PNG"}
-                              </span>
-                            </span>
+                              e.target.value="";
+                            }} className="sr-only"/>
+                          {vistaPortada ? <img src={vistaPortada} alt="Portada seleccionada" className="h-11 w-14 shrink-0 rounded-md object-cover"/> :
+                            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-slate-200 text-[#131E5C]"><ImageIcon size={18}/></span>}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm text-slate-700">{portadaVideo?.name || "Ninguna portada seleccionada"}</span>
+                            <span className="block text-xs text-slate-500">{destinoHeredado.includes("INSTAGRAM_DIRECT") ? "JPG o PNG · más de 500 px de ancho" : "JPG o PNG"}</span>
                           </span>
-
-                          <span className="mt-3 flex items-center justify-center gap-2 rounded-xl bg-[#131E5C] px-4 py-3 text-sm font-bold text-white">
-                            <ImageIcon size={18}/>
-                            {portadaVideo ? "Cambiar imagen" : "Seleccionar imagen"}
-                          </span>
-
+                          <span className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-[#131E5C]">{portadaVideo?"Cambiar imagen":"Seleccionar imagen"}</span>
                         </label>
                       </div>
                   )}
@@ -1314,12 +1320,11 @@ export default function PautajeAdDialog({
                   <p className="text-xs text-slate-600">Carga la imagen a la cuenta y crea un creativo en Meta. Todavía no se crea el anuncio.</p>
                   {destinoHeredado==="MESSAGING_INSTAGRAM_DIRECT_WHATSAPP" && <p className="text-xs text-slate-600">Se verificara el Instagram vinculado a la pagina antes de cargar y se configuraran ambos destinos.</p>}
                   {!listaImagen && <p className="text-xs text-amber-800">Completa el título, el botón Enviar WhatsApp y la plantilla si se personaliza. Django comprobará los activos al preparar la imagen.</p>}
-                  {listaImagen && !resultadoImagen && <><label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={autorizaImagen} disabled={uploadingMedia} onChange={e=>setAutorizaImagen(e.target.checked)}/> Autorizo cargar esta imagen y crear el creativo en esta cuenta.</label>
-                  <button type="button" onClick={prepararImagenMeta} disabled={!autorizaImagen || uploadingMedia} className="rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-bold text-white disabled:opacity-45">{uploadingMedia?"Preparando en Meta…":"Cargar imagen y preparar creativo"}</button></>}
+                  {listaImagen && !resultadoImagen && <p role="status" className="text-sm text-[#131E5C]">{uploadingMedia?"Cargando imagen y preparando el creativo automáticamente…":"Iniciando preparación…"}</p>}
                   {resultadoImagen && <div role="status" className="space-y-2 text-sm"><p>{resultadoImagen.mensaje}</p>
                     {resultadoImagen.creativo_id && <><p className="font-bold">ID {resultadoImagen.creativo_id}</p>
                     {resultadoImagen.estado==="preparado" && <button type="button" className="rounded-xl bg-[#131E5C] px-4 py-2 text-white" onClick={()=>{usarCreativoPreparado(resultadoImagen.creativo_id);}}>Usar este creativo</button>}</>}
-                    {resultadoImagen.estado==="bloqueado" && <button type="button" className="underline" onClick={()=>setResultadoImagen(null)}>Corregir preparación</button>}
+                    {resultadoImagen.estado==="bloqueado" && <button type="button" className="underline" onClick={()=>{setResultadoImagen(null);go(1);}}>Corregir preparación</button>}
                   </div>}
                 </div>}
                 {creativeMode==="video" && <div className="rounded-xl border border-slate-300 p-4 space-y-3">
@@ -1333,8 +1338,8 @@ export default function PautajeAdDialog({
                         <span>Portada: {portadaVideo?.name || "Sin seleccionar"}</span>
                         <button type="button" disabled={uploadingMedia} className="ml-auto underline text-[#131E5C]" onClick={()=>go(1)}>Editar en Creativo</button>
                       </div>
-                      <label className="flex items-start gap-2 text-sm"><input type="checkbox" checked={autorizaVideo} disabled={uploadingMedia} onChange={e=>setAutorizaVideo(e.target.checked)}/> Autorizo cargar video y portada y preparar el creativo en esta cuenta. Una reserva previa solo puede reutilizar los mismos archivos.</label>
-                      <button type="button" disabled={!autorizaVideo||!portadaVideo||uploadingMedia} onClick={()=>operarVideo("preparar_video")} className="rounded-xl bg-[#131E5C] px-4 py-2 text-sm font-bold text-white disabled:opacity-45">Cargar video y portada</button>
+                      {!resultadoVideo && <p role="status" className="text-sm text-[#131E5C]">{uploadingMedia?"Cargando video y portada automáticamente…":"Iniciando preparación…"}</p>}
+                      {resultadoVideo && <button type="button" disabled={uploadingMedia} onClick={()=>{setResultadoVideo(null);go(1);}} className="text-sm underline text-[#131E5C]">Corregir preparación</button>}
                     </>}
                     {resultadoVideo && <div role="status" className="space-y-2 text-sm"><p>{resultadoVideo.mensaje}</p>
                       {resultadoVideo.video_id && <p>Video ID {resultadoVideo.video_id}</p>}
@@ -1384,9 +1389,11 @@ export default function PautajeAdDialog({
             </section>
           )}
           </div>
+          </div>
           {saveError && <p role="alert" className="max-h-24 overflow-auto bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
 
 
+          {step===1 && requiereVinculo && <p className="shrink-0 border-t border-slate-100 bg-slate-50 px-4 py-2 text-xs text-slate-600">Al pasar a Revisión se cargará el medio y se preparará el creativo en Meta. El anuncio todavía no se crea.</p>}
           {formError && (
             <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -1398,10 +1405,10 @@ export default function PautajeAdDialog({
             {operacion.mensaje} {operacion.meta_id && " · ID "+operacion.meta_id}
             {operacion.estado==="bloqueado" && <button type="button" className="ml-3 underline" onClick={()=>{setOperacion(null);setDiagnostico(null);}}>Volver a comprobar</button>}
           </div>}
-          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 p-3">
-            {(<span className="mr-auto hidden items-center gap-2 text-xs text-slate-600 sm:flex"><LockKeyhole size={14}/> {uploadingMedia ? (resultadoVideo?.estado==="procesando" ? "Meta está procesando el video" : resultadoVideo?.estado==="listo" ? "Preparando el creativo en Meta" : "Cargando activos en Meta") : operacion ? "Creación en Meta" : informe?.cargando || (listoRevision && !informe) ? "Validando automáticamente en Meta" : permitido ? "Validado · listo para confirmar" : origenConfirmado ? "Activos preparados en Meta · anuncio aún no creado" : (resultadoImagen || resultadoVideo) ? "Preparación de activos" : "Sin cargas ni cambios en Meta"}</span>)}
+          <footer inert={Boolean(uploadingMedia || ocupado)} className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-slate-200 p-3">
+            {(<span className="mr-auto hidden items-center gap-2 text-xs text-slate-600 sm:flex"><LockKeyhole size={14}/> {uploadingMedia ? (resultadoVideo?.estado==="procesando" ? "Meta está procesando el video" : resultadoVideo?.estado==="listo" ? "Preparando el creativo en Meta" : "Cargando activos en Meta") : operacion ? "Creación en Meta" : informe?.cargando || (listoRevision && !informe) ? "Validando automáticamente en Meta" : permitido ? "Validado · listo para confirmar" : origenConfirmado ? "Activos preparados en Meta · anuncio aún no creado" : (resultadoImagen || resultadoVideo) ? "Preparación de activos" : step===1 && requiereVinculo ? "Al revisar se cargarán los activos, sin crear el anuncio" : "Sin cargas ni cambios en Meta"}</span>)}
             <button type="button" onClick={onClose} disabled={saving || uploadingMedia || ocupado} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{operacion?"Cerrar":"Cancelar"}</button>
-            {(step < 2) ? <button type="button" key="next" onClick={() => go(step+1)} disabled={saving || uploadingMedia || ocupado} className="rounded-xl bg-[#131E5C] px-4 py-2.5 text-sm font-semibold text-white">{step ? "Revisar contenido" : "Continuar"}</button> :
+            {(step < 2) ? <button type="button" key="next" onClick={() => go(step+1)} disabled={saving || uploadingMedia || ocupado} className="rounded-xl bg-[#131E5C] px-4 py-2.5 text-sm font-semibold text-white">{step ? (requiereVinculo ? "Preparar y revisar" : "Revisar contenido") : "Continuar"}</button> :
             (["post","creative"].includes(creativeMode) && <button key="crear" type="button" onClick={()=>confirmacion.current?.showModal()} disabled={!permitido}
               className="rounded-xl bg-[#131E5C] px-5 py-2.5 text-sm font-bold text-white disabled:opacity-45">
               {ocupado?"Procesando…":informe?.cargando || (listoRevision && !informe)?"Validando…":operacion?.estado==="confirmado"?(status==="ACTIVE"?"Creado activo":"Creado en pausa"):["creative","post"].includes(creativeMode)?(status==="ACTIVE"?"Crear activo":"Crear en pausa"):"Preparar creativo"}

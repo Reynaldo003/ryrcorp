@@ -1,3 +1,4 @@
+import { EdadSeleccion, RadioCiudad, radioValido, useBusquedaSegmentacion } from "./PautajeSegmentacion";
 import { canales, alternarCanal, opcionesMensajeria } from "./utilidades";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { http } from "../../lib/apiClient";
@@ -103,7 +104,7 @@ function readLocations(targeting = {}) {
     if (item?.key) locations.push({ ...item, key: String(item.key), type: "region", name: item.name || item.key });
   });
   (geo.cities || []).forEach((item) => {
-    if (item?.key) locations.push({ ...item, key: String(item.key), type: "city", name: item.name || item.key });
+    if (item?.key) locations.push({ ...item, key: String(item.key), type: "city", name: item.name || item.key, ...(item.radius == null ? {distance_unit: ""} : {}) });
   });
   return locations.filter((item, index, all) => (
     all.findIndex((candidate) => candidate.type === item.type && candidate.key === item.key) === index
@@ -125,8 +126,8 @@ function buildTargeting(base, locations, ageMin, ageMax, gender, interests) {
   const regions = locations.filter((item) => item.type === "region").map((item) => ({ key: item.key }));
   const cities = locations.filter((item) => item.type === "city").map((item) => ({
     key: item.key,
-    ...(item.radius ? { radius: item.radius } : {}),
-    ...(item.distance_unit ? { distance_unit: item.distance_unit } : {}),
+    ...(item.distance_unit && item.radius !== undefined && item.radius !== "" ?
+      { radius: Number(item.radius), distance_unit: item.distance_unit } : {}),
   }));
 
   if (countries.length) geo.countries = countries;
@@ -460,19 +461,16 @@ export default function PautajeAdSetDialog({
   const [advantage, setAdvantage] = useState("0");
   const [selectedLocations, setSelectedLocations] = useState([]);
   const [locationQuery, setLocationQuery] = useState("");
-  const [locationResults, setLocationResults] = useState([]);
-  const [locationLoading, setLocationLoading] = useState(false);
-  const [locationError, setLocationError] = useState("");
+  const { resultados: locationResults, cargando: locationLoading, error: locationError, reintentar: reintentarUbicaciones } = useBusquedaSegmentacion(account?.id, "ubicacion", locationQuery, open);
   const [ageMin, setAgeMin] = useState("");
   const [ageMax, setAgeMax] = useState("");
   const [gender, setGender] = useState("all");
   const [interestQuery, setInterestQuery] = useState("");
-  const [interestResults, setInterestResults] = useState([]);
-  const [interestLoading, setInterestLoading] = useState(false);
-  const [interestError, setInterestError] = useState("");
+  const { resultados: interestResults, cargando: interestLoading, error: interestError, reintentar: reintentarIntereses } = useBusquedaSegmentacion(account?.id, "interes", interestQuery, open);
   const [selectedInterests, setSelectedInterests] = useState([]);
 
   const [pages, setPages] = useState([]);
+  const [pagesCuenta, setPagesCuenta] = useState("");
   const [pageSearch, setPageSearch] = useState("");
   const [pagesLoading, setPagesLoading] = useState(false);
   const [pagesError, setPagesError] = useState("");
@@ -576,11 +574,7 @@ export default function PautajeAdSetDialog({
     setGender(initialGenders.includes(1) && !initialGenders.includes(2) ? "male" : initialGenders.includes(2) && !initialGenders.includes(1) ? "female" : "all");
     setSelectedInterests(readInterests(initialTargeting));
     setLocationQuery("");
-    setLocationResults([]);
-    setLocationError("");
     setInterestQuery("");
-    setInterestResults([]);
-    setInterestError("");
     setPageSearch("");
     setPromotedPageId(String(adSet?.objeto_promocionado?.page_id || ""));
     setFormError("");
@@ -612,6 +606,7 @@ export default function PautajeAdSetDialog({
     if (!open || !account?.id) return undefined;
     let active = true;
     setPages([]);
+    setPagesCuenta("");
     setPagesLoading(true);
     setPagesError("");
     setPagesWarning("");
@@ -619,7 +614,9 @@ export default function PautajeAdSetDialog({
     http(`${API}/cuentas/${account.id}/identidades/`)
       .then((payload) => {
         if (!active) return;
-        setPages(Array.isArray(payload?.pages) ? payload.pages : []);
+        const visibles = Array.isArray(payload?.pages) ? payload.pages : [];
+        setPages(visibles);
+        setPagesCuenta(String(account.id));
         setPagesWarning(String(payload?.advertencia_paginas || ""));
         setPagesSource(String(payload?.fuente_paginas || ""));
       })
@@ -633,72 +630,24 @@ export default function PautajeAdSetDialog({
   }, [open, account?.id]);
 
   useEffect(() => {
-    const query = locationQuery.trim();
-    if (!open || !account?.id || query.length < 2) {
-      setLocationResults([]);
-      setLocationLoading(false);
-      setLocationError("");
-      return undefined;
+    if (open && pagesCuenta === String(account?.id) && pages.length === 1 && pages[0]?.id && !promotedPageId) {
+      setPromotedPageId(String(pages[0].id));
     }
-    let active = true;
-    const timer = window.setTimeout(() => {
-      setLocationLoading(true);
-      setLocationError("");
-      http(`${API}/cuentas/${account.id}/segmentacion/buscar/?tipo=ubicacion&q=${encodeURIComponent(query)}`)
-        .then((payload) => {
-          if (active) setLocationResults(Array.isArray(payload?.resultados) ? payload.resultados : []);
-        })
-        .catch((error) => {
-          if (active) setLocationError(mensajeErrorApi(error, "No fue posible buscar ubicaciones en Meta."));
-        })
-        .finally(() => {
-          if (active) setLocationLoading(false);
-        });
-    }, 450);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [open, account?.id, locationQuery]);
-
-  useEffect(() => {
-    const query = interestQuery.trim();
-    if (!open || !account?.id || query.length < 2) {
-      setInterestResults([]);
-      setInterestLoading(false);
-      setInterestError("");
-      return undefined;
-    }
-    let active = true;
-    const timer = window.setTimeout(() => {
-      setInterestLoading(true);
-      setInterestError("");
-      http(`${API}/cuentas/${account.id}/segmentacion/buscar/?tipo=interes&q=${encodeURIComponent(query)}`)
-        .then((payload) => {
-          if (active) setInterestResults(Array.isArray(payload?.resultados) ? payload.resultados : []);
-        })
-        .catch((error) => {
-          if (active) setInterestError(mensajeErrorApi(error, "No fue posible buscar intereses en Meta."));
-        })
-        .finally(() => {
-          if (active) setInterestLoading(false);
-        });
-    }, 450);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [open, account?.id, interestQuery]);
+  }, [open, account?.id, pagesCuenta, pages, promotedPageId]);
 
   const [directorio, setDirectorio] = useState(null);
   const [seleccionLocal, setSeleccionLocal] = useState("");
+  const [consultaDirectorio, setConsultaDirectorio] = useState(0);
   const mensajes = opcionesMensajeria.some(([id]) => id === destinationType);
   const usaWA = mensajes && destinationType.includes("WHATSAPP");
   const usaIG = mensajes && destinationType.includes("INSTAGRAM_DIRECT");
-  const pedirLineas = usaWA && Boolean(promotedPageId);
-  const consultarCanales = usaIG || pedirLineas;
+  // La página única se resuelve al abrir. Anticipar el directorio mientras
+  // se rellenan General y Audiencia; no esperar a que se elija WhatsApp.
+  const paginaVisible = pagesCuenta === String(account?.id) && pages.some(page => String(page.id) === promotedPageId);
+  const pedirLineas = paginaVisible && !perfilEspecial;
+  const consultarCanales = paginaVisible && (pedirLineas || usaIG);
   const conjuntoConsulta = ("");
-  const claveDirectorio = JSON.stringify([account?.id, campaignId, promotedPageId, pedirLineas, conjuntoConsulta]);
+  const claveDirectorio = JSON.stringify([account?.id, promotedPageId, pedirLineas, conjuntoConsulta, consultaDirectorio]);
   const datosCanal = directorio?.clave === claveDirectorio ? directorio : null;
   const lineas = datosCanal?.lineas || [];
   const destinoWA = datosCanal?.destino;
@@ -741,7 +690,7 @@ export default function PautajeAdSetDialog({
       if (vigente) setDirectorio({ clave: claveDirectorio, instagram: "Consulta no disponible", avisos: ["No se pudieron consultar las identidades."] });
     });
     return () => { vigente = false; };
-  }, [open, account?.id, promotedPageId, pedirLineas, consultarCanales, conjuntoConsulta, claveDirectorio, campaignId, adSet?.meta_id]);
+  }, [open, account?.id, promotedPageId, pedirLineas, consultarCanales, conjuntoConsulta, claveDirectorio]);
 
   if (!open) return null;
 
@@ -760,7 +709,6 @@ export default function PautajeAdSetDialog({
         : [...current, next]
     ));
     setLocationQuery("");
-    setLocationResults([]);
   };
 
   const addInterest = (item) => {
@@ -770,7 +718,6 @@ export default function PautajeAdSetDialog({
       current.some((candidate) => candidate.id === next.id) ? current : [...current, next]
     ));
     setInterestQuery("");
-    setInterestResults([]);
   };
 
   const entrega = prepararUbicaciones(targetingBase, ubicaciones);
@@ -820,6 +767,9 @@ export default function PautajeAdSetDialog({
       setPanel(1);
       setFormError("Agrega al menos una ubicación para definir dónde se mostrará el anuncio.");
       return;
+    }
+    if (selectedLocations.some(item => item.type === "city" && !radioValido(item.radius, item.distance_unit))) {
+      setPanel(1); setFormError("Revisa el radio de cada ciudad."); return;
     }
     if ((ageMin === "") !== (ageMax === "")) {
       setPanel(1);
@@ -922,8 +872,8 @@ export default function PautajeAdSetDialog({
   };
 
   const genderLabel = gender === "male" ? "Hombres" : gender === "female" ? "Mujeres" : "Todos";
-  const ageLabel = ageMin && ageMax ? `${ageMin}–${ageMax} años` : ageMin ? `Desde ${ageMin} años` : ageMax ? `Hasta ${ageMax} años` : "Sin filtro de edad";
-  const zonas = selectedLocations.map(locationLabel).join(", ") || (hasUnlistedGeo ? "Zonas avanzadas" : "Sin zona seleccionada");
+  const ageLabel = ageMin && ageMax ? `${ageMin}–${Number(ageMax) === 65 ? "65+" : ageMax} años` : ageMin ? `Desde ${ageMin} años` : ageMax ? `Hasta ${Number(ageMax) === 65 ? "65+" : ageMax} años` : "Sin filtro de edad";
+  const zonas = selectedLocations.map(item => locationLabel(item) + (item.radius && item.distance_unit ? " +" + item.radius + " " + (item.distance_unit === "mile" ? "mi" : "km") : "")).join(", ") || (hasUnlistedGeo ? "Zonas avanzadas" : "Sin zona seleccionada");
   const intereses = selectedInterests.length === 1 ? "1 interés" : selectedInterests.length ? `${selectedInterests.length} intereses` : "Sin filtro de intereses";
   const importe = budgetType === "campaign" ? presupuestoCampana(selectedCampaign) : budgetAmount;
   const monto = toAmount(importe) ? `${Number(importe).toLocaleString("es-MX", {maximumFractionDigits:2})} ${currency}` : "Sin monto disponible";
@@ -1274,7 +1224,7 @@ export default function PautajeAdSetDialog({
               </div>
               <p className="mt-1 text-[11px] text-slate-500">Escribe al menos dos caracteres. Selecciona una o varias ubicaciones que Meta devuelva.</p>
               {locationLoading && <p className="mt-2 flex items-center gap-2 text-xs text-slate-500"><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Buscando ubicaciones...</p>}
-              {locationError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{locationError}</p>}
+              {locationError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{locationError} <button type="button" data-consulta="ubicacion" className="underline" onClick={reintentarUbicaciones}>Reintentar</button></p>}
               {locationResults.length > 0 && (
                 <div className="mt-2 max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm">
                   {locationResults.map((item) => (
@@ -1292,10 +1242,15 @@ export default function PautajeAdSetDialog({
               {selectedLocations.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {selectedLocations.map((item) => (
-                    <span key={`${item.type}-${item.key}`} className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-blue-100 bg-blue-50 py-1 pl-3 pr-1.5 text-xs text-blue-900">
-                      <span className="truncate">{locationLabel(item)}</span>
-                      <button type="button" onClick={() => setSelectedLocations((current) => current.filter((candidate) => !(candidate.type === item.type && candidate.key === item.key)))} className="rounded-full p-1 hover:bg-blue-100" aria-label={`Quitar ${item.name}`}><X className="h-3 w-3" /></button>
-                    </span>
+                    <div key={`${item.type}-${item.key}`} className="w-full space-y-2 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="break-words min-w-0 font-semibold">{locationLabel(item)}</span>
+                        <button type="button" onClick={() => setSelectedLocations((current) => current.filter((candidate) => !(candidate.type === item.type && candidate.key === item.key)))} className="rounded-full p-1 hover:bg-blue-100" aria-label={`Quitar ${item.name}`}><X className="h-4 w-4" /></button>
+                      </div>
+                      {item.type === "city" && <RadioCiudad unidad={item.radius !== undefined ? item.distance_unit : ""} radio={item.radius ?? ""}
+                        onChange={(unidad, radio) => setSelectedLocations(current => current.map(candidate =>
+                          candidate.type === item.type && candidate.key === item.key ? {...candidate, distance_unit: unidad, radius: radio} : candidate))}/>}
+                    </div>
                   ))}
                 </div>
               )}
@@ -1305,11 +1260,11 @@ export default function PautajeAdSetDialog({
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label htmlFor="pautaje-adset-age-min" className="mb-1.5 block text-sm font-semibold text-slate-700">Edad mínima</label>
-                <input id="pautaje-adset-age-min" type="number" min="18" max="65" value={ageMin} onChange={(event) => setAgeMin(event.target.value)} placeholder="Opcional" className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#131E5C]" />
+                <EdadSeleccion id="pautaje-adset-age-min" lado="min" value={ageMin} otra={ageMax} onChange={setAgeMin} opcional className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#131E5C]" />
               </div>
               <div>
                 <label htmlFor="pautaje-adset-age-max" className="mb-1.5 block text-sm font-semibold text-slate-700">Edad máxima</label>
-                <input id="pautaje-adset-age-max" type="number" min="18" max="65" value={ageMax} onChange={(event) => setAgeMax(event.target.value)} placeholder="Opcional" className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#131E5C]" />
+                <EdadSeleccion id="pautaje-adset-age-max" lado="max" value={ageMax} otra={ageMin} onChange={setAgeMax} opcional className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#131E5C]" />
               </div>
               <div>
                 <label htmlFor="pautaje-adset-gender" className="mb-1.5 block text-sm font-semibold text-slate-700">Género</label>
@@ -1320,7 +1275,7 @@ export default function PautajeAdSetDialog({
                 </select>
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">Si dejas las edades vacías y seleccionas «Todos», esos filtros no se agregan a la segmentación.</p>
+            <p className="text-[11px] text-slate-500">Rango adulto: 18 a 65+. Puedes dejar ambas edades sin definir. Si también eliges «Todos», no se agregan filtros de edad ni género.</p>
 
             <div>
               <label htmlFor="pautaje-interest-search" className="mb-1.5 block text-sm font-semibold text-slate-700">Intereses <span className="font-normal text-slate-400">(opcional)</span></label>
@@ -1329,7 +1284,7 @@ export default function PautajeAdSetDialog({
                 <input id="pautaje-interest-search" type="search" value={interestQuery} onChange={(event) => setInterestQuery(event.target.value)} placeholder="Buscar intereses en Meta..." className="min-w-0 w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-[#131E5C]" />
               </div>
               {interestLoading && <p className="mt-2 flex items-center gap-2 text-xs text-slate-500"><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Buscando intereses...</p>}
-              {interestError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{interestError}</p>}
+              {interestError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{interestError} <button type="button" data-consulta="interes" className="underline" onClick={reintentarIntereses}>Reintentar</button></p>}
               {interestResults.length > 0 && (
                 <div className="mt-2 max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm">
                   {interestResults.map((item) => (
@@ -1369,11 +1324,15 @@ export default function PautajeAdSetDialog({
             {pagesLoading && <p className="flex items-center gap-2 text-xs text-slate-500"><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Consultando páginas de Meta...</p>}
             {pagesError && <p role="alert" className="rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{pagesError}</p>}
             {pages.length > 5 && <input aria-label="Buscar página" type="search" value={pageSearch} onChange={(event) => setPageSearch(event.target.value)} disabled={pagesLoading || pages.length === 0} placeholder="Buscar página por nombre..." className="mb-2 min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#131E5C] disabled:bg-slate-100" />}
-            <select aria-label="Página asociada" value={promotedPageId} onChange={(event) => setPromotedPageId(event.target.value)} disabled={pagesLoading || (pages.length === 0 && !promotedPageId)} className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#131E5C] disabled:bg-slate-100">
+            {!pagesLoading && !pagesError && pages.length === 1 && String(pages[0].id) === promotedPageId ?
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2.5 text-sm">
+                <span className="font-medium text-slate-800">{pages[0].name}</span>
+                <span className="text-xs text-emerald-700">Asignada automáticamente</span>
+              </div> : <select aria-label="Página asociada" value={promotedPageId} onChange={(event) => setPromotedPageId(event.target.value)} disabled={pagesLoading || (pages.length === 0 && !promotedPageId)} className="min-w-0 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-[#131E5C] disabled:bg-slate-100">
               <option value="">Sin página asociada / no aplica</option>
               {promotedPageId && !pages.some((page) => String(page.id) === promotedPageId) && <option value={promotedPageId}>Página configurada anteriormente (no disponible en la consulta)</option>}
               {pagesFiltered.map((page) => <option key={page.id} value={page.id}>{page.name}</option>)}
-            </select>
+            </select>}
             {pagesSource && !["cuenta", "ninguna"].includes(pagesSource) && <p className="text-[11px] text-slate-500">Origen de las páginas: {pagesSource === "mixta" ? "páginas promocionadas y otros activos autorizados" : pagesSource === "negocio" ? "activos del negocio asociado" : pagesSource === "usuario" ? "páginas promocionables del usuario" : "páginas asignadas al usuario comercial"}.</p>}
             {pagesWarning && <p role="status" className="rounded-lg bg-amber-50 p-2.5 text-xs leading-5 text-amber-800">{pagesWarning}</p>}
             {!pagesLoading && pages.length === 0 && !pagesError && !pagesWarning && <p className="text-xs text-amber-700">No se encontraron páginas disponibles en Meta para esta cuenta.</p>}
@@ -1391,6 +1350,7 @@ export default function PautajeAdSetDialog({
               </select>
               {!datosCanal && <p role="status" className="text-xs">Consultando Meta…</p>}
               {datosCanal?.avisos?.map(aviso => <p key={aviso} className="text-xs text-slate-600">{aviso}</p>)}
+              {datosCanal && !lineas.length && <button type="button" onClick={()=>setConsultaDirectorio(n=>n+1)} className="text-xs font-semibold text-[#131E5C] underline">Volver a consultar líneas</button>}
               {diferente && <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Elegiste •••• {prevista.fin} para revisar. El conjunto sigue usando •••• {actual}.</p>}
               <p className="text-xs text-slate-500">Líneas de cuentas WhatsApp, número principal de la página y referencias de conjuntos sincronizados de esta cuenta. El origen no garantiza vínculo vigente; Meta lo comprobará en Revisión.</p>
             </>}

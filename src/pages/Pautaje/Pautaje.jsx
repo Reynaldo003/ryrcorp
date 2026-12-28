@@ -307,15 +307,16 @@ function datosCreativo(creative = {}, destinoGuardado = null, miniaturaRecuperac
   const imagenesPersonalizadas = Object.values(creative.platform_customizations || {});
   const imagenFallida = String(miniaturaRecuperacion?.url_fallida || "").trim();
   const candidatosImagen = [
+    creative.imagen_media_resuelta,
     destinoGuardado?.imagen_url,
-    creative.thumbnail_url,
-    creative.image_url,
+    ...(Array.isArray(creative.miniaturas_alternativas) ? creative.miniaturas_alternativas : []),
     link.picture,
     photo.image_url,
     photo.url,
     video.image_url,
     video.picture,
     template.picture,
+    creative.image_url,
     ...adjuntos.map((item) => (
       item?.picture
       || item?.image_url
@@ -328,6 +329,7 @@ function datosCreativo(creative = {}, destinoGuardado = null, miniaturaRecuperac
     ...imagenesPersonalizadas.map((item) => (
       item?.image_url || item?.picture || item?.thumbnail_url || item?.image?.url
     )),
+    creative.thumbnail_url,
   ];
   const imagenes = [...new Set(candidatosImagen.map(miniaturaVigente).filter(value => value && value !== miniaturaVigente(imagenFallida)))];
   return {

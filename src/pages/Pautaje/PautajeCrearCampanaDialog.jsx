@@ -38,7 +38,6 @@ export default function PautajeCrearCampanaDialog({ account, permisos, puedeActi
   const [terminal, setTerminal] = useState(false);
   const lock = useRef(false);
   const attempted = useRef(false);
-  const confirmacion = useRef(null);
   const endpoint = `/pautaje/api/cuentas/${account.id}/campanas/`;
   const agencia = account.agencias?.join(" / ") || account.nombre || account.alias;
 
@@ -59,9 +58,8 @@ export default function PautajeCrearCampanaDialog({ account, permisos, puedeActi
   async function enviar(validar, datos = borrador) {
     if (lock.current || attempted.current || !datos || (validar ? !permisos?.validar : !permisos?.crear || !ticket)) return;
     if (!validar && Date.now() >= ticket.vence) {
-      confirmacion.current?.close(); setTicket(null); setError("La validación venció. Valida nuevamente."); return;
+      setResultado(null); setTicket(null); setError("La validación venció. Valida nuevamente."); return;
     }
-    if (!validar) confirmacion.current?.close();
     lock.current = true;
     if (!validar) attempted.current = true;
     setBusy(validar ? "validar" : "crear"); setError(""); setResultado(null);
@@ -165,25 +163,16 @@ export default function PautajeCrearCampanaDialog({ account, permisos, puedeActi
         <footer className="flex flex-wrap items-center justify-between gap-3 border-t p-4">
           <div className="flex flex-col gap-2 text-xs text-slate-600">
             <span className="flex items-center gap-2"><LockKeyhole className="h-4 w-4" /> Estado inicial: {status === "ACTIVE" ? "Activa" : "Pausada"}</span>
+            {borrador && ticket && !terminal && <span className={borrador.status === "ACTIVE" ? "text-amber-800" : ""}>{borrador.status === "ACTIVE" ? "Al crear, se registra una campaña activa en Meta. Puede generar gasto cuando los demás niveles estén activos y Meta autorice la entrega." : "Al crear, se registra una campaña real en Meta en pausa."}</span>}
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" className={boton} disabled={!!busy} onClick={onClose}>{terminal ? "Cerrar" : "Cancelar"}</button>
             {!borrador && <button form="pautaje-campana-form" type="submit" className={principal} disabled={!!busy || !permisos?.validar}>Validar con Meta</button>}
             {borrador && !terminal && <><button type="button" className={boton} onClick={volver} disabled={!!busy}>Editar borrador</button>
-              <button type="button" className={principal} disabled={!!busy || !ticket || !permisos?.crear} onClick={() => confirmacion.current?.showModal()}>{busy === "crear" ? "Creando…" : status === "ACTIVE" ? "Crear campaña activa" : "Crear campaña pausada"}</button></>}
+              <button type="button" className={principal} disabled={!!busy || !ticket || !permisos?.crear} onClick={() => enviar(false)}>{busy === "crear" ? "Creando…" : status === "ACTIVE" ? "Crear campaña activa" : "Crear campaña pausada"}</button></>}
           </div>
         </footer>
       </section>
-      <dialog ref={confirmacion} aria-labelledby="pautaje-confirmar-campana" className="m-auto w-[94vw] max-w-lg overflow-y-auto rounded-2xl bg-white p-0 text-slate-800 shadow-xl backdrop:bg-slate-950/60">
-        <header className="bg-[#131E5C] p-5 text-white"><p className="text-xs">{agencia}</p><h3 id="pautaje-confirmar-campana" className="mt-1 text-xl font-bold">Confirmar creación {borrador?.status === "ACTIVE" ? "activa" : "en pausa"}</h3></header>
-        <div className="space-y-3 p-5 text-sm">
-          <p className="break-words font-semibold">{borrador?.name}</p>
-          {borrador && <p>Presupuesto: {presupuestoLabel(borrador)}</p>}
-          <p>Se creará una campaña real en Meta con el estado elegido.</p>
-          {borrador?.status === "ACTIVE" && <p className="rounded-lg bg-amber-50 p-3 text-amber-900">Los conjuntos y anuncios activos podrán generar gasto si Meta autoriza la entrega.</p>}
-          <div className="flex flex-wrap justify-end gap-2 pt-2"><button autoFocus type="button" className={boton} onClick={()=>confirmacion.current?.close()}>Cancelar</button><button type="button" className={principal} disabled={!!busy || !ticket || terminal} onClick={()=>enviar(false)}>Confirmar creación</button></div>
-        </div>
-      </dialog>
     </div>
   );
 }
