@@ -103,7 +103,7 @@ function Indicador({ icon, tono, valor, etiqueta }) {
   );
 }
 
-function BloqueDetalle({ icon, titulo, children }) {
+function BloqueDetalle({ icon, titulo, children, conScroll = false }) {
   const Icon = icon;
   return (
     <details open className="group overflow-hidden rounded-xl bg-[#f5f7fc]">
@@ -111,7 +111,14 @@ function BloqueDetalle({ icon, titulo, children }) {
         <Icon size={17} aria-hidden="true" /> {titulo}
         <ChevronDown size={17} className="ml-auto group-open:rotate-180" aria-hidden="true" />
       </summary>
-      <div className="px-4 pb-4 text-sm text-slate-700">{children}</div>
+      <div
+        className={`px-4 pb-4 text-sm text-slate-700 ${conScroll ? "max-h-[55vh] overflow-y-auto overscroll-y-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-700" : ""}`}
+        tabIndex={conScroll ? 0 : undefined}
+        role={conScroll ? "region" : undefined}
+        aria-label={conScroll ? titulo : undefined}
+      >
+        {children}
+      </div>
     </details>
   );
 }
@@ -227,7 +234,7 @@ function Detalle({ id, revision, estado, actualizado, onCambio }) {
       ) : <p role="status" className="text-sm text-slate-600">Esta respuesta no tiene grabación.</p>}
       {hasAnyPermission(["USUARIOS_ADMIN"]) && (
         <div className="flex flex-wrap gap-2">
-          {estado === "error" && <button type="button" className={boton} onClick={regenerarAnalisis} disabled={Boolean(accion)}>
+          {["error", "completado"].includes(estado) && <button type="button" className={boton} onClick={regenerarAnalisis} disabled={Boolean(accion)}>
             <RefreshCw size={16} aria-hidden="true" /> {accion === "regenerar" ? "Programando…" : "Regenerar análisis"}
           </button>}
           {errorAccion && <p role="alert" className="w-full text-sm text-red-700">{errorAccion}</p>}
@@ -239,7 +246,7 @@ function Detalle({ id, revision, estado, actualizado, onCambio }) {
           {encuesta.transcripcion || "Esta respuesta aún no tiene transcripción."}
         </p>
       </BloqueDetalle>
-      <BloqueDetalle icon={BarChart3} titulo="Análisis de satisfacción">
+      <BloqueDetalle icon={BarChart3} titulo="Análisis de satisfacción" conScroll>
         {mensajesProceso[estado] ? (
           <div role="status" className="flex gap-3 rounded-lg border border-slate-200 bg-white p-3">
             <RefreshCw size={17} aria-hidden="true" className={`mt-0.5 shrink-0 text-[#131E5C] ${estado === "error_temporal" ? "" : "motion-safe:animate-spin"}`} />
