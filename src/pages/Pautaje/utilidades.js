@@ -1,6 +1,7 @@
 // Criterios de presentación: no se usan para autorizar escrituras a Meta.
 export const ESTADOS = {
   ACTIVE: "Activa",
+  COMPLETED: "Finalizada",
   PAUSED: "Pausada",
   CAMPAIGN_PAUSED: "Campaña pausada",
   ADSET_PAUSED: "Conjunto pausado",
@@ -44,7 +45,9 @@ export function estadoVista(item = {}) {
   const eff = estadoEfectivo(item);
   if (["DELETED", "ARCHIVED"].includes(eff)) return eff;
   if (["DELETED", "ARCHIVED"].includes(cfg)) return cfg;
+  if (["COMPLETED", "FINISHED"].includes(eff)) return "COMPLETED";
   if (cfg === "PAUSED") return eff === "ACTIVE" ? "DISCREPANCIA" : "PAUSED";
+  if (cfg === "ACTIVE" && eff === "ACTIVE" && codigo(item.estado_entrega) === "COMPLETED") return "COMPLETED";
   return eff;
 }
 
@@ -55,17 +58,18 @@ export function coincideFiltroEstado(item, filtro) {
   if (filtro === "todos") return true;
   if (filtro === "activas") return estadoEsActivo(value);
   if (filtro === "pausadas") return estadoEsPausado(value);
-  if (filtro === "otras") return !estadoEsActivo(value) && !estadoEsPausado(value);
+  if (filtro === "finalizadas") return value === "COMPLETED";
+  if (filtro === "otras") return !estadoEsActivo(value) && !estadoEsPausado(value) && value !== "COMPLETED";
   if (filtro === "sin_estado") return !estadoEfectivo(item);
   if (filtro.startsWith("entrega:")) return estadoEfectivo(item) === filtro.slice(8);
   return value === filtro;
 }
 export function contarEstados(rows) {
-  const counts = { activas: 0, pausadas: 0, otras: 0 };
+  const counts = { activas: 0, pausadas: 0, finalizadas: 0, otras: 0 };
   for (const row of rows) {
     if (esEliminado(row)) continue;
     const value = estadoVista(row);
-    counts[estadoEsActivo(value) ? "activas" : estadoEsPausado(value) ? "pausadas" : "otras"]++;
+    counts[estadoEsActivo(value) ? "activas" : estadoEsPausado(value) ? "pausadas" : value === "COMPLETED" ? "finalizadas" : "otras"]++;
   }
   return counts;
 }
@@ -85,6 +89,30 @@ export function enlaceAdsManager(item, nivel) {
   url.searchParams.set("act", cuenta);
   url.searchParams.set(opcion[1], id);
   return url.href;
+}
+
+// Fecha del objeto en Meta, nunca la fecha del último lote de sincronización
+// ni la actualización de métricas: ambas pueden cambiar sin editar publicidad.
+export function fechaOrdenMeta(item = {}) {
+  const fechas = [
+    item.actualizada_en_meta, item.actualizado_en_meta,
+    item.creada_en_meta, item.creado_en_meta,
+  ];
+  return fechas.find(valor => typeof valor === "string" && valor.trim() !== ""
+    && Number.isFinite(Date.parse(valor))) || null;
+}
+
+export function ordenarPorActualizacion(rows) {
+  // Orden global antes de paginar. Los registros sin fecha quedan al final.
+  // Se conserva el array original y los IDs de Meta se comparan como texto.
+  return rows.map(row => {
+    const fecha = fechaOrdenMeta(row);
+    return { row, instante: fecha === null ? -Infinity : Date.parse(fecha),
+      cuenta: String(row.cuenta_id ?? ""), id: String(row.meta_id ?? row.id ?? "") };
+  }).sort((a, b) => {
+    if (a.instante !== b.instante) return b.instante - a.instante;
+    return a.cuenta.localeCompare(b.cuenta) || a.id.localeCompare(b.id);
+  }).map(({ row }) => row);
 }
 
 export function priorizarRegistro(rows, esperado) {

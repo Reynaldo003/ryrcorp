@@ -29,7 +29,7 @@ import PautajeAdministracionDialog from "./PautajeAdministracionDialog";
 import {
   ESTADOS, estadoLabel, estadoVista, estadoConfigurado, estadoEfectivo,
   estadoEsActivo, estadoEsPausado, esEliminado, coincideFiltroEstado, contarEstados,
-  enlaceAdsManager, priorizarRegistro
+  enlaceAdsManager, priorizarRegistro, fechaOrdenMeta, ordenarPorActualizacion
 } from "./utilidades";
 import { destinoDelConjunto, canalesInformados, enlaceWhatsappInformado } from "./utilidades";
 const API = "/pautaje/api";
@@ -67,10 +67,10 @@ function EstadoRegistro({ item }) {
   return (
     <div className="min-w-[115px]">
       <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-bold ring-1 ring-inset ${estadoClass(vista)}`}
-        title={`Configuración: ${estadoLabel(cfg)} · Entrega Meta: ${estadoLabel(eff)}`}>
+        title={vista === "COMPLETED" ? "Calendario finalizado; el interruptor de Meta puede seguir habilitado." : `Configuración: ${estadoLabel(cfg)} · Entrega Meta: ${estadoLabel(eff)}`}>
         {vista ? estadoLabel(vista) : "Entrega sin informar"}
       </span>
-      {cfg !== eff && <>
+      {vista !== "COMPLETED" && cfg !== eff && <>
         {cfg && cfg !== vista && <p className="mt-1 text-xs text-slate-600">Configuración · {estadoLabel(cfg)}</p>}
         {cfg === vista && cfg === "PAUSED" && <p className="mt-1 text-xs text-slate-600">Configuración en pausa</p>}
         <p className={`mt-1 text-xs ${["WITH_ISSUES", "DISAPPROVED", "PENDING_BILLING_INFO"].includes(eff) || vista === "DISCREPANCIA" ? "text-rose-700" : "text-slate-600"}`}>Entrega Meta · {estadoLabel(eff)}</p>
@@ -509,7 +509,7 @@ function DetalleRendimiento({ item, nivel, cerrar }) {
         <div>
           <small>{tipo} &nbsp; / &nbsp; {item.agencia_label} &nbsp; / &nbsp; {moneda || "Moneda sin confirmar"}</small>
           <h2 id="titulo-rendimiento">{item.nombre || id}</h2>
-          <div className="rr-meta"><span>{estadoLabel(estadoVista(item))} · Entrega: {estadoLabel(estadoEfectivo(item))}</span> ID {id}</div>
+          <div className="rr-meta"><span>{estadoLabel(estadoVista(item))}{estadoVista(item) === "COMPLETED" ? "" : " · Meta: " + estadoLabel(estadoEfectivo(item))}</span> ID {id}</div>
         </div>
         <div className="rr-budget">
           {nivel !== "anuncio" && <Presupuesto item={item} />}
@@ -1096,13 +1096,19 @@ export default function Pautaje() {
   const padreActual = origen ? (origen.tipo === "campanas" ? campanas : conjuntos).find(
     (item) => String(item.cuenta_id) === String(origen.cuenta) && String(item.meta_id) === String(origen.id),
   ) : null;
-  const filas = vista === "campanas" ? campanasFiltradas
-    : vista === "conjuntos" ? conjuntosFiltrados : anunciosFiltrados;
-  const { paginas, actual, inicio, visibles } = paginar(vista === "anuncios" ? priorizarRegistro(filas, anuncioReciente) : filas, pagina, limite);
+  const filas = useMemo(() => ordenarPorActualizacion(
+    vista === "campanas" ? campanasFiltradas
+      : vista === "conjuntos" ? conjuntosFiltrados : anunciosFiltrados
+  ), [vista, campanasFiltradas, conjuntosFiltrados, anunciosFiltrados]);
+  // El anuncio recién creado se destaca únicamente dentro de su conjunto.
+  // En el listado global se respeta siempre el orden cronológico.
+  const filasPaginacion = vista === "anuncios" && origen?.tipo === "conjuntos" && seleccion !== "todas"
+    ? priorizarRegistro(filas, anuncioReciente) : filas;
+  const { paginas, actual, inicio, visibles } = paginar(filasPaginacion, pagina, limite);
   const base = vista === "campanas" ? campanasDeAgencia
     : vista === "conjuntos" ? conjuntosDeAgencia : anunciosDeAgencia;
   const registrosActuales = base.filter(item => !esEliminado(item)).length;
-  const { activas: activosActuales, pausadas: pausadosActuales, otras: otrosEstadosActuales } = contarEstados(base);
+  const { activas: activosActuales, pausadas: pausadosActuales, finalizadas: finalizadosActuales, otras: otrosEstadosActuales } = contarEstados(base);
   const esperando = cargando || (vista === "anuncios" && cargandoAds);
   const conFiltros = Boolean(origen || busqueda.trim() || filtroEstado !== "todos");
   const botonEstado = (item, nivel) => {
@@ -1119,11 +1125,11 @@ export default function Pautaje() {
         aria-label={(cfg === "ACTIVE" ? "Pausar " : "Activar ") + item.nombre}
         disabled={!config?.estados_operativos?.[account.alias]?.[cfg === "ACTIVE" ? "pausar" : "activar"]}
         onClick={() => setEstadoDialog({ item, nivel, account, modo: "operativo", destinoInicial: cfg === "ACTIVE" ? "PAUSED" : "ACTIVE" })}
-        title={cfg === "ACTIVE" ? "Pausar en Meta" : "Activar en Meta"}
+        title={estadoVista(item) === "COMPLETED" ? "Interruptor habilitado en Meta; la fecha de entrega ya terminó. Puedes editar el calendario." : cfg === "ACTIVE" ? "Pausar en Meta" : "Activar en Meta"}
         className="inline-flex items-center gap-2 rounded-lg px-1.5 py-1.5 text-xs font-semibold text-slate-700 disabled:opacity-50">
         <span aria-hidden="true" className={"relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors " + (cfg === "ACTIVE" ? "bg-[#131E5C]" : "bg-slate-300")}>
           <span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform " + (cfg === "ACTIVE" ? "translate-x-[18px]" : "translate-x-0.5")} />
-        </span>{cfg === "ACTIVE" ? "Activo" : "Pausado"}
+        </span>{cfg === "ACTIVE" ? (estadoVista(item) === "COMPLETED" ? "Habilitado" : "Activo") : "Pausado"}
       </button>}
       {admin?.duplicar && <button type="button" onClick={() => setAdminDialog({ item, nivel, account, operacion: "duplicar" })} className="rounded-lg border px-2.5 py-1.5 text-xs font-semibold text-[#131E5C]">Duplicar</button>}
       {admin?.eliminar && <button type="button" onClick={() => setAdminDialog({ item, nivel, account, operacion: "eliminar" })} className="rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-semibold text-red-700">Eliminar</button>}
@@ -1298,15 +1304,16 @@ export default function Pautaje() {
           })}
         </div>
       </section>
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <Kpi
           icon={vista === "conjuntos" ? Layers3 : vista === "anuncios" ? Target : Megaphone}
           label={vista === "conjuntos" ? "Conjuntos consultados" : vista === "anuncios" ? "Anuncios consultados" : "Campañas consultadas"}
           value={registrosActuales.toLocaleString("es-MX")}
           hint={origen ? "Según el filtro de origen" : "Según la agencia seleccionada"}
         />
-        <Kpi icon={Activity} label={vista === "campanas" ? "Activas" : "Activos"} value={activosActuales.toLocaleString("es-MX")} hint="Estado activo en Meta; no implica entrega reciente" tone="green" />
+        <Kpi icon={Activity} label={vista === "campanas" ? "Activas" : "Activos"} value={activosActuales.toLocaleString("es-MX")} hint="Activas según Meta, sin finalización confirmada" tone="green" />
         <Kpi icon={Clock3} label={vista === "campanas" ? "Pausadas" : "Pausados"} value={pausadosActuales.toLocaleString("es-MX")} hint="Configuración en pausa o pausa heredada" tone="amber" />
+        <Kpi icon={CheckCircle2} label={vista === "campanas" ? "Finalizadas" : "Finalizados"} value={finalizadosActuales.toLocaleString("es-MX")} hint="Calendario concluido" />
         <Kpi icon={AlertCircle} label="Otros estados" value={otrosEstadosActuales.toLocaleString("es-MX")} hint="Revisión, incidencias, archivadas y discrepancias" tone="violet" />
         <Kpi icon={Building2} label="Cuentas configuradas" value={cuentas.length.toLocaleString("es-MX")} hint="Agencias registradas" tone="violet" />
       </section>
@@ -1343,14 +1350,15 @@ export default function Pautaje() {
                 <option value="eliminados">Eliminados (historial)</option>
                 <option value="activas">Activas</option>
                 <option value="pausadas">Todas las pausadas</option>
+                <option value="finalizadas">{vista === "campanas" ? "Finalizadas" : "Finalizados"}</option>
                 <option value="otras">Otros estados</option>
                 <optgroup label="Estado del listado">
                   {["PAUSED", "CAMPAIGN_PAUSED", "ADSET_PAUSED", "DISCREPANCIA"].map(code => (
                     <option key={code} value={code}>{code === "PAUSED" ? "Pausa propia" : estadoLabel(code)}</option>
                   ))}
                 </optgroup>
-                <optgroup label="Entrega informada por Meta">
-                  {Object.keys(ESTADOS).filter(code => !["DISCREPANCIA", "DELETED"].includes(code)).map(code => (
+                <optgroup label="Estado técnico de Meta (API)">
+                  {Object.keys(ESTADOS).filter(code => !["DISCREPANCIA", "DELETED", "COMPLETED"].includes(code)).map(code => (
                     <option key={code} value={"entrega:" + code}>{estadoLabel(code)}</option>
                   ))}
                   <option value="sin_estado">Entrega sin informar</option>
@@ -1432,7 +1440,7 @@ export default function Pautaje() {
                   <th className="px-4 py-3 text-right font-bold">Gasto · 90 días</th>
                   <th className="px-4 py-3 text-right font-bold">Clics</th>
                   <th className="px-4 py-3 text-right font-bold">CTR</th>
-                  <th className="px-4 py-3 font-bold">Actualización</th>
+                  <th className="px-4 py-3 font-bold" aria-sort="descending" title="Último cambio en Meta, más reciente primero">Actualización ↓</th>
                   <th className="px-4 py-3 text-right font-bold">Acciones</th>
                 </tr>
               </thead>
@@ -1464,7 +1472,7 @@ export default function Pautaje() {
                     </td>
                     <td className="px-4 py-3 text-right tabular-nums">{numero(item.metricas?.clicks)}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{porcentaje(item.metricas?.ctr)}</td>
-                    <td className="px-4 py-3 text-slate-500">{fecha(item.actualizada_en_meta || item.ultima_sincronizacion)}</td>
+                    <td className="px-4 py-3 text-slate-500">{fecha(fechaOrdenMeta(item))}</td>
                     <td className="px-4 py-3 text-right">
                       <div className="rr-row-actions">
                         {puedeGestionar && !["DELETED", "ARCHIVED"].includes(
@@ -1514,7 +1522,7 @@ export default function Pautaje() {
                   <th className="px-4 py-3 text-right font-bold">CPC</th>
                   <th className="rr-extra px-4 py-3 text-right font-bold">CPM</th>
                   <th className="rr-extra px-4 py-3 text-right font-bold">Frecuencia</th>
-                  <th className="rr-extra px-4 py-3 font-bold">Última actualización</th>
+                  <th className="rr-extra px-4 py-3 font-bold" aria-sort="descending" title="Último cambio en Meta, más reciente primero">Actualización ↓</th>
                   <th className="px-4 py-3 text-right font-bold">Acciones</th>
                 </tr>
               </thead>
@@ -1563,7 +1571,7 @@ export default function Pautaje() {
                       <td className="px-4 py-3 text-right tabular-nums text-slate-700">{money(metricas.cpc, item.moneda)}</td>
                       <td className="rr-extra px-4 py-3 text-right tabular-nums text-slate-700">{money(metricas.cpm, item.moneda)}</td>
                       <td className="rr-extra px-4 py-3 text-right tabular-nums text-slate-700">{numero(metricas.frequency, 2)}</td>
-                      <td className="rr-extra px-4 py-3 text-slate-500">{fecha(item.metricas_actualizadas_en || item.actualizado_en_meta || item.ultima_sincronizacion)}</td>
+                      <td className="rr-extra px-4 py-3 text-slate-500">{fecha(fechaOrdenMeta(item))}</td>
                       <td className="px-4 py-3 text-right">
                         <div className="rr-row-actions">
                           {puedeGestionar && <button
@@ -1609,6 +1617,7 @@ export default function Pautaje() {
                   <th className="px-4 py-3 text-right font-bold">CTR</th>
                   <th className="px-4 py-3 text-right font-bold">CPC</th>
                   <th className="rr-extra px-4 py-3 text-right font-bold">CPM</th>
+                  <th className="rr-extra px-4 py-3 font-bold" aria-sort={origen?.tipo === "conjuntos" && seleccion !== "todas" && anuncioReciente ? "other" : "descending"} title="Último cambio en Meta">Actualización ↓</th>
                   <th className="px-4 py-3 text-right font-bold">Acciones</th>
                 </tr>
               </thead>
@@ -1689,6 +1698,7 @@ export default function Pautaje() {
                       <td className="px-4 py-3 text-right tabular-nums text-slate-700">{porcentaje(metrics.ctr)}</td>
                       <td className="px-4 py-3 text-right tabular-nums text-slate-700">{money(metrics.cpc, item.moneda)}</td>
                       <td className="rr-extra px-4 py-3 text-right tabular-nums text-slate-700">{money(metrics.cpm, item.moneda)}</td>
+                      <td className="rr-extra px-4 py-3 text-slate-500">{fecha(fechaOrdenMeta(item))}</td>
                       <td className="px-4 py-3 text-right">
                         <div className="rr-row-actions">
                           {botonEstado(item, "anuncio")}
@@ -1732,6 +1742,7 @@ export default function Pautaje() {
           }
           setEdicion(null);
           setMensaje("Edición confirmada en Meta · Solicitud #" + solicitud);
+          if (nivel !== "anuncio") cargarTodo();
         }} />}
       {adminDialog && <PautajeAdministracionDialog {...adminDialog} onClose={() => setAdminDialog(null)} onChanged={res => {
         const { account, nivel, operacion } = adminDialog;
@@ -1749,6 +1760,7 @@ export default function Pautaje() {
               guardar(rows => integrarRegistro(rows, account, registro));
             }
           }
+          if (nivel !== "anuncio") cargarTodo();
           if (nivel === "anuncio") setAnuncioReciente(prev => prev && String(prev.cuenta) === String(account.id) && String(prev.id) === String(row.meta_id) ? null : prev);
           setMensaje("Eliminación confirmada · Solicitud #" + res.solicitud + (res.descendientes_pendientes ? " · Descendientes pendientes de sincronizar: " + res.descendientes_pendientes : ""));
         } else if (operacion === "duplicar") {
@@ -1756,6 +1768,7 @@ export default function Pautaje() {
             const setter = nivel === "campana" ? setCampanas : nivel === "conjunto" ? setConjuntos : setAnuncios;
             setter(rows => integrarRegistro(rows, account, res.registro));
             setMensaje("Copia confirmada en pausa y guardada · ID " + res.meta_id);
+            if (nivel === "conjunto") cargarTodo();
           } else setMensaje("Copia confirmada en pausa · ID " + res.meta_id + " · Pendiente de sincronización");
         }
       }} />}
@@ -1830,6 +1843,7 @@ export default function Pautaje() {
             setMensaje("Conjunto creado · ID "+meta_id+" · Advantage+ confirmado "+(diagnostico_advantage.observado===1?"activado":"desactivado"));
           }
           setAdSetDialog(null);
+          cargarTodo();
         }}
       />
       <PautajeAdDialog
