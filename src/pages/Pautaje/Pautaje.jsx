@@ -202,7 +202,8 @@ function resumenAudiencia(targeting = {}) {
   const cities = (geo.cities || []).map((item) => item.name || item.key).filter(Boolean);
   const regions = (geo.regions || []).map((item) => item.name || item.key).filter(Boolean);
   const countries = (geo.countries || []).filter(Boolean);
-  const locations = [...cities, ...regions, ...countries].slice(0, 2);
+  const pins = (geo.custom_locations || []).map(p => "Marcador "+p.latitude+", "+p.longitude);
+  const locations = [...cities, ...regions, ...countries, ...pins].slice(0, 2);
   if (locations.length) parts.push(locations.join(", "));
   const genders = (targeting.genders || []).map((value) => (
     Number(value) === 1 ? "Hombres" : Number(value) === 2 ? "Mujeres" : ""
@@ -1807,7 +1808,7 @@ export default function Pautaje() {
         saveError={adSetDialog?.saveError}
         onDismissError={() => setAdSetDialog(current => current && { ...current, saveError: "" })}
         onClose={() => setAdSetDialog(null)}
-        onCreated={async ({ meta_id }) => {
+        onCreated={async ({ meta_id, diagnostico_advantage }) => {
           const account = adSetDialog?.account;
           if (!account) throw new Error("Cuenta no disponible.");
           const result = await http(API + "/cuentas/" + account.id + "/conjuntos/");
@@ -1822,6 +1823,12 @@ export default function Pautaje() {
           });
           setUltimaActualizacion(new Date());
           setMensaje("Conjunto creado " + ((row.estado_configurado || row.estado) === "ACTIVE" ? "activo" : "en pausa") + " · ID " + meta_id);
+          if(diagnostico_advantage && !diagnostico_advantage.coincide){
+            const modo=v=>v===1?"activado":v===0?"desactivado":"no confirmado";
+            setAvisoMeta("Advantage+: solicitado "+modo(diagnostico_advantage.solicitado)+", devuelto por Meta "+modo(diagnostico_advantage.observado)+". Revisa la audiencia antes de activar anuncios.");
+          } else if(diagnostico_advantage?.coincide) {
+            setMensaje("Conjunto creado · ID "+meta_id+" · Advantage+ confirmado "+(diagnostico_advantage.observado===1?"activado":"desactivado"));
+          }
           setAdSetDialog(null);
         }}
       />

@@ -1,4 +1,5 @@
-import { EdadSeleccion, RadioCiudad, radioValido, useBusquedaSegmentacion } from "./PautajeSegmentacion";
+import SelectorGeo from "./PautajeMapaGeo";
+import { EdadSeleccion, radioValido, useBusquedaSegmentacion, coordenadasValidas } from "./PautajeSegmentacion";
 import { canales, alternarCanal, opcionesMensajeria } from "./utilidades";
 import { useEffect, useMemo, useState, useRef } from "react";
 import { http } from "../../lib/apiClient";
@@ -6,7 +7,6 @@ import {
 
   CheckCircle2,
   LockKeyhole,
-  MapPin,
   LayoutList,
   Smartphone,
   Clapperboard,
@@ -106,6 +106,12 @@ function readLocations(targeting = {}) {
   (geo.cities || []).forEach((item) => {
     if (item?.key) locations.push({ ...item, key: String(item.key), type: "city", name: item.name || item.key, ...(item.radius == null ? {distance_unit: ""} : {}) });
   });
+  (geo.custom_locations || []).forEach(item => {
+    if (coordenadasValidas(item.latitude,item.longitude)) {
+      const key = [Number(item.latitude),Number(item.longitude)].join(",");
+      locations.push({...item,key,type:"custom",name:"Marcador "+key});
+    }
+  });
   return locations.filter((item, index, all) => (
     all.findIndex((candidate) => candidate.type === item.type && candidate.key === item.key) === index
   ));
@@ -130,6 +136,11 @@ function buildTargeting(base, locations, ageMin, ageMax, gender, interests) {
       { radius: Number(item.radius), distance_unit: item.distance_unit } : {}),
   }));
 
+  const pins = locations.filter(item=>item.type==="custom").map(item=>({
+    latitude:Number(item.latitude),longitude:Number(item.longitude),radius:Number(item.radius),distance_unit:item.distance_unit
+  }));
+  if (pins.length) geo.custom_locations = pins;
+  else delete geo.custom_locations;
   if (countries.length) geo.countries = countries;
   else delete geo.countries;
   if (regions.length) geo.regions = regions;
@@ -447,6 +458,7 @@ export default function PautajeAdSetDialog({
   const [status, setStatus] = useState("PAUSED");
   const [formError, setFormError] = useState("");
   const [panel, setPanel] = useState(0);
+  const [geoPendiente,setGeoPendiente] = useState(false);
 
   const [ubicaciones, setUbicaciones] = useState(() => iniciarUbicaciones({}, false));
   const [revision, setRevision] = useState(null);
@@ -460,8 +472,6 @@ export default function PautajeAdSetDialog({
   const [targetingBase, setTargetingBase] = useState({});
   const [advantage, setAdvantage] = useState("0");
   const [selectedLocations, setSelectedLocations] = useState([]);
-  const [locationQuery, setLocationQuery] = useState("");
-  const { resultados: locationResults, cargando: locationLoading, error: locationError, reintentar: reintentarUbicaciones } = useBusquedaSegmentacion(account?.id, "ubicacion", locationQuery, open);
   const [ageMin, setAgeMin] = useState("");
   const [ageMax, setAgeMax] = useState("");
   const [gender, setGender] = useState("all");
@@ -501,7 +511,7 @@ export default function PautajeAdSetDialog({
   const currency = account?.moneda || "MXN";
   const budgetLocked = (hasCampaignBudget);
   const hasUnlistedGeo = Boolean(
-    targetingBase?.geo_locations?.zips?.length || targetingBase?.geo_locations?.custom_locations?.length,
+    targetingBase?.geo_locations?.zips?.length,
   );
   const pagesFiltered = useMemo(() => {
     const needle = pageSearch.trim().toLocaleLowerCase("es-MX");
@@ -573,7 +583,6 @@ export default function PautajeAdSetDialog({
     const initialGenders = initialTargeting.genders || [];
     setGender(initialGenders.includes(1) && !initialGenders.includes(2) ? "male" : initialGenders.includes(2) && !initialGenders.includes(1) ? "female" : "all");
     setSelectedInterests(readInterests(initialTargeting));
-    setLocationQuery("");
     setInterestQuery("");
     setPageSearch("");
     setPromotedPageId(String(adSet?.objeto_promocionado?.page_id || ""));
@@ -702,13 +711,12 @@ export default function PautajeAdSetDialog({
       type: String(item.type || item.location_type || "").toLowerCase(),
       name: String(item.name || item.key),
     };
-    if (!["country", "region", "city"].includes(next.type)) return;
+    if (!["country", "region", "city", "custom"].includes(next.type)) return;
     setSelectedLocations((current) => (
       current.some((candidate) => candidate.type === next.type && candidate.key === next.key)
         ? current
         : [...current, next]
     ));
-    setLocationQuery("");
   };
 
   const addInterest = (item) => {
@@ -738,6 +746,7 @@ export default function PautajeAdSetDialog({
   const submit = (event) => {
     event.preventDefault();
     setFormError("");
+    if (geoPendiente) {setPanel(1);setFormError("Agrega o descarta la zona pendiente antes de continuar.");return;}
     // Reveal the first invalid field before asking the browser to focus it.
     const invalid = event.currentTarget?.querySelector("input:invalid, select:invalid");
     if (invalid) {
@@ -768,7 +777,7 @@ export default function PautajeAdSetDialog({
       setFormError("Agrega al menos una ubicación para definir dónde se mostrará el anuncio.");
       return;
     }
-    if (selectedLocations.some(item => item.type === "city" && !radioValido(item.radius, item.distance_unit))) {
+    if (selectedLocations.some(item => (item.type === "city" || item.type === "custom") && (!radioValido(item.radius, item.distance_unit) || (item.type === "custom" && (!item.distance_unit || !coordenadasValidas(item.latitude,item.longitude)))))) {
       setPanel(1); setFormError("Revisa el radio de cada ciudad."); return;
     }
     if ((ageMin === "") !== (ageMax === "")) {
@@ -800,6 +809,21 @@ export default function PautajeAdSetDialog({
     if ((startTime && !toIsoDateTime(startTime)) || (endTime && !toIsoDateTime(endTime))) {
       setPanel(0);
       setFormError("Revisa el formato de las fechas.");
+      return;
+    }
+    if (!startTime || new Date(startTime).getTime() <= Date.now() ||
+        (selectedCampaign?.inicio && new Date(startTime) < new Date(selectedCampaign.inicio))) {
+      setPanel(0);
+      setFormError("El inicio debe ser futuro y no anterior al inicio de la campaña.");
+      return;
+    }
+    if (selectedCampaign?.fin && new Date(startTime) >= new Date(selectedCampaign.fin)) {
+      setPanel(0); setFormError("La campaña termina antes del inicio elegido."); return;
+    }
+    if (endTime && (new Date(endTime).getTime() <= Date.now() ||
+        (selectedCampaign?.fin && new Date(endTime) > new Date(selectedCampaign.fin)))) {
+      setPanel(0);
+      setFormError("La fecha final debe ser futura y estar dentro de la campaña.");
       return;
     }
     if (startTime && endTime && new Date(startTime) >= new Date(endTime)) {
@@ -881,6 +905,9 @@ export default function PautajeAdSetDialog({
   const pagina = pages.find(page => String(page.id) === String(promotedPageId))?.name;
   const cierre = (selectedCampaign?.fin) ? toLocalDateTime(selectedCampaign.fin) : "";
   const inicioCampana = (selectedCampaign?.inicio) ? toLocalDateTime(selectedCampaign.inicio) : "";
+  // datetime-local trabaja en la zona horaria del navegador; redondear hacia arriba.
+  const minimoInicio = toLocalDateTime(new Date(Math.ceil(Math.max(Date.now()+1, selectedCampaign?.inicio ? (Date.parse(selectedCampaign.inicio)||0) : 0)/60000)*60000));
+  const minimoFin = startTime ? [minimoInicio,toLocalDateTime(new Date(Date.parse(startTime)+60000))].sort().at(-1) : minimoInicio;
   const pendientes = (revision) ? [
     [!objectiveOptions.length, "Esta campaña no admite creación de conjuntos en el flujo actual.", 0],
     [!destinationType, "Selecciona un destino para completar el borrador.", 0],
@@ -894,6 +921,7 @@ export default function PautajeAdSetDialog({
     [destinationType === "ON_AD" && (selectedCampaign?.objetivo !== "OUTCOME_LEADS" || optimizationGoal !== "LEAD_GENERATION" || billingEvent !== "IMPRESSIONS"), "Selecciona Clientes potenciales y Formulario instantáneo.", 0],
     [!startTime, "Define la fecha de inicio del borrador.", 0],
     [startTime && new Date(startTime).getTime() <= Date.now(), "Elige una hora de inicio futura.", 0],
+    [inicioCampana && startTime && new Date(startTime) < new Date(selectedCampaign.inicio), "El inicio no puede ser anterior a la campaña.", 0],
     [cierre && !endTime && !Number(selectedCampaign?.presupuesto_total) && budgetType !== "lifetime",
       "Indica una fecha final dentro del periodo de la campaña.", 0],
     [cierre && (startTime >= cierre || endTime > cierre), "Ajusta las fechas al cierre de la campaña.", 0],
@@ -986,7 +1014,7 @@ export default function PautajeAdSetDialog({
         <nav aria-label="Secciones del conjunto" className="grid grid-cols-4 gap-1 border-b border-slate-200 bg-white px-1 sm:px-5">
           {["General", "Audiencia", "Entrega", "Revisión"].map((titulo, i) => (
             <button type="button" key={titulo} aria-current={paso === i ? "step" : undefined}
-              onClick={() => setPanel(i)} disabled={saving || creando || Boolean(confirmado) || incierto || (i === 3 && !revision)}
+              onClick={() => setPanel(i)} disabled={saving || creando || Boolean(confirmado) || incierto || (geoPendiente && i!==1) || (i === 3 && !revision)}
               className={`border-b-2 py-3 text-xs font-semibold disabled:opacity-50 sm:text-sm ${paso === i ? "border-[#131E5C] bg-blue-50 text-[#131E5C]" : "border-transparent text-slate-600 hover:bg-slate-50"}`}>
               <span className="hidden sm:inline">{i + 1}. </span>{titulo}
             </button>
@@ -1149,13 +1177,14 @@ export default function PautajeAdSetDialog({
 
             <div>
               <label htmlFor="pautaje-adset-start" className="mb-1.5 block text-sm font-semibold text-slate-700">Fecha de inicio</label>
-              <input id="pautaje-adset-start" type="datetime-local" min={inicioCampana || undefined} max={cierre || undefined} value={startTime} onChange={(event) => setStartTime(event.target.value)} className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#131E5C]" />
+              <input id="pautaje-adset-start" type="datetime-local" min={minimoInicio} max={cierre || undefined} value={startTime} onChange={(event) => {setStartTime(event.target.value); if(endTime && event.target.value && endTime <= event.target.value)setEndTime("");}} className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#131E5C]" />
             </div>
             <div>
               <label htmlFor="pautaje-adset-end" className="mb-1.5 block text-sm font-semibold text-slate-700">Fecha de finalización {budgetType === "daily" && !cierre || budgetType === "campaign" && !Number(selectedCampaign?.presupuesto_total) && !cierre ? "(opcional)" : "(requerida)"}</label>
-              <input id="pautaje-adset-end" type="datetime-local" min={(startTime) ? startTime : undefined} max={cierre || undefined} value={endTime} onChange={(event) => setEndTime(event.target.value)} className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#131E5C]" />
+              <input id="pautaje-adset-end" type="datetime-local" min={minimoFin} max={cierre || undefined} value={endTime} onChange={(event) => setEndTime(event.target.value)} className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-[#131E5C]" />
             </div>
 
+            <p className="text-xs text-slate-500 sm:col-span-2">Elige una fecha y hora futuras, desde el inicio de la campaña. No se puede publicar retroactivamente.</p>
             {cierre && (
               <div className="rounded-xl bg-blue-50 p-3 text-sm text-[#131E5C] sm:col-span-2">
                 <strong>Cierre de campaña en el CRM · {mostrarFecha(cierre)}</strong>
@@ -1196,65 +1225,11 @@ export default function PautajeAdSetDialog({
           </div></div>
 
           <section data-panel="1" hidden={paso !== 1} className="bg-white space-y-4 rounded-2xl border border-slate-200 p-4">
-            <div className="flex items-start gap-3">
+            <div className="flex items-center gap-3">
               <div className="rounded-xl bg-[#131E5C]/5 p-2 text-[#131E5C]"><Users className="h-5 w-5" /></div>
               <div>
                 <h3 className="text-sm font-bold text-slate-900">Audiencia y segmentación</h3>
-                <p className="mt-1 text-xs leading-5 text-slate-500">Elige al menos una zona. La edad, el género y los intereses son opcionales.</p>
               </div>
-            </div>
-
-            {(<div className="rounded-xl border border-slate-200 p-3">
-                <label htmlFor="pautaje-adset-advantage" className="mb-1.5 block text-sm font-semibold text-slate-700">Público Advantage+</label>
-                <select id="pautaje-adset-advantage" value={advantage} onChange={e => setAdvantage(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-                  <option value="0">Desactivado · segmentación manual</option>
-                  <option value="1">Activado · público Advantage+</option>
-                </select>
-                <p className="mt-2 text-xs text-slate-600">{advantage === "1"
-                  ? "Meta puede ampliar el público más allá de algunas sugerencias de edad, género e intereses."
-                  : "Se envía la segmentación elegida con la automatización de público Advantage+ desactivada."}</p>
-              </div>)}
-
-            <div>
-              <label htmlFor="pautaje-location-search" className="mb-1.5 block text-sm font-semibold text-slate-700">Zonas geográficas <span className="text-rose-600">*</span></label>
-              <div className="relative">
-                <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input id="pautaje-location-search" type="search" value={locationQuery} onChange={(event) => setLocationQuery(event.target.value)} placeholder="Buscar ciudad, estado o país..." className="min-w-0 w-full rounded-lg border border-slate-300 py-2 pl-9 pr-3 text-sm outline-none focus:border-[#131E5C]" />
-              </div>
-              <p className="mt-1 text-[11px] text-slate-500">Escribe al menos dos caracteres. Selecciona una o varias ubicaciones que Meta devuelva.</p>
-              {locationLoading && <p className="mt-2 flex items-center gap-2 text-xs text-slate-500"><RefreshCw className="h-3.5 w-3.5 animate-spin" /> Buscando ubicaciones...</p>}
-              {locationError && <p role="alert" className="mt-2 rounded-lg bg-rose-50 p-2.5 text-xs text-rose-700">{locationError} <button type="button" data-consulta="ubicacion" className="underline" onClick={reintentarUbicaciones}>Reintentar</button></p>}
-              {locationResults.length > 0 && (
-                <div className="mt-2 max-h-48 overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-sm">
-                  {locationResults.map((item) => (
-                    <button key={`${item.type}-${item.key}`} type="button" onClick={() => addLocation(item)} className="flex w-full items-start justify-between gap-3 border-b border-slate-100 px-3 py-2 text-left last:border-b-0 hover:bg-slate-50">
-                      <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-slate-800">{item.name}</span>
-                        <span className="mt-0.5 block text-[11px] text-slate-500">{[item.region, item.country_name || COUNTRY_NAMES[item.country_code]].filter(Boolean).join(" · ")}</span>
-                      </span>
-                      <span className="shrink-0 rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold uppercase text-slate-600">{item.type === "city" ? "Ciudad" : item.type === "region" ? "Estado" : "País"}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-              {locationQuery.trim().length >= 2 && !locationLoading && !locationError && locationResults.length === 0 && <p className="mt-2 text-xs text-slate-500">No se encontraron ubicaciones para esa búsqueda.</p>}
-              {selectedLocations.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {selectedLocations.map((item) => (
-                    <div key={`${item.type}-${item.key}`} className="w-full space-y-2 rounded-xl border border-blue-100 bg-blue-50 p-3 text-sm text-blue-900">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="break-words min-w-0 font-semibold">{locationLabel(item)}</span>
-                        <button type="button" onClick={() => setSelectedLocations((current) => current.filter((candidate) => !(candidate.type === item.type && candidate.key === item.key)))} className="rounded-full p-1 hover:bg-blue-100" aria-label={`Quitar ${item.name}`}><X className="h-4 w-4" /></button>
-                      </div>
-                      {item.type === "city" && <RadioCiudad unidad={item.radius !== undefined ? item.distance_unit : ""} radio={item.radius ?? ""}
-                        onChange={(unidad, radio) => setSelectedLocations(current => current.map(candidate =>
-                          candidate.type === item.type && candidate.key === item.key ? {...candidate, distance_unit: unidad, radius: radio} : candidate))}/>}
-                    </div>
-                  ))}
-                </div>
-              )}
-              {hasUnlistedGeo && <p className="mt-2 text-[11px] text-slate-500">Este conjunto conserva ubicaciones avanzadas que no se muestran en el selector.</p>}
             </div>
 
             <div className="grid gap-3 sm:grid-cols-3">
@@ -1275,7 +1250,26 @@ export default function PautajeAdSetDialog({
                 </select>
               </div>
             </div>
-            <p className="text-[11px] text-slate-500">Rango adulto: 18 a 65+. Puedes dejar ambas edades sin definir. Si también eliges «Todos», no se agregan filtros de edad ni género.</p>
+
+            <div className="rounded-xl border border-slate-200 p-3">
+              <div className="grid items-center gap-2 sm:grid-cols-[auto_minmax(0,1fr)]">
+                <label htmlFor="pautaje-adset-advantage" className="text-sm font-semibold text-slate-700">Público Advantage+</label>
+                <select id="pautaje-adset-advantage" value={advantage} onChange={e => setAdvantage(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+                  <option value="0">Desactivado · segmentación manual</option>
+                  <option value="1">Activado · público Advantage+</option>
+                </select>
+              </div>
+              {advantage === "1" && <p className="mt-2 text-xs text-slate-600">Meta puede ampliar algunas sugerencias de edad, género e intereses.</p>}
+            </div>
+
+            <div>
+              <SelectorGeo key={String(account?.id)} cuenta={account?.id} zonas={selectedLocations} agregar={addLocation} onPendiente={setGeoPendiente}
+                quitar={item=>setSelectedLocations(current=>current.filter(z=>!(z.type===item.type&&z.key===item.key)))}
+                cambiarRadio={(item,unidad,radio)=>setSelectedLocations(current=>current.map(z=>
+                  z.type===item.type&&z.key===item.key?{...z,distance_unit:unidad,radius:radio}:z))}/>
+              {hasUnlistedGeo && <p className="mt-2 text-[11px] text-slate-500">Este conjunto conserva ubicaciones avanzadas que no se muestran en el selector.</p>}
+            </div>
 
             <div>
               <label htmlFor="pautaje-interest-search" className="mb-1.5 block text-sm font-semibold text-slate-700">Intereses <span className="font-normal text-slate-400">(opcional)</span></label>
@@ -1308,10 +1302,6 @@ export default function PautajeAdSetDialog({
               )}
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-slate-700">{selectedLocations.length || hasUnlistedGeo ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <MapPin className="h-4 w-4 text-amber-600" />} Resumen de audiencia</div>
-              <p className="mt-1 text-xs leading-5 text-slate-600">{zonas} · {ageLabel} · {genderLabel} · {intereses}</p>
-            </div>
           </section>
 
           <div data-panel="2" hidden={paso !== 2}>
@@ -1446,6 +1436,7 @@ export default function PautajeAdSetDialog({
           {confirmado && <div role="status" className={`shrink-0 border-t p-3 text-sm ${confirmado.estado === "creado" ? "bg-emerald-50 text-emerald-950" : "bg-amber-50 text-amber-950"}`}>
             <strong>{confirmado.estado === "creado" ? (status === "ACTIVE" ? "Conjunto creado activo" : "Conjunto creado en pausa") : "ID recibido · confirmación o sincronización pendiente"}</strong>
             <p>ID Meta: {confirmado.meta_id}</p>
+            {confirmado.diagnostico_advantage && !confirmado.diagnostico_advantage.coincide && <p className="mt-1 rounded bg-amber-50 p-2 text-amber-900">Advantage+: Meta devolvió {confirmado.diagnostico_advantage.observado===1?"activado":confirmado.diagnostico_advantage.observado===0?"desactivado":"un estado no confirmado"}. Comprueba el modo antes de activar anuncios.</p>}
             {confirmado.estado !== "creado" && <p>{confirmado.detail}</p>}
             <p className="text-xs mt-1">Confirmación CRM: {mostrarFecha(confirmado.confirmadoEn)}</p>
             {confirmado.estado === "creado" && errorCreacion && onCreated && (
@@ -1461,17 +1452,18 @@ export default function PautajeAdSetDialog({
                   } finally { setCreando(false); }
                 }}>{creando ? "Consultando…" : "Reintentar consulta local"}</button>
             )}
-            {confirmado.estado === "creado_pendiente" && <p className="mt-2">No lo vuelvas a crear. Espera la reconciliación del CRM y comprueba el ID en Meta.</p>}
+            {confirmado.estado === "creado_pendiente" && <p className="mt-2">{confirmado.geo_no_confirmada ? "Revisión manual obligatoria. Si el conjunto está activo, comprueba y pausa la entrega si corresponde. No lo vuelvas a crear." : "No lo vuelvas a crear. Espera la reconciliación del CRM y comprueba el ID en Meta."}</p>}
           </div>}
           {errorCreacion && <p role="alert" className="shrink-0 bg-rose-50 px-4 py-2 text-sm text-rose-800">{errorCreacion}</p>}
           {formError && <p role="alert" className="max-h-20 overflow-auto bg-rose-50 px-4 py-2 text-sm text-rose-800">{formError}</p>}
+          {geoPendiente&&<p role="status" className="shrink-0 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">Agrega o descarta la zona pendiente para continuar.</p>}
           <footer className="grid grid-cols-2 items-center gap-2 border-t border-slate-200 p-3 sm:flex sm:justify-end sm:px-5">
             <span className="hidden items-center gap-1 text-xs text-slate-600 sm:mr-auto sm:flex">
               Estado inicial: {status === "ACTIVE" ? "Activo" : "Pausado"}
             </span>
             <button type="button" onClick={onClose} disabled={saving || creando} className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{confirmado ? "Finalizar" : "Cancelar"}</button>
-            {paso < 2 && <button type="button" onClick={() => setPanel(paso + 1)} disabled={saving || creando || Boolean(confirmado) || incierto} className="rounded-xl bg-[#131E5C] px-4 py-2.5 text-sm font-semibold text-white">Siguiente</button>}
-            {paso === 2 && <button type="submit" value="revisar" disabled={saving || creando || Boolean(confirmado) || incierto} className="rounded-xl border border-[#131E5C] px-4 py-2.5 text-sm font-semibold text-[#131E5C] hover:bg-slate-50">Revisar conjunto</button>}
+            {paso < 2 && <button type="button" onClick={() => setPanel(paso + 1)} disabled={saving || creando || Boolean(confirmado) || incierto || geoPendiente} className="rounded-xl bg-[#131E5C] px-4 py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40">Siguiente</button>}
+            {paso === 2 && <button type="submit" value="revisar" disabled={saving || creando || Boolean(confirmado) || incierto || geoPendiente} className="rounded-xl border border-[#131E5C] px-4 py-2.5 text-sm font-semibold text-[#131E5C] hover:bg-slate-50">Revisar conjunto</button>}
             {paso === 3 && <button type={("button")} data-consulta="crear-pausado" value="enviar" onClick={(solicitarConfirmacion)} disabled={(!puedeCrear || saving)} className="col-span-2 rounded-xl bg-[#131E5C] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#1D2D80] disabled:cursor-not-allowed disabled:opacity-50">
               {creando && confirmado ? "Consultando listado..." : saving || creando ? "Guardando..." : confirmado ? (confirmado.estado === "creado" ? (status === "ACTIVE" ? "Creado activo" : "Creado en pausa") : "ID recibido") : (status === "ACTIVE" ? "Crear conjunto activo" : "Crear conjunto pausado")}
             </button>}

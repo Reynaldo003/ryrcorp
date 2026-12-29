@@ -1,4 +1,5 @@
-import { EdadSeleccion, RadioCiudad, separarZona, tokenZona, zonaValida, normalizarZona, useBusquedaSegmentacion } from "./PautajeSegmentacion";
+import SelectorGeo from "./PautajeMapaGeo";
+import { EdadSeleccion, RadioCiudad, separarZona, tokenZona, zonaValida, normalizarZona, useBusquedaSegmentacion, FiltrosGeo, EnlaceMapa } from "./PautajeSegmentacion";
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, LayoutList, LockKeyhole, Pencil, RefreshCw, Settings, Search, MapPin, Users, X } from "lucide-react";
 import { http } from "../../lib/apiClient";
@@ -93,6 +94,9 @@ function cambiosEdicion(base, form, extra, permiteVacio=false) {
   for (const [k,v] of Object.entries(form)) {
     if (v === mostrar(k,base.valores[k])) continue;
     const normalizado = convertir(k,v);
+    if (fecha(k) && Date.parse(normalizado)<=Date.now()) throw new Error("Elige una fecha y hora futuras.");
+    if (k==="start_time" && base.calendario_campana?.inicio && Date.parse(normalizado)<Date.parse(base.calendario_campana.inicio)) throw new Error("El inicio no puede ser anterior al de la campaña.");
+    if (fecha(k) && base.calendario_campana?.fin && Date.parse(normalizado)>Date.parse(base.calendario_campana.fin)) throw new Error("La fecha supera el cierre de la campaña.");
     if (!mismoValor(k,normalizado,base.valores[k])) cambios[k] = normalizado;
   }
   for (const [k,v] of Object.entries(extra)) {
@@ -160,6 +164,7 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
   const resumen=(k,v)=> k==="genero" ? GENEROS[v] || "Sin confirmar" : k==="ubicaciones" ? resumenEntrega(v) : Array.isArray(v) ? v.map(x=>k==="zonas"? etiquetaZona(x,etiquetas) : (etiquetas[x]||x)+" ("+x+")").join(", ") || "Sin filtro"
     : k==="creativo" ? [etiquetas[v],v].filter(Boolean).join(" · ") : mostrar(k,v);
   const [busy, setBusy] = useState(false);
+  const [geoPendiente,setGeoPendiente] = useState(false);
   const [base, setBase] = useState(null);
   const [form, setForm] = useState({});
   const [fase, setFase] = useState("");
@@ -174,6 +179,7 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
   const url = `/pautaje/api/cuentas/${account.id}/edicion/${nivel}/${item.meta_id}/`;
   async function enviar(accion) {
     if (lock.current || stop) return;
+    if (geoPendiente) {setMessage("Agrega o descarta la zona pendiente antes de aplicar o recargar.");return;}
     lock.current = true;
     setBusy(true);
     setMessage("");
@@ -308,11 +314,14 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
   const camposIdentidad = camposGenerales.filter(([k])=>!dinero(k)&&!fecha(k));
   const renderCampo = ([k,v])=>{
     const limite = k==="daily_budget" ? base.politica.tope_diario_centavos : base.politica.tope_total_centavos;
+    const minimo = fecha(k) ? Math.max(Date.now()+1000,
+      Date.parse(base.calendario_campana?.inicio)||0,
+      k==="end_time" ? (Date.parse(form.start_time)||0)+1000 : 0) : 0;
     const campo = "mt-1.5 w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm font-normal text-slate-900 outline-none focus:border-[#131E5C] focus:ring-2 focus:ring-blue-100 disabled:bg-slate-100";
     return <label className="block min-w-0 text-sm font-medium text-slate-700" key={k}>{nombres[k] || k}
       {["age_min","age_max"].includes(k) ? <EdadSeleccion lado={k === "age_min" ? "min" : "max"}
         value={v} otra={form[k === "age_min" ? "age_max" : "age_min"]} onChange={valor=>setForm(prev=>({...prev,[k]:valor}))}
-        className={campo}/> : <input type={fecha(k)?"datetime-local":"text"} step={fecha(k)?1:undefined}
+        className={campo}/> : <input type={fecha(k)?"datetime-local":"text"} step={fecha(k)?1:undefined} min={fecha(k)?mostrar(k,new Date(minimo)):undefined} max={fecha(k)&&base.calendario_campana?.fin?mostrar(k,base.calendario_campana.fin):undefined}
         disabled={(dinero(k) && limite === 0) || (k==="start_time" && (!base.valores[k] || Date.parse(base.valores[k])<=Date.now()))}
         value={v} onChange={e=>setForm(prev=>({...prev,[k]:e.target.value}))} className={campo}/>}
       {dinero(k) && <small className="mt-1 block font-normal text-slate-500">{limite === null ? "Sin tope interno · sujeto a Meta" : limite ? "Tope del CRM $"+mostrar(k,limite) : "Sin autorización de presupuesto"}</small>}
@@ -429,14 +438,17 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
                     </select>
                   </label>}
                 </div>}
-                {"age_min" in form && "age_max" in form && <p className="text-xs text-slate-500">Rango adulto: 18 a 65+. La edad mínima no puede superar la máxima.</p>}
                 {!extra.intereses && <p className="text-xs text-slate-500">Se conservan los filtros de intereses de esta audiencia. Solo se pueden editar grupos simples en audiencias manuales compatibles.</p>}
               </div>}
               {nivel!=="conjunto" && camposEdad.length>0 && <div className={seccion}>{camposEdad.map(renderCampo)}</div>}
               {Object.keys(extra).length>0 && !base.politica.avanzada?.[nivel==="anuncio"?"creativo":"audiencia"] &&
                 <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">{nivel==="anuncio"?"Reemplazo de creativo":"Edición avanzada de audiencia"} disponible solo para revisión en esta agencia.</p>}
-              {Object.entries(extra).filter(([k])=>!["genero","ubicaciones"].includes(k)).map(([k,v])=><SeleccionEdicion key={k+base.base} campo={k} cuenta={account.id} url={url} base={base.base}
-                etiquetas={etiquetas} valor={v} permitido={Boolean(base.politica.avanzada?.[nivel==="anuncio"?"creativo":"audiencia"]) && !(k==="creativo" && (archivo || (contenido && Object.keys(contenido).some(c=>contenido[c]!==base.contenido.textos[c]))))} cambiar={(valor,x)=>{
+              {nivel==="conjunto" && !("zonas" in extra) && base.geo_lectura?.length>0 && <div className="space-y-2">
+                <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900">Vista de la audiencia actual. Este perfil no admite edición avanzada en el CRM; no se cambiarán sus zonas ni Advantage+.</p>
+                <SelectorGeo cuenta={account.id} zonas={base.geo_lectura} permitido={false}/>
+              </div>}
+              {Object.entries(extra).filter(([k])=>!["genero","ubicaciones"].includes(k)).sort(([a],[b])=>nivel==="conjunto"?((a==="zonas"?-1:a==="intereses"?1:0)-(b==="zonas"?-1:b==="intereses"?1:0)):0).map(([k,v])=><SeleccionEdicion key={k+base.base} campo={k} cuenta={account.id} url={url} base={base.base}
+                etiquetas={etiquetas} geoLectura={base.geo_lectura||[]} onPendiente={k==="zonas"?setGeoPendiente:undefined} valor={v} permitido={Boolean(base.politica.avanzada?.[nivel==="anuncio"?"creativo":"audiencia"]) && !(k==="creativo" && (archivo || (contenido && Object.keys(contenido).some(c=>contenido[c]!==base.contenido.textos[c]))))} cambiar={(valor,x)=>{
                   setExtra(prev=>({...prev,[k]:valor}));
                   if(x)setEtiquetas(prev=>({...prev,[x.id]:x.texto}));
                 }}/>)}
@@ -466,6 +478,7 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
         </div> : <div className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600">{busy ? "Cargando los datos del objeto…" : stop ? "Operación finalizada. Comprueba el resultado." : "No hay valores disponibles. Reintenta la consulta."}</div>}
       </div>
       <footer className="shrink-0 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+        {geoPendiente&&<p role="status" className="mb-2 rounded-lg bg-amber-50 p-2 text-xs font-semibold text-amber-900">Agrega o descarta la zona pendiente antes de aplicar cambios.</p>}
         {message && <p role="alert" className={"mb-3 max-h-24 overflow-y-auto break-words rounded-lg p-3 text-sm "+(reciboMedio && message.includes("Continuar preparación")?"bg-blue-50 text-[#131E5C]":"bg-rose-50 text-rose-700")}>{message}</p>}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2 text-xs text-slate-600" role="status">
@@ -473,8 +486,8 @@ export default function PautajeEdicionDialog({ account, item, nivel, onClose, on
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button type="button" disabled={busy} onClick={onClose} className={secundario}>Cerrar</button>
-            {!stop && <button type="button" disabled={busy} className={secundario} onClick={()=>enviar("consultar")}>{base?"Recargar valores":"Reintentar consulta"}</button>}
-            {!stop && base?.politica?.editar && <button type="button" disabled={busy} className={boton} onClick={()=>enviar("aplicar")}>{busy && fase ? fase : reciboMedio ? "Continuar preparación" : "Aplicar cambios"}</button>}
+            {!stop && <button type="button" disabled={busy||geoPendiente} className={secundario} onClick={()=>enviar("consultar")}>{base?"Recargar valores":"Reintentar consulta"}</button>}
+            {!stop && base?.politica?.editar && <button type="button" disabled={busy||geoPendiente} className={boton} onClick={()=>enviar("aplicar")}>{busy && fase ? fase : reciboMedio ? "Continuar preparación" : "Aplicar cambios"}</button>}
           </div>
         </div>
       </footer>
@@ -491,7 +504,32 @@ function etiquetaZona(token, etiquetas) {
   const limpia = etiqueta.replace(/ · [\d.]+ (?:mile|kilometer)$/, "");
   return limpia + (unidad ? " +" + radio + " " + (unidad === "mile" ? "mi" : "km") : "");
 }
-function SeleccionEdicion({cuenta, url, base, campo, valor, etiquetas, cambiar, permitido}) {
+function SeleccionEdicion(props) {
+  return props.campo==="zonas" ? <ZonasEdicion {...props}/> : <SeleccionOtro {...props}/>;
+}
+function ZonasEdicion({cuenta,valor,etiquetas,cambiar,permitido,geoLectura=[],onPendiente}) {
+  const [metadatos,setMetadatos]=useState({});
+  const zonas=valor.map(id=>{
+    const {tipo,key,unidad,radio}=separarZona(id), identidad=tokenZona(tipo,key);
+    const label=etiquetas[identidad]||Object.entries(etiquetas).find(([k])=>k.startsWith(identidad+":"))?.[1]||identidad;
+    const [latitude,longitude]=tipo==="custom"?key.split(","):[undefined,undefined];
+    const original=geoLectura.find(z=>z.type===tipo&&z.key===key)||{};
+    return {...original,...(metadatos[identidad]||{}),type:tipo,key,token:id,
+      name:metadatos[identidad]?.name||original.name||label.replace(/ · [\d.]+ (?:mile|kilometer)$/,""),
+      ...(tipo==="custom"?{latitude,longitude}:{}),distance_unit:unidad,radius:radio};
+  });
+  return <SelectorGeo cuenta={cuenta} zonas={zonas} permitido={permitido} onPendiente={onPendiente}
+    agregar={item=>{
+      const identidad=tokenZona(item.type,item.key);
+      if(zonas.some(z=>tokenZona(z.type,z.key)===identidad))return;
+      const id=tokenZona(item.type,item.key,item.distance_unit||"",String(item.radius??""));
+      setMetadatos(prev=>({...prev,[identidad]:item}));
+      cambiar([...valor,id].sort(),{id:identidad,texto:item.name});
+    }}
+    quitar={item=>cambiar(valor.filter(id=>id!==item.token))}
+    cambiarRadio={(item,u,r)=>cambiar(valor.map(id=>id===item.token?tokenZona(item.type,item.key,u,r):id).sort())}/>;
+}
+function SeleccionOtro({cuenta, url, base, campo, valor, etiquetas, cambiar, permitido}) {
   const [q,setQ] = useState("");
   const [resultados,setResultados] = useState([]);
   const [cursor,setCursor] = useState("");
@@ -500,8 +538,11 @@ function SeleccionEdicion({cuenta, url, base, campo, valor, etiquetas, cambiar, 
   const creativo = campo==="creativo";
   const zona = campo==="zonas";
   const [origen,setOrigen]=useState("biblioteca");
-  const consulta = useBusquedaSegmentacion(cuenta, zona?"ubicacion":"interes", q, !creativo);
+  const [geoPais,setGeoPais]=useState("MX");
+  const [geoEstado,setGeoEstado]=useState("");
+  const consulta = useBusquedaSegmentacion(cuenta, zona?"ubicacion":"interes", q, !creativo, geoPais, geoEstado);
   const opciones = creativo ? resultados : consulta.resultados.map(x=>({
+    latitude:x.latitude,longitude:x.longitude,
     id:zona?x.type+":"+x.key:String(x.id),
     texto:zona?[x.name,x.region,x.country_name].filter(Boolean).join(", "):x.name||x.id
   }));
@@ -562,6 +603,7 @@ function SeleccionEdicion({cuenta, url, base, campo, valor, etiquetas, cambiar, 
       {creativo && <button type="button" className={clase} disabled={busy}
         onClick={()=>buscar()}>{busy?"Consultando…":"Biblioteca filtrada"}</button>}
     </div>
+    {zona && <FiltrosGeo pais={geoPais} estado={geoEstado} cambiarPais={setGeoPais} cambiarEstado={setGeoEstado}/>}
     {aviso && <p role="status">{aviso}</p>}
     {!creativo && consulta.cargando && <p role="status">Buscando en Meta…</p>}
     {!creativo && consulta.error && <p role="alert">{consulta.error} <button type="button" className="underline" onClick={consulta.reintentar}>Reintentar</button></p>}
@@ -574,7 +616,7 @@ function SeleccionEdicion({cuenta, url, base, campo, valor, etiquetas, cambiar, 
       <span className="break-words min-w-0">
         {x.estado==="coinciden" && <strong className="block text-emerald-800">Destinos coincidentes · pendiente de validar</strong>}
         {x.estado==="conjunto" && <strong className="block text-blue-800">En otro anuncio del conjunto · pendiente de validar</strong>}
-        {x.texto} · {x.id}</span></button>)}</div>
+        {x.texto} · {x.id}{zona && x.latitude != null && x.longitude != null ? " · "+x.latitude+", "+x.longitude : ""}</span></button>)}</div>
     {creativo ? <p className="break-words">{etiquetas[valor]||"ID actual"} · {valor}</p> :
       <div className={zona?"grid gap-3 xl:grid-cols-2":"flex flex-wrap gap-2"}>{valor.map(id=>{
         const {tipo,key,unidad,radio}=zona?separarZona(id):{};
@@ -585,7 +627,8 @@ function SeleccionEdicion({cuenta, url, base, campo, valor, etiquetas, cambiar, 
             <button disabled={!permitido} type="button" className="shrink-0 rounded-lg p-2 text-slate-600 hover:bg-white disabled:opacity-40" aria-label={"Quitar "+identidad}
               onClick={()=>cambiar(valor.filter(x=>x!==id))}><X className="h-4 w-4"/></button>
           </div>
-          {zona && tipo==="city" && <div className="[&_input]:border-slate-300 [&_select]:border-slate-300 [&_label]:text-slate-600"><RadioCiudad disabled={!permitido} unidad={unidad} radio={radio}
+          {zona && tipo==="custom" && <EnlaceMapa latitude={key.split(",")[0]} longitude={key.split(",")[1]}/>}
+          {zona && ["city","custom"].includes(tipo) && <div className="[&_input]:border-slate-300 [&_select]:border-slate-300 [&_label]:text-slate-600"><RadioCiudad obligatorio={tipo==="custom"} disabled={!permitido} unidad={unidad} radio={radio}
             onChange={(u,r)=>cambiar(valor.map(x=>x===id?tokenZona(tipo,key,u,r):x).sort())}/></div>}
         </div>;
       })}
