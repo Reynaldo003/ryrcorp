@@ -15,7 +15,7 @@ const CAMARAS = [
 const VISTAS = [
     { id: "individual", label: "Vista individual", icon: Square },
     { id: "cuadricula", label: "Cuadrícula", icon: Grid2X2 },
-    // { id: "analitica", label: "Analítica IA", icon: ScanLine },
+    { id: "analitica", label: "Analítica IA", icon: ScanLine },
 ];
 
 export default function Videovigilancia() {

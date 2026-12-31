@@ -42,7 +42,7 @@ export const LINEAS_WHATSAPP = {
 
   527831263814: {
     key: "tuxpan",
-    asesor_digital: NOMBRES_ASESORES_DIGITALES.EDGAR_OMAR_NOGUERA_SOLIS,
+    asesor_digital: NOMBRES_ASESORES_DIGITALES.CANDY_DENISSE_MARQUEZ,
     agencia: "VW Tuxpan",
     etiqueta: "VW Tuxpan",
     compartida: false,
