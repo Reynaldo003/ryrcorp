@@ -36,12 +36,10 @@ function normalizaNumeroConfigIA(value) {
 }
 
 function resetConfigIAFormulario({
-    setSwiftActivo,
     setHorarios,
     setCampos,
     setCondFijas,
 }) {
-    setSwiftActivo(false);
     setHorarios(horarioInicial());
     setCampos(Object.fromEntries(secciones.map((s) => [s.id, ""])));
     setCondFijas(CONDICIONES_FIJAS);
@@ -1081,7 +1079,12 @@ export default function ConfigIA() {
 
     const [lineasIA, setLineasIA] = useState([]);
     const [numeroSeleccionado, setNumero] = useState("");
-    const [swiftActivo, setSwiftActivo] = useState(false);
+    const [estadoLineasDisponible, setEstadoLineasDisponible] = useState(false);
+    const [cambiandoEstadoIA, setCambiandoEstadoIA] = useState(false);
+    const solicitudLineas = useRef(0);
+    const consultaEnCurso = useRef(false);
+    const ultimaConsultaExitosa = useRef(0);
+    const cambioEnCurso = useRef(false);
     const [horarios, setHorarios] = useState(horarioInicial());
     const [campos, setCampos] = useState(Object.fromEntries(secciones.map((s) => [s.id, ""])));
     const [condicionesFijas, setCondFijas] = useState(CONDICIONES_FIJAS);
@@ -1109,7 +1112,23 @@ export default function ConfigIA() {
 
     const lineaActual = useMemo(() => lineasIA.find((i) => i.numero === numeroSeleccionado) || null, [lineasIA, numeroSeleccionado]);
     const bloqueosLinea = useMemo(() => Array.isArray(lineaActual?.bloqueos_linea) ? lineaActual.bloqueos_linea : [], [lineaActual]);
-    const lineaPuedeResponder = Boolean(lineaActual?.puede_responder_linea);
+    const swiftActivo = Boolean(lineaActual?.ia_activa);
+    const lineaPuedeResponder = Boolean(estadoLineasDisponible && lineaActual?.puede_responder_linea && lineaActual?.worker_ia?.conectado);
+    const etiquetasBloqueos = {
+        configuracion_ia_no_existe: "Configura primero la línea.",
+        configuracion_ia_inactiva: "Línea pausada",
+        fuera_de_horario: "Fuera de horario",
+        identidad_ia_no_configurada: "Falta configurar la identidad",
+        worker_ia_no_disponible: "Worker de IA sin conexión",
+    };
+    const estadoOperativo = !estadoLineasDisponible ? "Sin verificar"
+        : lineaPuedeResponder ? "En línea"
+            : !swiftActivo ? "Pausada"
+                : !lineaActual?.worker_ia?.conectado ? "Sin conexión"
+                    : !lineaActual?.en_horario ? "Fuera de horario" : "No disponible";
+    const detalleOperativo = !estadoLineasDisponible ? "No se pudo verificar el estado"
+        : lineaPuedeResponder ? "Worker conectado y línea habilitada"
+            : etiquetasBloqueos[bloqueosLinea[0]] || "Línea no disponible";
     const totalDiasActivos = useMemo(() => DIAS.filter((d) => horarios?.[d.id]?.activo).length, [horarios]);
     const totalVehiculosActivos = useMemo(() => vehiculos.filter((i) => i.activo).length, [vehiculos]);
 
@@ -1122,45 +1141,74 @@ export default function ConfigIA() {
         });
     }, [vehiculos, qCatalogo, soloActivos]);
 
-    async function cargarLineasIA() {
+    async function cargarLineasIA({ silencioso = false } = {}) {
+        if (silencioso && (consultaEnCurso.current || cambioEnCurso.current)) return null;
+
+        const solicitud = ++solicitudLineas.current;
+        consultaEnCurso.current = true;
         try {
             const res = await api.iaLineas();
-            const items = Array.isArray(res?.items) ? res.items : [];
+            if (res?.ok === false || !Array.isArray(res?.items)) {
+                throw new Error(res?.error || "No se pudieron consultar las líneas.");
+            }
+            const items = res.items.map((item) => ({
+                ...item,
+                numero: normalizaNumeroConfigIA(item.numero),
+            })).filter((item) => item.numero);
 
-            // Solo líneas reales. Nada de GLOBAL.
-            const finalItems = items
-                .map((item) => {
-                    const numero = normalizaNumeroConfigIA(item.numero);
-
-                    return {
-                        ...item,
-                        numero,
-                    };
-                })
-                .filter((item) => item.numero);
-
-            setLineasIA(finalItems);
-
-            setNumero((numeroActual) => {
-                const numeroNormalizado = normalizaNumeroConfigIA(numeroActual);
-
-                const existeActual = finalItems.some(
-                    (item) => item.numero === numeroNormalizado
-                );
-
-                if (numeroNormalizado && existeActual) {
-                    return numeroNormalizado;
-                }
-
-                return finalItems[0]?.numero || "";
-            });
+            if (solicitud !== solicitudLineas.current) return null;
+            setLineasIA(items);
+            ultimaConsultaExitosa.current = Date.now();
+            setEstadoLineasDisponible(true);
+            setNumero((actual) => items.some((item) => item.numero === actual) ? actual : items[0]?.numero || "");
+            return items;
         } catch (e) {
-            setLineasIA([]);
-            setNumero("");
-            showToast(
-                e?.message || "No se pudieron cargar las líneas de WhatsApp.",
-                "error"
-            );
+            if (solicitud !== solicitudLineas.current) return null;
+            setEstadoLineasDisponible(false);
+            if (!silencioso) showToast(e?.message || "No se pudo verificar el estado de IA.", "error");
+            return null;
+        } finally {
+            if (solicitud === solicitudLineas.current) consultaEnCurso.current = false;
+        }
+    }
+
+    async function cambiarEstadoIA(activo) {
+        const num = normalizaNumeroConfigIA(numeroSeleccionado);
+        if (!num || cambioEnCurso.current || guardandoConfig || cargandoConfig) return;
+
+        cambioEnCurso.current = true;
+        setCambiandoEstadoIA(true);
+        // Invalida una consulta que haya comenzado antes del cambio.
+        solicitudLineas.current++;
+        consultaEnCurso.current = false;
+        try {
+            const res = await api.iaConfigPatch(num, { activo });
+            if (res?.ok === false) throw new Error(res.error || "No se pudo cambiar el estado.");
+            const confirmado = res?.item?.activo;
+            if (typeof confirmado !== "boolean" || confirmado !== activo) {
+                throw new Error("El servidor no confirmó el estado solicitado.");
+            }
+            setLineasIA((lineas) => lineas.map((item) => item.numero === num
+                ? { ...item, ia_activa: confirmado, puede_responder_linea: false }
+                : item));
+            setEstadoLineasDisponible(false);
+            const lineas = await cargarLineasIA();
+            const linea = lineas?.find((item) => item.numero === num);
+            if (!linea) {
+                showToast("Configuración guardada; estado operativo sin verificar.", "info");
+            } else if (!activo) {
+                showToast("IA pausada para esta línea.");
+            } else if (linea.puede_responder_linea && linea.worker_ia?.conectado) {
+                showToast("IA habilitada y worker disponible.");
+            } else {
+                showToast("IA habilitada, pero no está operativa. Revisa el indicador.", "info");
+            }
+        } catch (e) {
+            await cargarLineasIA({ silencioso: false });
+            showToast(e?.message || "No se pudo cambiar el estado de IA.", "error");
+        } finally {
+            cambioEnCurso.current = false;
+            setCambiandoEstadoIA(false);
         }
     }
 
@@ -1169,7 +1217,6 @@ export default function ConfigIA() {
 
         if (!num) {
             resetConfigIAFormulario({
-                setSwiftActivo,
                 setHorarios,
                 setCampos,
                 setCondFijas,
@@ -1182,8 +1229,6 @@ export default function ConfigIA() {
         try {
             const res = await api.iaConfigGet(num);
             const item = res?.item || res || {};
-
-            setSwiftActivo(Boolean(item.activo));
 
             setHorarios(
                 item.horarios && typeof item.horarios === "object"
@@ -1203,7 +1248,6 @@ export default function ConfigIA() {
             setCondFijas(item.condiciones_fijas || CONDICIONES_FIJAS);
         } catch (e) {
             resetConfigIAFormulario({
-                setSwiftActivo,
                 setHorarios,
                 setCampos,
                 setCondFijas,
@@ -1236,7 +1280,6 @@ export default function ConfigIA() {
             );
 
             await api.iaConfigPatch(num, {
-                activo: swiftActivo,
                 horarios,
                 ...payloadSecciones,
                 condiciones_fijas: condicionesFijas || "",
@@ -1282,13 +1325,18 @@ export default function ConfigIA() {
                 return;
             }
 
-            await api.iaConfigPublicar(num);
-
-            setSwiftActivo(true);
-
-            await cargarLineasIA();
-
-            showToast("IA publicada y encendida para este número.", "success");
+            const res = await api.iaConfigPublicar(num);
+            if (res?.ok === false || res?.item?.activo !== true) {
+                throw new Error(res?.error || "El servidor no confirmó la publicación.");
+            }
+            setEstadoLineasDisponible(false);
+            const lineas = await cargarLineasIA();
+            const linea = lineas?.find((item) => item.numero === num);
+            if (linea?.puede_responder_linea && linea.worker_ia?.conectado) {
+                showToast("IA publicada y worker disponible.");
+            } else {
+                showToast("IA publicada; revisa su estado operativo.", "info");
+            }
         } catch (e) {
             showToast(e?.message || "No se pudo publicar la IA.", "error");
         } finally {
@@ -1483,7 +1531,17 @@ export default function ConfigIA() {
 
     useEffect(() => { cargarConfig(numeroSeleccionado); }, [numeroSeleccionado]);
     useEffect(() => { cargarCatalogo(); }, [soloActivos]);
-    useEffect(() => { cargarLineasIA(); }, []);
+    useEffect(() => {
+        cargarLineasIA();
+        const intervalo = setInterval(() => {
+            if (Date.now() - ultimaConsultaExitosa.current > 15000) setEstadoLineasDisponible(false);
+            cargarLineasIA({ silencioso: true });
+        }, 5000);
+        return () => {
+            clearInterval(intervalo);
+            solicitudLineas.current++;
+        };
+    }, []);
 
     return (
         <div className="min-h-screen" style={{ backgroundColor: C.surface }}>
@@ -1552,7 +1610,7 @@ export default function ConfigIA() {
 
                                 <button
                                     onClick={publicarConfig}
-                                    disabled={guardandoConfig}
+                                    disabled={guardandoConfig || cambiandoEstadoIA || cargandoConfig}
                                     className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-bold transition text-white disabled:opacity-50"
                                     style={{ borderColor: "#131E5C", backgroundColor: "#131E5C" }}
                                 >
@@ -1586,9 +1644,9 @@ export default function ConfigIA() {
                                 value={cargandoConfig ? "—" : (lineaActual?.asesor_digital || "—")}
                                 sub={lineaActual?.agencia || "Sin agencia"} loading={cargandoConfig} />
                             <StatCard label="Estado operativo" icon={lineaPuedeResponder ? Wifi : WifiOff}
-                                value={cargandoConfig ? "—" : (lineaPuedeResponder ? "En línea" : "Inactivo")}
-                                sub={bloqueosLinea.length ? bloqueosLinea[0] : "Operando con normalidad"}
-                                variant={lineaPuedeResponder ? "success" : "danger"} loading={cargandoConfig} />
+                                value={cargandoConfig ? "—" : estadoOperativo}
+                                sub={detalleOperativo}
+                                variant={lineaPuedeResponder ? "success" : swiftActivo ? "warning" : "default"} loading={cargandoConfig} />
                             <StatCard label="Días activos" icon={Clock}
                                 value={cargandoConfig ? "—" : `${totalDiasActivos} / 7`}
                                 sub={lineaActual?.en_horario ? "En horario ahora" : "Fuera de horario"}
@@ -1604,7 +1662,7 @@ export default function ConfigIA() {
                                 <div className="rounded-2xl border border-[#E4E7F0] bg-white p-5">
                                     <h3 className="mb-3 text-[11px] font-semibold uppercase tracking-widest text-[#8891AD]">Línea a configurar</h3>
                                     {cargandoConfig ? <Skeleton className="h-14 w-full" /> : (
-                                        <LineaSelector lineasIA={lineasIA} value={numeroSeleccionado} onChange={setNumero} />
+                                        <LineaSelector lineasIA={lineasIA} value={numeroSeleccionado} onChange={(numero) => { if (!guardandoConfig && !cambiandoEstadoIA) setNumero(numero); }} />
                                     )}
                                 </div>
 
@@ -1612,25 +1670,25 @@ export default function ConfigIA() {
                                     <div className="flex items-center justify-between gap-4">
                                         <div>
                                             <p className="text-[11px] font-semibold uppercase tracking-widest text-[#8891AD]">Asistente IA</p>
-                                            <p className={`mt-1 text-sm font-bold ${swiftActivo ? "text-emerald-600" : "text-[#8891AD]"}`}>
-                                                {swiftActivo ? "Activo y atendiendo" : "Pausado"}
+                                            <p className={`mt-1 text-sm font-bold ${lineaPuedeResponder ? "text-emerald-600" : swiftActivo ? "text-amber-600" : "text-[#8891AD]"}`}>
+                                                {cambiandoEstadoIA ? "Actualizando..." : estadoOperativo}
                                             </p>
                                             <p className="mt-0.5 text-xs text-[#8891AD]">
-                                                {swiftActivo ? "El agente responderá mensajes dentro del horario configurado." : "No se procesarán mensajes entrantes."}
+                                                {swiftActivo ? "Línea habilitada para atención automática." : "Línea deshabilitada para atención automática."}
                                             </p>
                                         </div>
-                                        <Toggle value={swiftActivo} onChange={setSwiftActivo} />
+                                        <Toggle value={swiftActivo} onChange={cambiarEstadoIA} disabled={!numeroSeleccionado || cargandoConfig || guardandoConfig || cambiandoEstadoIA || !estadoLineasDisponible} />
                                     </div>
-                                    <div className={`mt-4 rounded-xl px-4 py-3 flex items-center gap-2.5 ${swiftActivo ? "bg-emerald-50 border border-emerald-100" : "bg-[#F7F8FC] border border-[#E4E7F0]"}`}>
-                                        <div className={`h-2 w-2 rounded-full flex-shrink-0 ${swiftActivo ? "bg-emerald-500 animate-pulse" : "bg-[#C8CEDF]"}`} />
-                                        <p className={`text-xs font-semibold ${swiftActivo ? "text-emerald-700" : "text-[#8891AD]"}`}>
-                                            {lineaPuedeResponder ? "Respondiendo mensajes" : bloqueosLinea[0] || "Sin actividad"}
+                                    <div className={`mt-4 rounded-xl px-4 py-3 flex items-center gap-2.5 ${lineaPuedeResponder ? "bg-emerald-50 border border-emerald-100" : "bg-[#F7F8FC] border border-[#E4E7F0]"}`}>
+                                        <div className={`h-2 w-2 rounded-full flex-shrink-0 ${lineaPuedeResponder ? "bg-emerald-500 animate-pulse" : swiftActivo ? "bg-amber-500" : "bg-[#C8CEDF]"}`} />
+                                        <p className={`text-xs font-semibold ${lineaPuedeResponder ? "text-emerald-700" : "text-[#8891AD]"}`}>
+                                            {detalleOperativo}
                                         </p>
                                     </div>
                                 </div>
 
                                 <HorariosBlock horarios={horarios} onChange={setHorarios} lineasIA={lineasIA}
-                                    onSave={() => guardarConfig()} saving={guardandoConfig} />
+                                    onSave={() => guardarConfig()} saving={guardandoConfig || cambiandoEstadoIA || cargandoConfig} />
 
                                 <div className="rounded-2xl border border-[#E4E7F0] bg-white overflow-hidden">
                                     <div className="flex items-center gap-3 px-5 py-4 border-b border-[#E4E7F0]">
@@ -1674,7 +1732,7 @@ export default function ConfigIA() {
                                             value={campos[seccion.id] || ""}
                                             onChange={(v) => setCampos((p) => ({ ...p, [seccion.id]: v }))}
                                             onSave={(v) => guardarConfig({ [seccion.id]: v })}
-                                            saving={guardandoConfig}
+                                            saving={guardandoConfig || cambiandoEstadoIA || cargandoConfig}
                                         />
                                     ))}
                                 </div>
@@ -1684,7 +1742,7 @@ export default function ConfigIA() {
                                         {cargandoConfig ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
                                         Descartar cambios
                                     </button>
-                                    <button onClick={publicarConfig} disabled={guardandoConfig}
+                                    <button onClick={publicarConfig} disabled={guardandoConfig || cambiandoEstadoIA || cargandoConfig}
                                         className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#131E5C] px-6 py-2.5 text-sm font-bold text-white hover:bg-[#0a1340] disabled:opacity-50 transition-all shadow-md shadow-[#131E5C]/20">
                                         {guardandoConfig ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
                                         Publicar y encender IA
